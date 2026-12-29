@@ -41,10 +41,12 @@
   // The power box of a radio that takes watts: what it holds and the line under it. byStep: the radio's row says steps.
   function wattsView(state, byStep, fm) {
     const dw = state.power_dw || 0, use = state.drive_dw || 0, top = state.top_dw || 0, step = state.power_step, about = !!(state.flags & STATE_ABOUT);
+    const vu = state.tx_hz >= 118e6 && top > 0; // vu-watts: 2 m and 70 cm hold a figure of their own; an older radio sends no top there
     const set = byStep ? { label: 'Power step, 1-' + stepTop(state, fm), min: 1, max: stepTop(state, fm), step: 1, value: String(step), steps: true }
-      : { label: 'Power, W', min: 0.1, max: WATTS_MAX_DW / 10, step: 0.5, value: dw ? String(dw / 10) : use ? String(use / 10) : '', steps: false };
+      : { label: 'Power, W', min: 0.1, max: (vu ? top : WATTS_MAX_DW) / 10, step: 0.5, value: dw ? String(dw / 10) : use ? String(use / 10) : '', steps: false };
     set.note = dw && top && dw > top ? 'This band gives ' + (about ? 'about ' : '') + wattsText(top) + ' at most.'
       : dw && byStep ? wattsText(dw) + ' is set; a step here takes its place.'
+        : vu && dw && use > dw ? 'The least here is about ' + wattsText(use) + '.'
         : !dw ? 'Step ' + step + ' is set' + (use ? ', about ' + wattsText(use) + '.' : '.')
           : about ? 'Gives about ' + wattsText(use || dw) + ' here: a guess, not measured.' : '';
     set.low = powerLow(state);
@@ -118,7 +120,10 @@
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
     SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18,
     CRYPT: 1 << 19, HOP: 1 << 20, VFO: 1 << 21, SCAN: 1 << 22, TUNER: 1 << 23, NOISE: 1 << 24, SAT: 1 << 25, SSTV: 1 << 26, WEFAX: 1 << 27, UPDATE: 1 << 28, SETTAB: 1 << 29, CHS2: 1 << 30, UPD11: 2 ** 31 };
-  const Cap2 = { DIAG: 1, TUNE: 1 << 3, STORE: 1 << 4, WATTS: 1 << 5, WSPR: 1 << 6, HELL: 1 << 7 };   // HELLO_ACK's second word, after the release name: DIAG_GET, DIAG, RESTART; TUNER_CTL; the new store is there, open or not
+  // app-hand: who sets STATE_SET's frequency and mode. A program's side stays over its own band changes; KEY (a tap or a typed
+  // frequency) and DIAL act as the radio's own keys and knob, so the radio picks the band's side and keeps the user's pick.
+  const By = { PROGRAM: 0, KEY: 1, DIAL: 2 };
+  const Cap2 = { DIAG: 1, TUNE: 1 << 3, STORE: 1 << 4, WATTS: 1 << 5, WSPR: 1 << 6, HELL: 1 << 7, HAND: 1 << 8 };   // HELLO_ACK's second word, after the release name: DIAG_GET, DIAG, RESTART; TUNER_CTL; the new store is there, open or not
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const WSPR_TEXT_MAX = 64, FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -195,6 +200,7 @@
   TX_CHECKS_MORE[79] = 'the radio gives too little power on this frequency for a bad SWR to show, so it stopped'; // vu-join (firmware/txrefuse)
   TX_CHECKS_MORE[80] = '70 cm sends the microphone\'s sound only: set the TX audio source to the microphone'; // vu-2m-numbers (firmware/txrefuse)
   TX_CHECKS_MORE[81] = '70 cm keys in narrow FM only: turn the 5 kHz deviation off'; // vu-2m-numbers (firmware/txrefuse)
+  TX_CHECKS_MORE[83] = 'the Watt protection limit is under the least power this band sends: raise the limit, or use another band'; // vu-watts-3 (firmware/txrefuse)
   TX_CHECKS_MORE[73] = 'the PTT command came too late: press again';
   // the text for a TX check code; a code with no text shows its number
   function txCheckText(code) { return TX_CHECKS[code] || TX_CHECKS_MORE[code] || 'check ' + code; }
@@ -333,7 +339,8 @@
   };
   // STATE_SET: mask bit, field, format
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
-    [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H'], [0x20, 'power_step', 'B']]; // 1.6: the step 1-30 (1-25 before steps-30)
+    [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H'], [0x20, 'power_step', 'B'], // 1.6: the step 1-30 (1-25 before steps-30)
+    [0x40, 'by', 'B']]; // app-hand: By, below; only to a radio with Cap2.HAND (link.js setState leaves it out for another)
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
     T.SET_STEP, T.SET_VALUE, T.SET_TEXT, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.TUNER_MEM_CLEAR, T.KEY_SET, T.KEY_CLEAR, T.FW_UPDATE,
     T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ, T.RESTART]); // and PTT on; PACKET from a client sends it
@@ -822,7 +829,7 @@
     if (type === T.STATE_SET) {
       if (!p.length) throw new OprotoError(Err.BAD_LENGTH, 'STATE_SET: empty');
       const mask = p[0], out = { mask };
-      if (mask & ~0x3F) throw new OprotoError(Err.BAD_VALUE, 'STATE_SET mask ' + mask);
+      if (mask & ~0x7F) throw new OprotoError(Err.BAD_VALUE, 'STATE_SET mask ' + mask);
       let at = 1;
       for (const [bit, name, c] of SET_FIELDS) {
         if (!(mask & bit)) continue;
@@ -830,6 +837,7 @@
         out[name] = get(dv, at, c); at += SIZE[c];
       }
       if ((out.mode || 0) > MODE_MAX) throw new OprotoError(Err.BAD_VALUE, 'mode ' + out.mode);
+      if ((out.by || 0) > By.DIAL) throw new OprotoError(Err.BAD_VALUE, 'by ' + out.by);
       return out;
     }
     const lay = LAYOUT[type];
@@ -1037,7 +1045,7 @@
   }
 
   const api = { menuRead, menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
-    helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, Cap2, MODES, MODE_ROW, RADIO_MODES,
+    helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, Cap2, By, MODES, MODE_ROW, RADIO_MODES,
     ACCESS_REASONS, PTT_REASONS, txCheckText, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_OLIVIA, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
     Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, TX_CHECKS_MORE, txStateRows, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,

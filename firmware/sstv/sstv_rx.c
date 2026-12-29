@@ -73,43 +73,63 @@ static void start_picture(struct sstv_rx *r, uint8_t mode)
 
 static void idle(struct sstv_rx *r)
 {
-    r->m = NULL; r->mode = SSTV_NONE; r->vstate = 0; r->lead = 0; r->low_prev = false;
+    r->m = NULL; r->mode = SSTV_NONE;
 }
 
-/* one millisecond of the VIS search: f is its mean frequency, start its first sample */
-static void tick(struct sstv_rx *r, float f, uint32_t start)
+/* the mean frequency of the n milliseconds that begin i back in the history, from the summed phase steps */
+static float span(const struct sstv_rx *r, uint32_t i, uint32_t n)
 {
-    if (r->vstate == 0) {
-        if (fabsf(f - 1900.0f) < 120.0f) { if (r->lead < 1000) r->lead++; r->low_prev = false; return; }
-        if (f < 1500.0f && r->lead >= 100) {
-            if (!r->low_prev) { r->low_prev = true; r->low_n = start; return; }
-            r->vstate = 1; r->t0 = r->low_n; r->k = 2;
-            for (int i = 0; i < 10; i++) { r->bacc[i] = 0.0f; r->bcnt[i] = 0; }
-            return;
-        }
-        r->low_prev = false;
-        r->lead = r->lead > 3 ? (uint16_t)(r->lead - 3) : 0;
-        return;
+    int32_t a = 0, b = 0;
+    for (uint32_t j = i; j > i - n; j--) { const int8_t *v = r->vh[(r->vn - j) % SSTV_VH]; a += v[0]; b += v[1]; }
+    return MIX_HZ + atan2f((float)b, (float)a) * r->fs / TWO_PI;
+}
+
+/* does a VIS end with this millisecond? How far its bits stand from the middle in all, 0 for none. Noise pulls every
+ * tone towards 1700 Hz and a dial that is off moves them all, so nothing here is held to a fixed frequency but
+ * roughly: the bits are read against the start and stop bits, and the leader's height above those (700 Hz) and the
+ * bits' own (100 Hz) must keep about their ratio of 7. The middle 20 ms of each bit; the leader's last 190 ms. */
+static float vis_at(const struct sstv_rx *r, uint8_t *byte)
+{
+    const float st = span(r, 295, 20), sp = span(r, 25, 20), mid = 0.5f * (st + sp);
+    if (fabsf(st - sp) > 70.0f || mid < 1080.0f || mid > 1420.0f) return 0.0f;
+    const float ld = span(r, 500, 190), up = ld - mid;
+    if (up < 400.0f || up > 800.0f) return 0.0f;
+    for (uint32_t i = 0; i < 4; i++) if (fabsf(span(r, 500u - 47u * i, 47) - ld) > 25.0f) return 0.0f;   /* a steady tone */
+    float lo = 1e9f, hi = 0.0f, sum = 0.0f;
+    *byte = 0;
+    for (uint32_t i = 0; i < 8; i++) {
+        const float d = mid - span(r, 265u - 30u * i, 20), q = fabsf(d);
+        if (d > 0.0f) *byte |= (uint8_t)(1u << i);
+        if (q < lo) lo = q;
+        if (q > hi) hi = q;
+        sum += q;
     }
-    const uint16_t k = r->k++, b = k / 30u, ph = k % 30u;
-    if (b < 10 && ph >= 5 && ph < 25) { r->bacc[b] += f; r->bcnt[b]++; }
-    if (k == 25) {                                          /* the start bit */
-        if (fabsf(r->bacc[0] / r->bcnt[0] - 1200.0f) > 150.0f) idle(r);
-        return;
-    }
-    if (k < 9 * 30 + 25) return;
-    uint8_t byte = 0, ones = 0;
-    bool ok = fabsf(r->bacc[9] / r->bcnt[9] - 1200.0f) < 150.0f;
-    for (int i = 0; i < 8; i++) {
-        const float a = r->bacc[i + 1] / r->bcnt[i + 1];
-        if (a < 1000.0f || a > 1400.0f) ok = false;
-        if (a < 1200.0f) { byte |= (uint8_t)(1u << i); ones++; }
-    }
-    if (!ok) { idle(r); return; }
-    if (ones & 1u) { r->vis_bad++; idle(r); return; }      /* even parity over code and parity bit */
-    const uint8_t mode = sstv_mode_by_vis(byte & 0x7Fu);
-    if (mode == SSTV_NONE) { idle(r); return; }
-    r->vstate = 2;
+    const float m = sum / 8.0f;
+    return up > 5.0f * m && up < 10.5f * m && lo > 0.25f * m && hi < 1.9f * m ? sum : 0.0f;
+}
+
+/* one millisecond of the VIS search, in a picture too: the next may start before a cut-off one is given up.
+ * a, b: its summed phase step, kept as a direction only, so a static crash weighs no more than its length */
+static void tick(struct sstv_rx *r, float a, float b)
+{
+    const float g = sqrtf(a * a + b * b), k = g > 0.0f ? 127.0f / g : 0.0f;
+    int8_t *v = r->vh[r->vn % SSTV_VH];
+    v[0] = (int8_t)(a * k); v[1] = (int8_t)(b * k);
+    if (++r->vn == 2u * SSTV_VH) r->vn = SSTV_VH;
+    if (r->hold) { r->hold--; return; }
+    if (r->vn < 500u) return;
+    uint8_t byte = 0;
+    const float sc = vis_at(r, &byte);
+    if (sc > r->best) { r->best = sc; r->byte = byte; r->wait = 0; r->t0 = r->n - 300u * r->tlen; return; }
+    if (r->best <= 0.0f || ++r->wait < 12) return;         /* the best fit within 12 ms */
+    r->best = 0.0f; r->hold = 40;
+    uint8_t ones = 0;
+    for (int i = 0; i < 8; i++) ones += (r->byte >> i) & 1u;
+    if (ones & 1u) { r->vis_bad++; return; }               /* even parity over code and parity bit */
+    const uint8_t mode = sstv_mode_by_vis(r->byte & 0x7Fu);
+    if (mode == SSTV_NONE) return;
+    if (r->m) r->aborted++;
+    r->vn = 0;
     start_picture(r, mode);
 }
 
@@ -253,15 +273,13 @@ void sstv_rx_feed(struct sstv_rx *r, const float *x, size_t n)
         if (f > 2300.0f) f = 2300.0f;
         r->ring[r->n & MASK] = (uint8_t)((f - 1100.0f) * Q_PER_HZ + 0.5f);
         r->n++;
-        if (r->vstate < 2) {
-            r->ti += pr; r->tq += pm;
-            if (++r->tn == r->tlen) {
-                tick(r, MIX_HZ + atan2f(r->tq, r->ti) * hz_per_rad, r->n - r->tlen);
-                r->ti = r->tq = 0.0f; r->tn = 0;
-            }
-            if (r->vstate == 0 && r->lead == 0 && r->n >= 0x80000000u) r->n = 0;
-        } else if (r->n >= r->need) {
-            decode_period(r);
+        r->ti += pr; r->tq += pm;
+        if (++r->tn == r->tlen) {
+            tick(r, r->ti, r->tq);
+            r->ti = r->tq = 0.0f; r->tn = 0;
         }
+        if (r->m) {
+            if (r->n >= r->need) decode_period(r);
+        } else if (r->n >= 0x80000000u && r->best <= 0.0f) r->n -= 0x40000000u;   /* the ring's place kept */
     }
 }

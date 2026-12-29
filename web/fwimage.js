@@ -1,7 +1,6 @@
-/* The firmware image and the backups, shared by both update paths: the ROM updater over WebUSB (dfu.js) and the
- * radio's own writer over the app's link (serial-update.js). tools/make-update.py's image checks, the backups'
- * verdicts, which backups the page offers and keeps, and the store (IndexedDB) with the "write started" mark. Pure:
- * no device, no USB. Moved here unchanged from dfu.js (docs/serial-update.md §5). */
+/* The firmware image and the backups, for the update over the app's link (serial-update.js) and its page (update-ui.js):
+ * tools/make-update.py's image checks, the check of the firmware that came with the app, the backups' verdicts, which
+ * backups the page offers and keeps, and the store (IndexedDB) with the "write started" mark. Pure: no device, no USB. */
 (function (root) {
   'use strict';
   const FLASH = 0x08000000, SECTOR = 0x20000;
@@ -184,22 +183,6 @@
       'settings and keys are lost, and the radio starts on default settings: check TX lock then. The channels stay. Make the stick?' : '';
   }
 
-  // which of sectors 1-9 (1-11 for a longer copy) hold anything but 0xFF, from bytes that start at sector 1 (index n: sector n)
-  function heldSectors(bytes) {
-    const last = Math.max(9, Math.min(11, Math.floor(bytes.length / SECTOR)));
-    const h = new Array(last + 1).fill(false);
-    for (let n = 1; n <= last; n++) {
-      const s = bytes.subarray((n - 1) * SECTOR, n * SECTOR);
-      h[n] = s.some(x => x !== 0xFF);
-    }
-    return h;
-  }
-  function firstDiff(a, b) {
-    if (a.length !== b.length) return Math.min(a.length, b.length);
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return i;
-    return -1;
-  }
-
   // ---- backup verdicts: the image checks on sectors 1-9 ----
   function backupVerdict(bytes, afterFailedWrite) {
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
@@ -267,13 +250,43 @@
       };
     });
   }
+  // ---- the firmware that came with the app ----
+  function subtle() {
+    if (root.crypto && root.crypto.subtle) return root.crypto.subtle;
+    return require('node:crypto').webcrypto.subtle;          // node without a global crypto (the tests)
+  }
+  async function sha256(bytes) {
+    const h = new Uint8Array(await subtle().digest('SHA-256', bytes));
+    return Array.from(h, b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // The firmware in the app's own folder (firmware/manifest.json and the file it names): the manifest's size and
+  // SHA-256 first, then checkImage. ok only when all pass; img is what goes to the radio's writer.
+  const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.bin$/;
+  function manifestFile(m) { return m && typeof m.file === 'string' && FILE_NAME.test(m.file) ? m.file : null; }
+  async function checkBuiltIn(m, bytes) {
+    if (!m || typeof m.version !== 'string' || !m.version || !Number.isInteger(m.size) || m.size <= 0 ||
+        typeof m.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(m.sha256) || !manifestFile(m))
+      return { ok: false, errs: ['The description of the firmware that came with this app is incomplete.'], label: null, img: null };
+    const label = (typeof m.name === 'string' && m.name ? m.name : 'OpenPMR') + ' ' + m.version;
+    const errs = [];
+    if (!bytes || bytes.length !== m.size) errs.push('The firmware file that came with this app is ' + (bytes ? bytes.length : 0) +
+      ' bytes, not the ' + m.size + ' its description gives.');
+    else if (await sha256(bytes) !== m.sha256) errs.push('The firmware file that came with this app is damaged: its checksum doesn\'t match.');
+    let c = null;
+    if (!errs.length) { c = checkImage(bytes); errs.push(...c.errs); }
+    const ok = !errs.length && !!c && c.ok;
+    return { ok, errs, label, img: ok ? c.padded : null, info: c ? c.info : null,
+      release: typeof m.release === 'string' ? m.release : undefined, model: m.model, variant: m.variant };
+  }
+
   // a backup's file name, from its UTC time
   function backupName(date) {
     return 'pmr171-backup-' + date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') + '.bin';
   }
 
   const api = { FLASH, SECTOR, APP_BASE, APP_END, APP_END_11, past9, radioRefusal, notOurs, partOnly, cutShort, checkFile, KEPT, OTHER, ANOTHER, stickAsk, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, TEST_IMAGES, checkImage, MODELS, imageModels, modelCheck, storeStart, storeAsk,
-    heldSectors, firstDiff, backupVerdict, planBackups, pruneBackups, memoryStore, openStore, backupName };
+    backupVerdict, planBackups, pruneBackups, memoryStore, openStore, backupName, sha256, manifestFile, checkBuiltIn };
   root.PmrImage = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -446,6 +446,17 @@ typedef struct
   void*                pData;
 } USBH_ClassTypeDef;
 
+/* usb-a-wait: the host's waits. ST's code stood still in each one, and the radio's main loop with it */
+typedef enum
+{
+  USBH_WAIT_NONE = 0,
+  USBH_WAIT_PLUG,       /* 200 ms after a device goes in */
+  USBH_WAIT_RESET,      /* the port's reset, held for 100 ms: it ends on time whatever else happens */
+  USBH_WAIT_ON,         /* the port turns on after its reset: 100 ms at most */
+  USBH_WAIT_PORT,       /* 100 ms after the reset */
+  USBH_WAIT_ADDR,       /* 2 ms after the device has its address */
+} USBH_WaitTypeDef;
+
 /* USB Host handle structure */
 typedef struct _USBH_HandleTypeDef
 {
@@ -462,7 +473,10 @@ typedef struct _USBH_HandleTypeDef
   uint8_t               id;  
   void*                 pData;                  
   void                 (* pUser )(struct _USBH_HandleTypeDef *pHandle, uint8_t id);
-  
+  uint8_t               WaitOn;       /* the wait under way (USBH_WaitTypeDef): USBH_Process returns while it runs */
+  uint32_t              WaitFrom;     /* and when it began, in ms */
+  __IO uint8_t          NewPlug;      /* set by the port's interrupt: a device went in */
+
 #if (USBH_USE_OS == 1)
   osMessageQId          os_event;   
   osThreadId            thread; 

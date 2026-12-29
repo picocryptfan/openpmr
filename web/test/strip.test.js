@@ -331,3 +331,27 @@ test('app-mode-demo: the line beside the Mode list says why it is shut, and noth
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');   // the page's first look says it too
   assert.match(html, /<p id="mode-why"[^>]*>Connect the radio, or Try the demo, to pick a mode\.<\/p>/);
 });
+
+// freedv-out: a SET_DESC_R as the radio packs it: from choice 0 the unit and the help first, then names, each a length and its text
+const descR = (item, from, names) => ({ item, from, count: 21, step: 1,
+  raw: Uint8Array.from([].concat(...(from === 0 ? ['', 'help'] : []).concat(names).map(n => [n.length, ...Buffer.from(n)]))) });
+
+test('freedv-out: FreeDV is hidden only when the radio names its number something else', async () => {
+  assert.equal(S.GONE_ROW, 9);
+  assert.equal(S.choices()[9].name, 'FreeDV');   // every number keeps its place: an older radio still has it
+  assert.equal(S.choices()[10].name, 'WSPR');
+  const ask = async (answer, has = true) => {
+    const said = [], sent = [];
+    await S.goneRead({ has: c => has && c === O.Cap.SETTINGS, request: (type, fields, want) => { sent.push([type, fields, want]); return answer(fields); } }, g => said.push(g));
+    return { said, sent };
+  };
+  const now = await ask(async f => descR(f.item, f.from, ['-', 'WSPR', 'DIGI']));
+  assert.deepEqual(now.sent, [[O.T.SET_DESC, { item: O.MODE_ROW, from: 9 }, [O.T.SET_DESC_R]]]);
+  assert.deepEqual(now.said, [false, true]);
+  assert.deepEqual((await ask(async f => descR(f.item, f.from, ['FreeDV', 'WSPR']))).said, [false, false]);
+  assert.deepEqual((await ask(async () => { throw new Error('no answer'); })).said, [false]);
+  assert.deepEqual((await ask(async f => descR(f.item, f.from, []))).said, [false, false]);   // an answer with no name
+  assert.deepEqual((await ask(async f => descR(f.item, 0, ['LSB']))).said, [false]);          // another place in the row
+  const none = await ask(async () => assert.fail('asked a radio with no settings'), false);
+  assert.deepEqual([none.said, none.sent], [[false], []]);
+});

@@ -36,8 +36,6 @@
 #include "txpolicy.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_txrefuse_glue.h"   /* ft8-stall-3: Pmr171TxRefuse_Keyed */
-#include "pmr171_fdv.h"
-_Static_assert((int)UK_FDV_SUB == (int)PMR171_FDV_SUB && (int)UK_FDV_SQL == (int)PMR171_FDV_SQL && (int)UK_FDV_LVL == (int)PMR171_FDV_LVL, "FreeDV's panel rows");
 #include "rxpanel.h"
 #include "pmr171_nb.h"
 #include "pmr171_chanui_glue.h"
@@ -424,7 +422,16 @@ static void tune_by(int64_t delta)
 void Pmr171UiKeys_TuneBand(uint32_t hz)
 {
     if (!ready) { df.tune_new = hz; return; }   /* before the key line's start: as before */
+    Pmr171ModeKey_Prog(1);    /* sb-pick: a side the program set stays */
     band_to(hz, true);   /* ft8-stall-4: timed inside */
+    Pmr171ModeKey_Prog(0);
+}
+
+/* app-hand: the app's dial, dragged or stepped: as the radio's knob, the mode, its side and the band memory in use stay */
+void Pmr171UiKeys_TuneDial(uint32_t hz)
+{
+    if (!ready) { df.tune_new = hz; return; }
+    tune_to(hz);
 }
 
 /* am-level: the same for a frequency a program sets by CAT right after a mode (glue_set_freq): that mode holds */
@@ -583,7 +590,7 @@ static int16_t pwr_shown(void)
     uint16_t dw, asked;
     int raised;
     const uint16_t vu = vu_dw(RadioManagement_PowerStepSet(), &raised);
-    if (vu != 0u)
+    if (vu != 0u && !uk_pwr_watts() && !Pmr171EepromCal_PwrWOn(RadioManagement_GetTXDialFrequency()))
         return (int16_t)vu;
     const wattset_show_t k = Pmr171EepromCal_PwrShow(RadioManagement_GetTXDialFrequency(), &dw, &asked);
     return k == WATTSET_SHOW_STEP ? 0 : (int16_t)((unsigned)k << 12 | (asked != 0u ? 0x800u : 0u) | (wattset_shown(k, dw) & 0x7FFu));
@@ -610,14 +617,19 @@ static const char* pwr_text(const uk_row_t* r, int32_t v, char* t, size_t n)
 {
     int raised;
     const uint16_t vu = vu_dw((uint8_t)v, &raised);     /* the row is in steps there: no watts to set */
-    if (vu != 0u && !uk_pwr_watts())
+    const uint32_t hz = RadioManagement_GetTXDialFrequency();
+    if (vu != 0u && !uk_pwr_watts() && !Pmr171EepromCal_PwrWOn(hz))
     {   /* "step 5, ~3W MIN": the step asks for less than the least the band is keyed at */
         char w[12];
         snprintf(t, n, "step %u, %s%s", (unsigned)v, wattset_text(WATTSET_SHOW_ABOUT, vu, 0, w, sizeof w), raised ? " MIN" : "");
         return "Power";
     }
     if (Pmr171UiKeys_PwrText(t, n) != NULL)
+    {   /* vu-watts: "about 3W MIN": less is asked than the least the band is keyed at */
+        const size_t l = strlen(t);
+        if (Pmr171EepromCal_VuRaised(hz)) snprintf(t + l, n - l, " MIN");
         return "Power";
+    }
     const uint8_t unm = Pmr171EepromCal_PwrUnmeasuredStep();   /* fix-66-4 (Q2): watts set, a step in use */
     if (pmr171_pwr_by && unm == 0u)
     {
@@ -660,7 +672,7 @@ int32_t st_step_top(void) { return RadioManagement_PowerStepTop(); }
 static int step_red(const uk_row_t* r, int32_t v)
 {
     if (r->src == UK_SRC_PWR && uk_pwr_watts())   /* watts-screen: a saved step above 25 keeps its drive, and its red */
-        return pmr171_pwr_w == 0u && mv_pstep_red(RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock());
+        return Pmr171EepromCal_PwrSetDw(RadioManagement_GetTXDialFrequency()) == 0u && mv_pstep_red(RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock());
     if (r->src == UK_SRC_PWR && r->ctl == UK_PWR_STEP)
         return v > 0 && mv_pstep_red((unsigned)v, RadioManagement_PowerStepStock());
     if (r->src == UK_SRC_SET && r->ctl == UK_SET_TUNE_PWR)
@@ -817,10 +829,6 @@ static void panel_load(void)
         {
             st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, set_get(r->ctl), 0);
         }
-#ifdef USE_FREEDV
-        else if (r->src == UK_SRC_FDV)
-            st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, Pmr171Fdv_PanelGet(r->ctl), 0);
-#endif
     }
 }
 
@@ -873,10 +881,6 @@ static bool panel_set(unsigned i)
         }
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, set_get(r->ctl), 0);
     }
-#ifdef USE_FREEDV
-    else if (r->src == UK_SRC_FDV)
-        Pmr171Fdv_PanelSet(r->ctl, st.val[st.panel][i]);
-#endif
     else if (r->src == UK_SRC_MENU)
     {
         Pmr171Menu_ModeSet(r->ctl, st.val[st.panel][i]);

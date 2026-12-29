@@ -243,8 +243,10 @@
   $('ft8-band').onchange = async () => {   // the band's dial frequency, USB unless the radio is in USB or FT8 already
     const hz = +$('ft8-band').value;
     if (!hz || !control()) { drawLine(); return; }
-    const st = state || session.state, usb = !!st && (st.mode === 1 || st.mode === 7);
-    try { state = await session.setState(Object.assign({ rx_hz: hz, tx_hz: hz }, usb ? {} : { mode: 1 })); drawLine(); say('Dial ' + mhz(hz) + (usb ? '.' : ', USB.')); }
+    const st = state || session.state;
+    const own = session.has2(O.Cap2.HAND) && !!(ft8 && ft8.mode);   // app-hand: FT8 is on, and the radio keeps its side: the user's pick or USB
+    const usb = own || (!!st && (st.mode === 1 || st.mode === 7));
+    try { state = await session.setState(Object.assign({ rx_hz: hz, tx_hz: hz, by: O.By.KEY }, usb ? {} : { mode: 1 })); drawLine(); say('Dial ' + mhz(hz) + (usb ? '.' : ', USB.')); }
     catch (e) { say(e.message); drawLine(); }
   };
   $('ft8-clear').onclick = () => { decodes.clear(); rxLog = []; draw(); };

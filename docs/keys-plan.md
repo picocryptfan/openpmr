@@ -14,7 +14,7 @@ The rule: no key has its second use printed on it, so each hold should make sens
 
 ## Decisions (the owner, 21 Dec 2026): menus and MENU
 - Menus by the knob: turning moves between rows; a press enters the row and turning then changes its value; another press goes back to moving between rows; a hold goes back one page, page by page, to the main screen.
-- MENU: a press opens the menu (the Apps grid) on the main screen; a hold opens a list of what every key does, press and hold. Over a mode's own screen (FT8, JS8, WSPR, text, FreeDV) the hold stays the Apps grid, as that screen's key line says: there a press is the screen's own key.
+- MENU: a press opens the menu (the Apps grid) on the main screen; a hold opens a list of what every key does, press and hold. Over a mode's own screen (FT8, JS8, WSPR, text) the hold stays the Apps grid, as that screen's key line says: there a press is the screen's own key.
 - Channel mode keeps its own key line up, one for each step: the channel, saving, the name, the programmer and a scan. A/B goes back to the VFO from every one.
 - DSP hold: noise reduction and the notches off; held again, back on as they were.
 - The PA key's panel also holds the SWR trip, the TX timer, the PA temp limit and the tuner's settings (on or off, auto tune at SWR, the SWR a tune accepts): the same settings as in Settings, one stored value each.

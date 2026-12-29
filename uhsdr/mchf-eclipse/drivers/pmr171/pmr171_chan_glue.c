@@ -35,6 +35,10 @@ _Static_assert(sizeof(chan_record_t) == 116, "the stock record is the store's re
 _Static_assert(CHAN_EXT_SIZE == CHANSTORE_EXT_SIZE, "channel_manager's ext is the store's");
 
 static struct chs2 cs;          /* store-v2: channels, settings and keys in one store */
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+DPK_NO(cs);   /* PEEK never reads it: every setting's stored value, the calibration among them */
+#endif
 static bool cs_open;
 static bool cs_closed;            /* faults in a row at boot (PMR171_FAULTS_CLOSE): not opened */
 static bool looked, moved, move_due;     /* store-next: the store opened (read only) at this start; its move not run yet */

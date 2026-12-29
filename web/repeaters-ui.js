@@ -47,7 +47,7 @@
       + ', ' + O.CHAN_MODES[x.chan.mode] + (x.chan.tx_tone ? ', tone ' + (x.chan.tx_tone / 10).toFixed(1) : '') + (x.chan.tx_dcs ? ', DCS ' + (x.chan.tx_dcs & 0x1FF).toString(8).padStart(3, '0') : '')
       + (Number.isFinite(x.km) ? ', ' + x.km.toFixed(0) + ' km' : ''))
       .concat(p.skipped.map(s => 'Skipped ' + (s.rep.call || 'line ' + s.rep.line) + ': ' + s.why));
-    c.showPlan(text + ' Writing puts them in these free channels:', lines, async () => {
+    c.showPlan((text + ' ' + window.OprotoChan.notKept(p.add, info)).trim() + ' Writing puts them in these free channels:', lines, async () => {
       const w = c.work();
       for (const x of p.add) w[x.chan.index] = x.chan;
       reps = null; $('ch-rep').hidden = true;

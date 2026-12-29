@@ -102,7 +102,7 @@ struct vox_in {
     uint32_t ms;        /* a running ms clock */
     uint8_t stopped;    /* the main loop stood still for a flash erase since the last tick: its packets are old */
     uint8_t wait;       /* no key-up is taken for a few ms yet, right after one: not a refusal */
-    uint8_t ending;     /* TX is up only for the last words of an over let go (FreeDV): VOX's own or another's, it ends by itself */
+    uint8_t ending;     /* TX is up only for the last words of an over let go (no mode does since freedv-out): VOX's own or another's, it ends by itself */
 };
 
 enum vox_act { VOX_NONE = 0, VOX_KEY, VOX_UNKEY };

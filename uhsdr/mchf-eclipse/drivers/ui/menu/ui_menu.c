@@ -70,7 +70,6 @@
 #include "pmr171_hop_glue.h"
 #include "uiapps.h"
 #include "pmr171_uiapps_glue.h"
-#include "pmr171_fdv.h"
 #include "pmr171_dec_glue.h"
 #include "pmr171_gps_glue.h"
 #include "vox.h"
@@ -3648,7 +3647,11 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
     	 break;
 
     case MENU_DIGITAL_MODE_SELECT:
+    {
+        const uint8_t was = ts.digital_mode;
         var_change = UiDriverMenuItemChangeUInt8(var, mode, &ts.digital_mode,0,DigitalMode_Num_Modes-1,0,1);
+        if (ts.digital_mode == DigitalMode_Gone1) ts.digital_mode = was == DigitalMode_None ? DigitalMode_RTTY : DigitalMode_None;   // no mode has this number
+    }
         if (var_change)
         {
             // TODO: Factor this out into a Ui function for (de-)activating Rtty mode

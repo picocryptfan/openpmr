@@ -71,6 +71,17 @@ extern uint16_t pmr171_pwr_w;
  * built-in table where the user's own is empty, the step at or under them kept in ts.power_level); 0 with watts an older
  * build set. pmr171_pwr_store: both as id 989 holds them (wattset_pack). Only the calls below write the three. */
 extern uint8_t pmr171_pwr_built;
+/* vu-watts: 2 m and 70 cm hold a figure each beside HF's (EEPROM_PMR171_VU_W), so HF's own is there again on the way back; with none set
+ * they take HF's, held to the band's top.  A step set by hand clears both.  On a channel whose power is its own, or was set while on it
+ * (pmr171_vu_chan), the channel's figure or step counts alone.  Only the calls below write them */
+extern uint16_t pmr171_vu_w;
+extern uint8_t pmr171_vu_chan;
+/* vu-watts-2: what a computer set on the channel in use goes on with in the VFO, when its next move leaves the channel: pmr171_vu_w
+ * then, by hz, the TX dial it was set at.  *form: 1 when the level and pmr171_pwr_store go on too, 0 when HF's own come back */
+uint16_t Pmr171EepromCal_VuOver(uint32_t hz, uint8_t *form);
+uint16_t Pmr171EepromCal_VuDw(uint32_t hz);     /* the figure V/UHF runs on at hz, 0.1 W; 0: by step, not V/UHF, or not keyed there */
+uint16_t Pmr171EepromCal_PwrSetDw(uint32_t hz); /* the watts set for hz's band, 0 by step: V/UHF's there, else HF's */
+int Pmr171EepromCal_VuRaised(uint32_t hz);      /* 1: that figure is under the least V/UHF is keyed at, so more goes out */
 extern uint16_t pmr171_pwr_store;
 void Pmr171EepromCal_PwrStoreRead(void);    /* after a settings load: the two from pmr171_pwr_store */
 /* The one setter for watts, 0.1 W, 0 steps (the step in use stays): NULL taken, else why not (buf may hold it) */

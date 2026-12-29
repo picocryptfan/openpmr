@@ -1706,7 +1706,7 @@ def diag_rig(rig, line="2400219c 00000040 B pmr171_diag"):
     nm = rig.bindir / "arm-none-eabi-nm"
     nm.write_text("#!/bin/sh\necho '08020000 T Reset_Handler'\necho %s\n" % shlex.quote(line))
     nm.chmod(0o755)
-    return str(make_elf(rig.tmp / "rx.elf", [(0x08020000, b"\x01" * 100)]))
+    return str(make_elf(rig.tmp / "rx.elf", [(0x08020000, app(100))]))
 
 
 def diag_mem(rig, **w):

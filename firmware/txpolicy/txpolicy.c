@@ -4,6 +4,7 @@
  */
 #include <stdbool.h>
 #include "txpolicy.h"
+#include "../meters/vu_open.h"
 
 void txp_settings_default(txp_settings_t *s)
 {
@@ -187,7 +188,7 @@ const char *txp_reason(txp_result_t r)
         [TXP_REFUSED_STORE]           = "TX off: store",
     };
     if (r == TXP_REFUSED_VU_MODE)
-        return "V/UHF: FM only";
+        return PMR171_VU_OPEN & (VU_2M_SB | VU_70_SB) ? "V/UHF: mode shut" : "V/UHF: FM only";
     if (r == TXP_REFUSED_SPUR)
         return "Stray signals";
     return ((unsigned)r < TXP_RESULT_COUNT) ? text[r] : "Refused";

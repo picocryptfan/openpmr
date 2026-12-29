@@ -33,6 +33,7 @@ enum st_kind { ST_LIST = 0, ST_NUM, ST_ONOFF, ST_TEXT, ST_ACTION, ST_INFO };
 #define ST_M_TBR119  2u
 #define ST_M_Q900    4u
 #define ST_M_ALL     7u
+#define ST_MODE_GONE 9        /* "Mode" (ST_R_MODE): the choice that was FreeDV, named "-", stepped over and refused as one past the end */
 #define ST_M_NONE    0u   /* a row kept for its store id, on no model's page (decoders-mode: ids 523, 540) */
 
 #define ST_KEY_NONE  0x1000u   /* + n: a setting with no store id of its own */
@@ -85,7 +86,7 @@ enum st_row {
     ST_R_RX_MODEL, ST_R_AGC_HANG, ST_R_AGC_SLOPE, ST_R_AGC_DEC0, ST_R_AGC_DEC1, ST_R_AGC_DEC2, ST_R_AGC_DEC3, ST_R_AGC_DEC4, ST_R_AGC_HANG_DEC, ST_R_NOTCH_MU, ST_R_SAM_RANGE, ST_R_SAM_ZETA, ST_R_SAM_BW, ST_R_SAM_FADE, ST_R_DYN_TUNE, ST_R_DYN_SMOOTH,   /* menu-out-fix-2 */
     ST_R_CWKEYER, ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN,   /* 5 Modes */
     ST_R_CW_PADDLE_REV, ST_R_CW_DELAY, ST_R_CW_DECODER, ST_R_CW_THRESH, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST,
-    ST_R_CW_PRACTICE, ST_R_CW_BREAKIN, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL,   /* settings-move-8 */
+    ST_R_CW_PRACTICE, ST_R_CW_BREAKIN,   /* settings-move-8 */
     ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_MODE, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7 */
     ST_R_FT8_STATION,   /* settings-move-8: a text row */
     ST_R_JS8_INFO,      /* js8-keypad: a text row, 997-1011 */

@@ -193,6 +193,7 @@ static const char *mode_first(void)
 
 /* r->text through the TEXT screen's sender, after the TX policy check */
 uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): split's TX VFO, XIT */
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz);   /* pmr171_txcarrier_glue.c: 80 where the band sends the microphone's sound alone */
 static void send(void)
 {
 #ifdef PMR171_RX_ONLY
@@ -200,8 +201,9 @@ static void send(void)
     note = "Receive-only image";
 #else
     const txp_result_t p = Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode);   /* fix-333-13: the key-up's frequency */
-    if (p != TXP_OK) {
-        (void)acl_sent(&run, (uint8_t)txr_from_txp(p), &fl);
+    const uint8_t own_no = p == TXP_OK && cfg.mode == ACL_HELL ? Pmr171TxCarrier_OwnNo(Pmr171UiKeys_KeyUpHz()) : 0u;   /* vu-open: Hell in sideband: 80 */
+    if (p != TXP_OK || own_no) {
+        (void)acl_sent(&run, own_no ? own_no : (uint8_t)txr_from_txp(p), &fl);
         note = txr_text((txr_reason_t)run.reason);
         return;
     }

@@ -60,13 +60,14 @@ typedef enum {
                                    * RX dial, a split key-up sends on the TX VFO): the sweep refuses or ends, 71 */
     TXR_RESCUE_START = TXR_AT(72), /* boot-rescue: the rescue started the radio by itself, no TX until that start has finished: 72 */
     TXR_PTT_LATE = TXR_AT(73), /* fix-376: a CAT PTT on that waited over 1 s, or whose port closed meanwhile: 73 */
-    TXR_FDV_SHUT = TXR_AT(75), /* flash-700d: FreeDV 700D is shut: another mode has its memory, or its tables are bad: 75 */
+    TXR_FDV_SHUT = TXR_AT(75), /* 75: reserved, sent by no image since freedv-out; was FreeDV 700D shut */
     TXR_SPUR = TXR_AT(76), /* spur-guard: 10 m or 6 m, with the "10 m and 6 m TX" row off, and 2 m whatever the row says (txr_spur, txr_spur_shut): 76 */
     TXR_NO_POWER = TXR_AT(77), /* tx-guards: a steady carrier unkeyed, no power read at the output (TXPR_NO_POWER): 77 */
     TXR_IMAGE_CUT = TXR_AT(78), /* join-6: the firmware's last word isn't there (PMR171_HELD_IMAGE): its write stopped part-way, 78 */
     TXR_VU_LOW = TXR_AT(79), /* vu-join: V/UHF unkeyed, no drive level gives the least watts at which SWR 2 shows (TXPR_VU_LOW): 79 */
     TXR_VU_MIC = TXR_AT(80), /* vu-2m-numbers: 70 cm, FM from another sound than the microphone (TXC_NK_VU_MIC): 80 */
     TXR_VU_NARROW = TXR_AT(81), /* vu-2m-numbers: 70 cm, FM with the 5 kHz deviation (TXC_NK_VU_NARROW): 81 */
+    TXR_VU_WATT = TXR_AT(83), /* vu-watts-3: 2 m or 70 cm, the user's Watt protection under the least that goes out there (txr_vu_watt): 83 */
     TXR_COUNT
 } txr_reason_t;
 
@@ -82,6 +83,8 @@ uint8_t      txr_wire(txr_reason_t r);          /* PTT_STATE's third byte; 0 for
  * reason and the screen isn't told twice. */
 int          txr_screen(txr_reason_t r);
 #define TXR_TEXT_MAX 32u       /* the longest text, so it fits the message line */
+/* vu-watts-3: the two figures TXR_VU_WATT's text says, set as it is refused (main loop): the limit, and the watts needed there, said as the lowest limit that is enough */
+void         txr_vu_watt(uint8_t limit_w, float need_w);
 /* spur-guard: 1 where TX sends stray signals far from the carrier (docs/known-issues.md, item 4): tx_hz, the frequency
  * that would go out, from 28.0 to 29.7 MHz or from 50.0 to 54.0 MHz, the ends included, in every mode: 6 m's narrow
  * FM takes the path without the IF, but nobody has measured it. The glue asks only with the "10 m and 6 m TX" row off. */
@@ -91,12 +94,9 @@ int          txr_screen(txr_reason_t r);
 #define TXR_SPUR_6M_HI_HZ  54000000u
 /* vu-2m-drive: and 2 m by the IF path, 144 to 148 MHz.  On the bench (26 Dec 2026, FM by the IF path) the oscillator's line and
  * the dial less twice the TX IF were 13 to 20 dB over what is wanted, and the second harmonic just over.  The row is not for 2 m:
- * nothing in the radio opens it (txr_spur_shut), until the bench shows the lines down; then this goes to 0, or the band out of txr_spur */
+ * nothing in the radio opens it (txr_spur_shut), until the bench shows the lines down; then PMR171_VU_OPEN opens it (vu_open.h) and the band is out of txr_spur */
 #define TXR_SPUR_2M_LO_HZ  144000000u
 #define TXR_SPUR_2M_HI_HZ  148000000u
-#ifndef TXR_SPUR_2M_SHUT
-#define TXR_SPUR_2M_SHUT   1
-#endif
 int txr_spur(uint32_t tx_hz);
 int txr_spur_shut(uint32_t tx_hz);     /* 1: refused with the row on too */
 /* ft8-stall-3: "keyed or tuning", the one test of every "not while sending" refusal or deferral.

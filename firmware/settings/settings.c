@@ -19,7 +19,6 @@ static const st_opt_t o_thold[] ST_BANK2 = { "Radio's tuner", "Outside tuner", "
 static const st_opt_t o_tsearch[] ST_BANK2 = { "stock", "long", "" };   /* tuner-stock-search: TUN_SEARCH_STOCK, _LONG */
 static const st_opt_t o_calib[] ST_BANK2 = { "not imported", "imported", "" };   /* settings-g11: PMR171_CALIB_IMPORTED */
 static const st_opt_t o_bkin[] ST_BANK2 = { "semi", "" };   /* UHSDR's keying: sends at once, back after the TX to RX delay */
-static const st_opt_t o_fdv[] ST_BANK2 = { "1600", "700D", "" };   /* freedv_modes (freedv_uhsdr.c) */
 const char st_text_chars[] ST_BANK2 = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-";
 static const st_opt_t o_ft8[] ST_BANK2 = { "off", "FT8", "FT4", "JS8", "JS8 fast", "JS8 turbo", "JS8 slow", "WSPR", "Olivia", "" };   /* pmr171_ft8_glue.h */
 static const st_opt_t o_aclmode[] ST_BANK2 = { "CW", "RTTY", "PSK31", "Feld Hell", "" };   /* acall.h acl_mode */
@@ -28,7 +27,7 @@ static const st_opt_t o_olivia[] ST_BANK2 = { "Olivia 4/125", "Olivia 4/250", "O
     "Contestia 16/500", "Contestia 16/1000", "Contestia 32/1000", "Contestia 64/2000", "" };   /* pmr171_olivia_glue.c pairs */
 static const st_opt_t o_usb_ctl[] ST_BANK2 = { "Ask on the radio", "Allow", "" };   /* OPCTL_USB_* (usb-control) */
 /* usb-control: the Mode key's modes by uk_mode number (uikeys.h, test_settings checks the names), then "other" */
-static const st_opt_t o_mode[] ST_BANK2 = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8", "FreeDV", "WSPR", "DIGI",
+static const st_opt_t o_mode[] ST_BANK2 = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8", "-", "WSPR", "DIGI",
     "FT4", "Olivia", "NavTex", "DSC", "Feld Hell", "APRS", "SSTV", "WeFax", "other", "" };
 static const st_opt_t o_decoder[] ST_BANK2 = { "off", "NavTex", "DSC HF", "DSC VHF", "Feld Hell", "APRS", "SSTV", "WeFax", "" };
 static const st_opt_t o_lpm[] ST_BANK2 = { "60", "90", "120", "240", "" };
@@ -323,17 +322,11 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "FM receive stays muted unless a signal carries this CTCSS tone; off hears every signal." },
     { 303, 4, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "FM tone burst", "", "", o_burst, NULL,
       "A short tone at the start of each FM transmission, to open a repeater." },
-    /* settings-move-8: CW practice and break-in, FreeDV */
+    /* settings-move-8: CW practice and break-in. ST_KEY_NONE + 6 and + 7 and id 562 were FreeDV's: never used again (freedv-out) */
     { 489, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW practice", "", "", o_offon, NULL,
       "The paddles sound the sidetone in CW and nothing transmits: TX is refused while it is on." },   /* dead-settings */
     { ST_KEY_NONE + 5, 4, ST_INFO, 0, A, 1, 0, 0, 1, "CW break-in", "", "", o_bkin, NULL,
       "Semi break-in: keying sends at once, and receive comes back after the TX to RX delay. No full break-in yet." },
-    { ST_KEY_NONE + 6, 4, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "FreeDV mode", "", "", o_fdv, NULL,
-      "FreeDV's submode, sent and received: 1600, or 700D for weak signals. The FreeDV panel sets it too." },
-    { 562, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "FreeDV squelch", "", "", o_offon, NULL,
-      "On mutes FreeDV below the squelch level. The FreeDV panel's Squelch sets it too." },
-    { ST_KEY_NONE + 7, 4, ST_NUM, 0, A, 1, -99, 99, 1, "FreeDV SNR squelch", " dB", "", NULL, NULL,
-      "With the squelch on, FreeDV is heard only above this signal to noise ratio." },
     /* decoders-mode: 523 and 540 on no page, set by the mode picked (MODE key); settings-move-7: FT8 and the other link decoders, Olivia, the text decoder and WeFax, each the value alone as UHSDR's menu set it */
     { 523, 4, ST_LIST, 0, ST_M_NONE, 1, 0, 8, 1, "Digital decoding", "", "", o_ft8, NULL,
       "FT8, FT4, JS8, WSPR or Olivia decoding, shown on the link. Also the mode the link sends in." },
@@ -374,7 +367,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 666, 4, ST_NUM, 0, A, 1, 0, 60, 1, "Koch overall speed", " wpm", "none", NULL, NULL,
       "Farnsworth spacing: wider gaps between characters for this overall speed. None: no extra spacing." },   /* menu-out-fix */
     { 175, 4, ST_LIST, 0, A, 1, 0, 2, 1, "LSB/USB auto", "", "", o_lsbusb, NULL,
-      "SSB and FreeDV start on each band in its usual sideband, by its frequency." },   /* menu-out-fix-2 */
+      "SSB starts on each band in its usual sideband, by its frequency." },   /* menu-out-fix-2 */
     { 411, 4, ST_NUM, 0, A, 1, 8, 128, 1, "CW decoder block", "", "", NULL, NULL,
       "How fast the CW decoder follows: smaller is faster and wider. 88 by default." },   /* menu-out-fix-2; decoders-own */
     /* menu-out-fix-5 */
@@ -830,7 +823,9 @@ int32_t st_step(unsigned row, int32_t stored, int dir)
         return st_hop_rate(v, d);
     if (r->opt) {
         const int32_t lo = st_lo(row), k = st_hi(row) - lo + 1;
-        return lo + ((v - lo + d) % k + k) % k;
+        int32_t n = lo + ((v - lo + d) % k + k) % k;
+        if (row == ST_R_MODE && n == ST_MODE_GONE) n += d;   /* freedv-out: no mode there; never the first or the last */
+        return n;
     }
     const int32_t s = row == ST_R_HOP_START || row == ST_R_HOP_END ? st_hop_step_khz() : r->step > 0 ? r->step : 1;   /* settings-g7-10 */
     return st_clamp(row, v + ((r->flags & ST_F_REV) ? -d : d) * s);   /* up as shown */

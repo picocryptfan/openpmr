@@ -18,10 +18,29 @@
 #include "uhsdr_board_config.h"
 
 #ifdef USE_ALTERNATE_NR
-// this contains our shared buffer structure, since FreeDV and NR are mutually exclusive
-// they can use the same set of buffers for exchanging data between audio interrupt and
-// user code
-#include "freedv_uhsdr.h"
+#include "uhsdr_types.h"
+#include "uhsdr_board.h"
+#include "rb.h"
+
+typedef struct {
+    float real;
+    float imag;
+} COMP;
+
+// the buffers between the audio interrupt and the noise reduction in user code
+#define NR_BUFFER_NUM  4
+#define NR_BUFFER_SIZE     256 // 4*256*8 -> 8192
+#define NR_BUFFER_FIFO_SIZE (NR_BUFFER_NUM+1)   // one more: a fifo holds only N-1 elements
+
+typedef struct {
+   COMP samples[NR_BUFFER_SIZE];
+}  NR_Buffer;
+
+typedef struct
+{
+    NR_Buffer nr_audio_buff[NR_BUFFER_NUM];
+} MultiModeBuffer_t;
+extern MultiModeBuffer_t mmb;
 
 #define NR_FFT_SIZE 128
 

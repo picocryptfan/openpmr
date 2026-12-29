@@ -156,8 +156,11 @@ int main(void)
 #ifndef TXSW_VU_2M_OPEN
 #define TXSW_VU_2M_OPEN 0u     /* vu-2m-drive: test_txswitch_2m opens 2 m's other modes, in a build of its own */
 #endif
+#ifndef TXSW_VU_70_OPEN
+#define TXSW_VU_70_OPEN 0u     /* vu-70-side: and test_txswitch_70 70 cm's */
+#endif
     static const struct { uint32_t lo, hi; uint8_t open; } vu[] = { { 144000000u, 148000000u, 1u << TXP_MODE_FM | TXSW_VU_2M_OPEN },
-                                                                    { 430000000u, 450000000u, 1u << TXP_MODE_FM } };
+                                                                    { 430000000u, 450000000u, 1u << TXP_MODE_FM | TXSW_VU_70_OPEN } };
     for (unsigned b = 0; b < 2u; b++)
         for (unsigned m = 0; m <= TXP_MODE_COUNT; m++) {
             const unsigned no = m == TXP_MODE_COUNT || !(vu[b].open & (1u << m)) ? 1u : 0u;
@@ -167,6 +170,10 @@ int main(void)
                   && txsw_vu_mode_refused_span(p, vu[b].hi, vu[b].lo, (uint8_t)m) == no, "band %u, mode %u: over the band", b, m);
         }
     CHECK(txsw_vu_mode_refused(p, 146520000u, 255u) == 1u, "a mode number out of range is refused");
+    /* vu-70-mend: the SWR sweep stays shut there, in the builds that open the bands' modes too */
+    for (unsigned b = 0; b < 2u; b++)
+        CHECK(txsw_vu_sweep_refused(p, vu[b].lo, vu[b].hi) && txsw_vu_sweep_refused(p, vu[b].hi, vu[b].lo) && txsw_vu_sweep_refused(p, vu[b].lo, vu[b].lo), "band %u: the sweep", b);
+    CHECK(txsw_vu_sweep_refused(p, 100000000u, 200000000u) && !txsw_vu_sweep_refused(p, 1800000u, 54000000u) && !txsw_vu_sweep_refused(NULL, 144000000u, 148000000u), "the sweep: across 2 m, and HF");
     for (unsigned i = 0; i < p->n_paths; i++)
         if (p->path[i].band == TXSW_VU)
             CHECK(!txsw_vu_mode_refused(p, p->path[i].lo_hz, TXP_MODE_FM) && !txsw_vu_mode_refused(p, p->path[i].hi_hz, TXP_MODE_FM)
@@ -504,8 +511,17 @@ int main(void)
 
     {   /* gate-tidy: the key-up table, row by row */
         txsw_row_t vu = *p;
-        vu.vu_confirm = 1u;
+        vu.vu_confirm = 3u;     /* vu-open: a bit a band, and the table has rows on both */
         vu.known |= 1u << TXSW_K_DAC_VU;
+        /* one band's bit alone: the other's values stay unknown, so nothing is ready to switch there */
+        for (unsigned bit = 1u; bit <= 2u; bit++) {
+            txsw_row_t one = vu;
+            one.vu_confirm = (uint8_t)bit;
+            const txsw_cal_t c = keyup_cal(0);
+            txsw_op_t o[TXSW_MAX_OPS];
+            CHECK((txsw_drive_cal(&one, 146000000u, 11u, &c, o) != 0u) == (bit == 1u) && (txsw_drive_cal(&one, 435000000u, 11u, &c, o) != 0u) == (bit == 2u),
+                  "V/UHF confirmed on band bit %u alone", bit);
+        }
         for (unsigned i = 0; i < sizeof keyup_table / sizeof keyup_table[0]; i++) {
             const keyup_row_t *t = &keyup_table[i];
             const txsw_cal_t c = keyup_cal(t->cal);
@@ -591,7 +607,7 @@ int main(void)
         CHECK(r.vu_confirm == 0u && txsw_cal_refused(&r, 145500000u, 12u, &c) == 1u
               && txsw_drive_cal(&r, 145500000u, 12u, &c, o) == 0u, "VHF/UHF: refused while PMR171_VU_CONFIRM is 0");
         txsw_row_t v = r;
-        v.vu_confirm = 1u;
+        v.vu_confirm = 3u;     /* both bands: a bit a band */
         m = txsw_drive_cal(&v, 145500000u, 12u, &c, o);   /* ch1 4 x (35 + 10) = 180, ch2 2 x 60 */
         CHECK(txsw_cal_refused(&v, 145500000u, 12u, &c) == 0u && m == 4u && is(&o[0], TXSW_OP_DAC, 1, 0, 0, 45)
               && is(&o[2], TXSW_OP_DAC, 1, 0, 0, 180) && is(&o[3], TXSW_OP_DAC, 2, 0, 0, 120), "VHF/UHF index 12 (%u)", m);

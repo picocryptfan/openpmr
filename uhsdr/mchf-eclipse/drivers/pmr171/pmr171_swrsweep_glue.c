@@ -88,11 +88,12 @@ static _Bool split_on(void *ctx)
 
 /* fix-333-9 (#333): the key-up chain's V/UHF rule (Pmr171TxSwitch_VuModeRefused) for the carrier's CW, at either
  * end, asked before anything starts: a sweep on 2 m or 70 cm keys CW, which the chain refuses there with 70.
- * fix-333-11 (review-333-4 L2): over the whole span, so one whose ends are off V/UHF but crosses it is refused too. */
+ * fix-333-11 (review-333-4 L2): over the whole span, so one whose ends are off V/UHF but crosses it is refused too.
+ * vu-70-mend: with CW open there too, by the sweep's own switch (TXSW_VU_SWEEP_OPEN). */
 static const char *vu_mode_no(uint32_t lo, uint32_t hi)
 {
     const int no = Pmr171TxSwitch_VuModeSpanRefused(lo, hi, DEMOD_CW);
-    if (!no) return NULL;
+    if (!no) return Pmr171TxSwitch_VuSweepRefused(lo, hi) ? "No SWR sweep on 2 m and 70 cm" : NULL;
     const txr_reason_t why = txr_from_txp((txp_result_t)no);   /* vu-2m-fix: 76 on 2 m */
     Pmr171TxRefuse_Note(why);
     return txr_text(why);

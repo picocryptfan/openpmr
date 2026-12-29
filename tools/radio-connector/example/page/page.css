@@ -1,0 +1,9 @@
+/* On the page's root Dashboard sets data-look ("day" or "night"), data-units ("km ft nm") and its own colours, before the page
+   is drawn and at each change. The colours after the commas are for a Dashboard that doesn't give one. */
+:root { --my-sheet: #ffffff; --my-ink: #14181a; --my-field: #e6eaeb; --my-rule: #9aa5a8; }
+:root[data-look="night"] { --my-sheet: #0f1315; --my-ink: #d3dadb; --my-field: #1d2427; --my-rule: #4a5559; }
+body { margin: 20px; background: var(--sheet, var(--my-sheet)); color: var(--ink, var(--my-ink)); font: 20px sans-serif; }
+button { display: block; min-height: 52px; margin: 12px 0; padding: 0 20px; font: inherit; color: inherit;
+  background: var(--field, var(--my-field)); border: 1px solid var(--rule, var(--my-rule)); border-radius: 8px; touch-action: none; }
+button.on { background: var(--fill, var(--my-ink)); color: var(--on-fill, var(--my-sheet)); }
+/* No key here is red: red belongs to alarms, man overboard and Stop, and Stop is in Dashboard's own strip. */

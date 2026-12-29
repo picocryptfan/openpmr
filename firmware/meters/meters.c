@@ -201,15 +201,32 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
 static const meters_vuc_t vu_2m_fwd[] = { VU2M_FWD };
 static const meters_vu_t vu_rows[] = {
     { METERS_PMR171, 2u, 144000000u, 148000000u, VU2M_FWD_LINE, VU2M_REV_LINE, VU2M_SETTLE, vu_2m_fwd, sizeof vu_2m_fwd / sizeof vu_2m_fwd[0] },
-    { METERS_PMR171, 2u, 430000000u, 450000000u, 30.0f, 0.0f, 0u, NULL, 0u },
+    { METERS_PMR171, 2u, 430000000u, 450000000u, VU70_FWD_LINE, VU70_CHIP_REV_LINE, 0u, NULL, 0u },
 };
+
+/* vu-70-side: 70 cm by the IF path (vu_bench.h) */
+static const meters_vuc_t vu_70_fwd[] = { VU70_FWD };
+static const meters_vu_t vu_if_rows[] = {
+    { METERS_PMR171, 2u, VU70_HZ_A, VU70_HZ_END, VU70_FWD_LINE, VU70_REV_LINE, VU70_SETTLE, vu_70_fwd, sizeof vu_70_fwd / sizeof vu_70_fwd[0] },
+};
+
+static const meters_vu_t *vu_find(const meters_vu_t *r, size_t n, uint8_t model, uint8_t variant, uint32_t hz)
+{
+    for (size_t i = 0; i < n; i++)
+        if (r[i].model == model && r[i].variant == variant && hz >= r[i].lo_hz && hz <= r[i].hi_hz)
+            return &r[i];
+    return NULL;
+}
 
 const meters_vu_t *meters_vu_band(uint8_t model, uint8_t variant, uint32_t hz)
 {
-    for (size_t i = 0; i < sizeof vu_rows / sizeof vu_rows[0]; i++)
-        if (vu_rows[i].model == model && vu_rows[i].variant == variant && hz >= vu_rows[i].lo_hz && hz <= vu_rows[i].hi_hz)
-            return &vu_rows[i];
-    return NULL;
+    return vu_find(vu_rows, sizeof vu_rows / sizeof vu_rows[0], model, variant, hz);
+}
+
+const meters_vu_t *meters_vu_if(uint8_t model, uint8_t variant, uint32_t hz)
+{
+    const meters_vu_t *v = vu_find(vu_if_rows, sizeof vu_if_rows / sizeof vu_if_rows[0], model, variant, hz);
+    return v != NULL ? v : meters_vu_band(model, variant, hz);
 }
 
 static float vu_line_w(const meters_vu_t *v, float count)
@@ -626,23 +643,22 @@ void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const me
     }
     if (rv > r->rev_mw)
         r->rev_mw = rv;
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
     const meters_txl_at_t at = { f, rv, r->now };
-    const bool bad = (r->flags & METERS_TXL_SWR_BAD) != 0u;
     if (!d->carrier_off)
         r->at_end = at;
+    if (!p->swr_none && !(r->flags & METERS_TXL_SWR_BAD)
+            && (!(p->swr >= 1.0f) || (p->swr < 4.0e7f ? (uint32_t)(p->swr * 100.0f + 0.5f) : 4000000000u) > r->swr_x100))
+        r->at_swr = at;         /* before the lines below take the SWR itself */
+#endif
     if (p->swr_none)
         ;   /* vu-join: above 60 MHz, too early to say */
-    else if (!(p->swr >= 1.0f)) {
+    else if (!(p->swr >= 1.0f))
         r->flags |= METERS_TXL_SWR_BAD;
-        if (!bad)
-            r->at_swr = at;
-    } else {
+    else {
         const uint32_t s = p->swr < 4.0e7f ? (uint32_t)(p->swr * 100.0f + 0.5f) : 4000000000u;
-        if (s > r->swr_x100) {
+        if (s > r->swr_x100)
             r->swr_x100 = s;
-            if (!bad)
-                r->at_swr = at;
-        }
     }
 }
 

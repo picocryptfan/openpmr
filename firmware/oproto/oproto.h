@@ -72,6 +72,8 @@ enum oproto_type {
     OP_TUNER_CTL = 0xD7,   /* ctl-tune */
     OP_WSPR_CTL = 0xDA, OP_WSPR_STATE = 0xDB,   /* wspr-send-3 */
     OP_DIAG_GET = 0xD0, OP_DIAG = 0xD1, OP_RESTART = 0xD2,   /* diag-link: 0xC0-0xCE are taken by open branches */
+    OP_PEEK = 0xD3, OP_PEEK_DATA = 0xD4,   /* dev-peek: development builds only (PMR171_DEV_PEEK); ERROR 1 from any other */
+    OP_SCREEN_GET = 0xD5, OP_SCREEN_DATA = 0xD6,   /* screen-usb: as PEEK, development builds only */
 };
 
 /* diag-link (1.6). The first capability word is full, so a second one follows HELLO_ACK's release name.
@@ -81,6 +83,17 @@ enum oproto_type {
    answer is the same type, then it restarts unless how is OPROTO_RESTART_NOT_SAVED. */
 #define OPROTO_CAP2_DIAG        (1u << 0)
 #define OPROTO_CAP2_STORE       (1u << 4)   /* store-next-7: sectors 12-13 hold the new store, open or not (chs2_there): ask before an older build */
+/* dev-peek. PEEK (0xD3, no control, the USB cable only) 1-32 spans of u32 address, u16 bytes; PEEK_DATA (0xD4) the same
+   six bytes, then the span's data, for each. Refused whole, with firmware/devpeek's reason: ERROR 3. No code here
+   without PMR171_DEV_PEEK. */
+#define OPROTO_CAP2_PEEK        (1u << 1)
+#define OPROTO_PEEK_SPAN        6u
+/* screen-usb. SCREEN_GET (0xD5, no control, the USB cable only) u16 x, y, w, h: at most 8 rows, and what one answer
+   holds. SCREEN_DATA (0xD6) the same four, u16 the draws counted on those rows' strips of 8, then w*h pixels read from
+   the panel, RGB565, u16 LE each. Refused with firmware/devpeek/scrread.h's reason: ERROR 3 or 7. */
+#define OPROTO_CAP2_SCREEN      (1u << 2)
+#define OPROTO_SCREEN_HEAD      10u
+#define OPROTO_PEEK_SPANS       32u
 #define OPROTO_DIAG_MAX         1020u
 enum { OPROTO_DIAG_START = 0, OPROTO_DIAG_KEYUP = 1, OPROTO_DIAG_STORE = 2, OPROTO_DIAG_SECTOR = 3 };
 enum { OPROTO_RESTART_SAVE = 0, OPROTO_RESTART_UNSAVED = 1, OPROTO_RESTART_NOT_SAVED = 2 };   /* 2: only from the radio, the save failed: no restart */
@@ -171,7 +184,7 @@ enum oproto_err {
     OPE_TOO_BIG = 17,                   /* the stream's messages pass the client's max payload (rxaudio-followups) */
 };
 /* ERROR details: 15 about RESTART, not from a client near the radio (oproto_link_near); 7 about DIAG_GET, the sector was written */
-enum { OPROTO_WHY_NOT_NEAR = 1, OPROTO_WHY_SECTOR_WRITTEN = 1 };
+enum { OPROTO_WHY_NOT_NEAR = 1, OPROTO_WHY_SECTOR_WRITTEN = 1, OPROTO_WHY_NOT_USB = 2 };   /* 15 about PEEK: not the USB cable */
 
 enum oproto_access { OPA_LISTEN = 0, OPA_WAITING = 1, OPA_CONTROL = 2 };
 enum oproto_ptt_reason { OPP_OK = 0, OPP_TX_CHECK = 1, OPP_LISTEN_ONLY = 2, OPP_LAPSED = 3,
@@ -190,7 +203,10 @@ enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT =
 #define OPROTO_SET_FILTER       0x08u
 #define OPROTO_SET_POWER        0x10u
 #define OPROTO_SET_STEP         0x20u   /* 1.6 (power-steps): u8 power step 1-25 */
-#define OPROTO_SET_ALL          0x3Fu
+#define OPROTO_SET_BY           0x40u   /* app-hand (OPROTO_CAP2_HAND): u8 enum oproto_by, who sets the frequency and mode; left out: a program */
+#define OPROTO_SET_ALL          0x7Fu
+/* a program: a side it set stays over its own band changes; a key or a typed frequency, and the dial: as the radio's own */
+enum oproto_by { OPROTO_BY_PROGRAM = 0, OPROTO_BY_KEY = 1, OPROTO_BY_DIAL = 2, OPROTO_BY_MAX = 2 };
 
 /* Channels (1.1, capability bit 9): CHAN and CHAN_SET carry u16 index, then tags: u8 tag, u8 length, value. */
 #define OPROTO_CAP_CHANNELS     (1u << 9)
@@ -289,7 +305,7 @@ struct oproto_msg {
         struct { uint8_t want; } control;
         struct { uint8_t access, reason; } access;
         struct oproto_state state;
-        struct { uint8_t mask; struct oproto_state v; } state_set;
+        struct { uint8_t mask, by; struct oproto_state v; } state_set;
         struct { int16_t signal_dbm_x10; uint16_t fwd_dw, swr_x100, battery_mv; int16_t pa_temp_x10; } meters;
         struct { uint8_t stream, rate; uint16_t points; } sub;           /* SUBSCRIBE, SUBSCRIBED */
         struct { uint8_t on; } ptt;
@@ -377,6 +393,8 @@ struct oproto_msg {
         struct { bool has_size; uint32_t size; } upd_get;                               /* UPDATE_GET: the size optional */
         struct { uint8_t section, arg; uint16_t len; const uint8_t *data; } diag;       /* DIAG_GET; DIAG: len bytes */
         struct { uint8_t how; } restart;                                                /* RESTART: OPROTO_RESTART_* */
+        struct { uint16_t len; const uint8_t *data; } peek;                             /* PEEK, PEEK_DATA: the payload */
+        struct { uint16_t x, y, w, h, draws, len; const uint8_t *px; } screen;          /* SCREEN_GET; SCREEN_DATA: len bytes */
     } u;
 };
 
@@ -506,6 +524,7 @@ int oproto_vfo_ctl_check(uint8_t action, int16_t value);   /* 0: VFO_CTL's actio
    one), u32 seconds to the schedule's end, text. Never the call sign or grid. */
 #define OPROTO_CAP2_WSPR        (1u << 6)
 #define OPROTO_CAP2_HELL        (1u << 7)   /* hell-send: TEXT_SEND target 5, Feld Hell */
+#define OPROTO_CAP2_HAND        (1u << 8)   /* app-hand: STATE_SET takes OPROTO_SET_BY */
 #define OPROTO_WSPR_CTL_LEN     7u
 #define OPROTO_WSPR_STATE_LEN   25u         /* and the text */
 #define OPROTO_WSPR_TEXT_MAX    64u

@@ -178,3 +178,13 @@ test('a figure the power box can\'t send: the power in use goes back in the box,
   await p.type('26');
   assert.deepEqual([p.sent.length, p.ui.power.value, p.pn.textContent], [0, '9', 'Not sent: the step here is 1 to 25.']);
 });
+
+test('vu-watts: 2 m and 70 cm: the band\'s own most, the least said, and an older radio as before', () => {
+  const s = { tx_hz: 146520000, flags: 0x40, power_step: 20, power_dw: 25, drive_dw: 25, top_dw: 35 };
+  assert.equal(O.wattsView(s, false, true).max, 3.5);
+  assert.equal(O.wattsView(s, false, true).value, '2.5');
+  assert.match(O.wattsView({ ...s, power_dw: 150, drive_dw: 35 }, false, true).note, /^This band gives about 3\.5 W at most\.$/);
+  assert.equal(O.wattsView({ ...s, power_dw: 10, drive_dw: 20 }, false, true).note, 'The least here is about 2 W.');
+  assert.equal(O.wattsView({ ...s, drive_dw: 0, top_dw: 0 }, false, true).max, 20); // an older radio: no top there
+  assert.equal(O.wattsView({ ...s, tx_hz: 14200000, top_dw: 180 }, false, true).max, 20); // HF as it was
+});

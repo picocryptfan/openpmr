@@ -674,7 +674,7 @@ uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-
 #define EEPROM_PMR171_SCAN_TIME                     559     // PMR-171 scan: seconds on a signal, 1-30 (5)
 #define EEPROM_PMR171_SCAN_PRIO                     560     // PMR-171 scan: the priority channel, 0 off (default)
 #define EEPROM_PMR171_SCREEN_LAYOUT                 561     // PMR-171: the main view's layout, 0 1/3 (default), 1 2/5, 2 1/2, 3 waterfall only, 4 spectrum only
-#define EEPROM_PMR171_FDV_SQL                       562     // PMR-171: FreeDV squelch, 0 off (default), else its threshold (freedv_conf.squelch_snr_thresh)
+#define EEPROM_PMR171_FDV_SQL                       562     // PMR-171: reserved, never reused, read by nothing since freedv-out; was the FreeDV squelch
 #define EEPROM_PMR171_NR_TYPE                       563     // PMR-171 NR: 0 UHSDR's spectral NR (default), 1 its leaky LMS NR (pmr171_nr_type)
 #define EEPROM_PMR171_LMS_GAIN                      564     // PMR-171 LMS NR: two_mu in millionths, 1-1000 (50; UHSDR had 100)
 #define EEPROM_PMR171_NB_TC                         565     // PMR-171 NB: time constant of the level its threshold scales from, ms, 0-1000 (0 = per frame, as UHSDR)
@@ -768,6 +768,8 @@ uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-
 #define EEPROM_PMR171_WC_LAST                       1016    // PMR-171 world-read: 1016-1018 the channel in use: a built-in one by frequency low, high, mode and a check of its row, one of the user's own by its index and check (firmware/worldchan), 0 none
 #define PMR171_WC_LAST_IDS                          3
 #define EEPROM_PMR171_COMP_OFF                      500     // PMR-171 count-freeze: 1: the compressor's level (167) is OFF, and 167 holds 0, the gentlest: test.14 has no limit at OFF. In use only while 167 holds 0
+#define EEPROM_PMR171_VU_W                          503     // PMR-171 vu-watts: the power in watts on 2 m (low byte) and 70 cm (high byte), 0.1 W, 0 none set there: HF's own
+#define PMR171_VU_W_STORE_MAX                       0xC8C8  // 20 W each
 #define EEPROM_PMR171_JS8_ALL                       501     // PMR-171 js8-all-speeds: "Hear all JS8 speeds", 1 (the default) the other speeds beside the one chosen, 0 that one alone
 /* count-freeze: the entry count every save writes, test.14's own. test.14 and test.15 load every default, and save them over
  * the user's settings, when the count is above their own. So it stays at this for all of 1.x, whatever EEPROM_FIRST_UNUSED is.

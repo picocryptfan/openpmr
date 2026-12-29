@@ -60,6 +60,20 @@ if [ $# -eq 0 ] && [ -f "$T/plain.bin" ]; then
     o=$($f noname 2>&1 < /dev/null); rc=$?; [ $rc -ne 0 ] && grep -qF "$NO" <<<"$o"; ck $? "$f takes an image without the release name: rc $rc, $(tail -1 <<<"$o" | cut -c1-120)"
     o=$($f plain 2>&1 < /dev/null); ! grep -qF "$NO" <<<"$o"; ck $? "$f refuses an image that has it"
   done
+  # a development image: refused by its mark under the release's name too, and by its own name where the mark is gone
+  "$PY" -I -c 'import sys; b=open(sys.argv[1],"rb").read(); n=sys.argv[3].encode()+b"\0"; assert n in b
+open(sys.argv[2]+"/mark.bin","wb").write(b+b"PMR171_DEV_PEEK\0"); open(sys.argv[2]+"/devname.bin","wb").write(b.replace(n, n[:-1]+b"-devpeek\0"))' "$T/plain.bin" "$T" "$rel"
+  for f in rf pfm tz; do
+    o=$($f mark 2>&1 < /dev/null); rc=$?; [ $rc -ne 0 ] && grep -qF "is a development image" <<<"$o" && ! ls "$T/r"/*.zip >/dev/null 2>&1
+    ck $? "$f takes a development image: rc $rc, $(tail -1 <<<"$o" | cut -c1-120)"
+    o=$($f devname 2>&1 < /dev/null); rc=$?; [ $rc -ne 0 ] && grep -qF "$NO" <<<"$o"; ck $? "$f takes a development image's name: rc $rc, $(tail -1 <<<"$o" | cut -c1-120)"
+    o=$($f plain 2>&1 < /dev/null); ! grep -qF "a development image" <<<"$o"; ck $? "$f calls a plain image a development image"
+  done
+  # the name itself, from the header the firmware is built with
+  printf '#include <stdio.h>\n#include "pmr171_version.h"\nint main(void) { puts(Pmr171_FirmwareName()); return 0; }\n' > "$T/name.c"
+  relname() { "${CC:-cc}" -DPMR171_BOARD "$@" -I"$ROOT/uhsdr/mchf-eclipse/drivers/pmr171" "$T/name.c" -o "$T/name" && "$T/name"; }
+  n=$(relname -DPMR171_FORK_COMMIT='"0123456789"' 2>&1); [ "$n" = "$rel" ]; ck $? "a release's name: $n"
+  n=$(relname -DPMR171_FORK_COMMIT='"0123456789"' -DPMR171_DEV_PEEK 2>&1); [ "$n" = "$rel-devpeek" ] && [ ${#n} -le 32 ]; ck $? "a development image's name: $n"
   # a list that is missing or empty refuses everything, it doesn't let everything through
   mkdir -p "$T/t"; cp "$ROOT/tools/not-test-image.sh" "$ROOT/tools/make-update.py" "$ROOT/tools/image_sum.py" "$T/t/"
   for l in none empty; do

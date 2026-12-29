@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * The radio's own decoders on the same files (README.md). Mono float32 on stdin, 12 kHz (fdv: 16-bit at 8 kHz); text on stdout.
+ * The radio's own decoders on the same files (README.md). Mono float32 on stdin, 12 kHz; text on stdout.
  *   read rtty SHIFT BAUD usb|lsb | psk 31|63|125 | hell (14 bytes a column) | sstv OUT.ppm
- *        fdv 1600|700D (speech, 16-bit, 8 kHz) | fdvtest 1600|700D ("bits wrong frames in-sync")
  *   read score SENT RECEIVED      letters sent, how many are wrong or missing, letters received; case, runs of space and
  *                                 what is printed before and after the text (noise) don't count
  *   read hellpix TEXT             the font, a column a line, bit 0 the bottom pixel */
@@ -9,7 +8,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "freedv_api.h"
 #include "hell.h"
 #include "sstv.h"
 #include "textrx.h"
@@ -83,17 +81,6 @@ int main(int c, char **v)
         printf("%d\n", rows);
         FILE *f = pic ? fopen(v[2], "wb") : NULL;
         if (f) { fprintf(f, "P6\n%d %d\n255\n", pw, ph); fwrite(pic, 3, (size_t)pw * ph, f); fclose(f); }
-    } else if (!strncmp(m, "fdv", 3) && c == 3) {
-        static short in[8192], out[8192]; long all = 0, sync = 0; const int test = !strcmp(m, "fdvtest");
-        struct freedv *d = freedv_open(strcmp(v[2], "1600") ? FREEDV_MODE_700D : FREEDV_MODE_1600);
-        if (!d) return 2;
-        freedv_set_test_frames(d, test); freedv_set_squelch_en(d, 0);
-        for (size_t k; (k = (size_t)freedv_nin(d)), fread(in, 2, k, stdin) == k;) {
-            const int o = freedv_rx(d, out, in); int s = 0; float e;
-            freedv_get_modem_stats(d, &s, &e); all++; sync += s != 0;
-            if (!test && s) fwrite(out, 2, (size_t)o, stdout);
-        }
-        if (test) printf("%d %d %ld %ld\n", freedv_get_total_bits(d), freedv_get_total_bit_errors(d), all, sync);
     } else { fprintf(stderr, "read: see the top of read.c\n"); return 2; }
     return 0;
 }

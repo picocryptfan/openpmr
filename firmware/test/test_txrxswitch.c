@@ -21,10 +21,10 @@
 #include "txrefuse.h"
 #include "txswitch.h"
 #include "txcarrier.h"   /* vu-drive: txc_vu_band */
+#include "vu_bench.h"
 
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
-#define USE_FREEDV 1
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -92,7 +92,7 @@ static uint32_t reads;
 /* ---- the radio's state */
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
 enum { DEMOD_USB, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_DIGI };
-enum { DigitalMode_FreeDV, DigitalMode_RTTY, DigitalMode_BPSK, TX_AUDIO_MIC = 1, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, TX_AUDIO_DIGIQ, RX_AUDIO_SPKR = 0, VFO_A = 0, VFO_B = 1 };
+enum { DigitalMode_Gone1, DigitalMode_RTTY, DigitalMode_BPSK, TX_AUDIO_MIC = 1, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, TX_AUDIO_DIGIQ, RX_AUDIO_SPKR = 0, VFO_A = 0, VFO_B = 1 };
 enum { LED_STATE_OFF, LED_STATE_ON, OSC_TUNE_IMPOSSIBLE = 9 };
 typedef struct { uint8_t band_mode; } BandInfo;
 static const BandInfo band_any;
@@ -166,9 +166,15 @@ static int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t s, float *p) { (void)hz
 static int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171EepromCal_PwrTableBad(uint32_t hz) { (void)hz; return 0; }
 #ifndef TXRX_CARRIER   /* test_vubench.c: the real carrier glue, after the switch's */
+static int vu_narrow = 1;
+static int Pmr171TxCarrier_VuNarrow(uint32_t hz) { (void)hz; return vu_narrow; }    /* vu-70-side */
 static unsigned Pmr171TxCarrier_Refused(uint32_t hz) { (void)hz; return 0; }
+static int vu_held;      /* vu-watts-3: the txpr_reason_t of a hold under what V/UHF needs */
+static int Pmr171TxCarrier_VuHeld(uint32_t hz) { (void)hz; return vu_held; }
 #else
+int Pmr171TxCarrier_VuNarrow(uint32_t hz);
 unsigned Pmr171TxCarrier_Refused(uint32_t hz);
+int Pmr171TxCarrier_VuHeld(uint32_t hz);
 #endif
 static void Pmr171TxProtect_Refused(txpr_reason_t r) { (void)r; }
 static void CatDriver_DropPtt(void) { drops++; }
@@ -228,8 +234,6 @@ static int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }
 static int Pmr171Hop_TxRefuse(void) { return 0; }
 enum { PMR171_CRYPT_NO_VOICE, PMR171_CRYPT_NO_DIGI };
 static int Pmr171Crypt_ClearRefuse(int w) { (void)w; return 0; }
-static int Pmr171Fdv_Ready(void) { return 1; }
-static int Pmr171Fdv700_Why(void) { return 0; }
 static void Pmr171TxRefuse_Note(uint8_t why) { notes++; noted = why; }
 static bool is_demod_psk(void) { return false; }
 static void Psk_Modulator_PrepareTx(void) { }
@@ -474,6 +478,12 @@ static void own_source(uint32_t hz)
     own_ret = false;
 }
 
+#if (PMR171_VU_OPEN & 5) == 5 || (defined(PMR171_VU_CONFIRM) && PMR171_VU_CONFIRM)
+static const int vu_on = 1;
+#else
+static const int vu_on = 0;
+#endif
+
 int main(void)
 {
     for (unsigned i = 0; i < TXSW_CAL_SLOTS; i++) pmr171_txcal.trim[i] = (uint8_t)(90u + i);
@@ -487,15 +497,50 @@ int main(void)
     own_source(hz[2]);
     for (unsigned f = 0; f < sizeof hz / sizeof hz[0]; f++)
     {
-        CHECK(Pmr171TxSwitch_VuLeastW(hz[f]) == 0.0f, "%u Hz: least watts where nothing keys\n", (unsigned)hz[f]);     /* vu-join: none where V/UHF isn't keyed: the Power row says no watts there */
+        const int vu_keys = hz[f] > 100000000u && !Pmr171TxSwitch_VuRefused(hz[f]);     /* vu-open: only test_txrxswitch_on's switch lets one */
+        CHECK((Pmr171TxSwitch_VuLeastW(hz[f]) > 0.0f) == vu_keys, "%u Hz: least watts where nothing keys\n", (unsigned)hz[f]);     /* vu-join: none where V/UHF isn't keyed: the Power row says no watts there */
         if (Pmr171TxSwitch_VuRefused(hz[f])) { vu++; continue; }   /* its drive not confirmed in this image: never keys */
         for (unsigned m = 0; m < sizeof mode; m++) one(hz[f], mode[m]);
     }
+#ifndef TXRX_CARRIER    /* not run in test_vubench.c, whose glue has its own sound and holds */
+    /* vu-70-mend: the drive row is the sound's: with 70 cm's IF rows ready (test_txrxswitch_70) narrow FM's and the rest's differ */
+    static const uint32_t in70[] = { 430010000u, 431999990u, 432000000u, 440000000u, 446000000u, 449990000u };
+    for (unsigned k = 0; k < 12u; k++)
+    {
+        const uint32_t f = in70[k % 6u];
+        const int low = f < VU70_HZ_CHIP;     /* vu-last-mends: narrow FM by the IF path too, or shut */
+        rfp_variant_t v;
+        vu_narrow = k < 6u;
+        CHECK(Pmr171RfPath_GetVariant(&v), "the board's variant");
+        const txc_vu_t *b = vu_rule(f);
+#ifdef VU70_ON
+        const uint8_t path = vu_narrow && !low ? TXC_VU_CHIP : TXC_VU_IF;
+        const int may = 1;
+#else
+        const uint8_t path = low ? TXC_VU_IF : TXC_VU_CHIP;
+        const int may = !low;
+#endif
+        CHECK(b != NULL && b == txc_vu_row(pmr171_rfpath_model, v.a, f, vu_narrow) && b->path == path && vu_ready(f) == may, "%u Hz, narrow FM %d: its own row\n", (unsigned)f, vu_narrow);
+        /* vu-open: with the switch at 0 all are refused and this proves nothing; test_txrxswitch_on has it at 1 */
+        CHECK(Pmr171TxSwitch_VuRefused(f) == (vu_on ? !may : 1), "%u Hz: refused, 57: %d\n", (unsigned)f, Pmr171TxSwitch_VuRefused(f));
+    }
+    vu_narrow = 1;
+#endif
+    /* vu-watts: the sweep's lock, through the glue */
+    CHECK(Pmr171TxSwitch_VuSweepRefused(144000000u, 148000000u) == 1 && Pmr171TxSwitch_VuSweepRefused(430000000u, 450000000u) == 1
+          && Pmr171TxSwitch_VuSweepRefused(50000000u, 144000000u) == 1 && Pmr171TxSwitch_VuSweepRefused(1800000u, 54000000u) == 0, "the SWR sweep on 2 m and 70 cm refused, HF not\n");
     speaker(hz[1]);
 #ifdef PMR171_DEV_BIAS
     CHECK(pmr171_dev_bias == 0u, "the developer row is off at start");
 #endif
     bias_offset();
+#ifndef TXRX_CARRIER
+    /* vu-watts-3: V/UHF held under the least it is keyed at: the key-up's refusal, by the protection's own reason */
+    CHECK(Pmr171TxSwitch_KeyUpRefused(14200000u) == 0, "not held: may key");
+    vu_held = (int)TXPR_PA_DUTY;
+    CHECK(Pmr171TxSwitch_KeyUpRefused(14200000u) == (int)TXPR_PA_DUTY, "held: refused for it");
+    vu_held = 0;
+#endif
     printf("txrxswitch: %d checks, %d failed, %u of %u frequencies refused\n", checks, fails, vu, (unsigned)(sizeof hz / sizeof hz[0]));
     return fails != 0;
 }

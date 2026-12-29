@@ -69,6 +69,7 @@ SWD_RUN = os.path.join(TOOLS, "swd", "run.py")
 CAT_SYNC = b"\xA5" * 4
 TX_STATE = 0x34                  # OP_TX_STATE: pushed at 5 Hz while keyed to a link that takes METERS
 SET_DESC = 0x87
+DIAG_GET, PEEK, SCREEN_GET = 0xD0, 0xD3, 0xD5   # firmware/oproto/oproto.h; the last two answer in a development image only
 HAM_HZ = rx.HAM_HZ
 LINK_TO_CAT = dict(rx.CAT_MODES)                     # link STATE mode -> CAT mode (firmware/cat/cat_proto.h)
 CAT_TO_LINK = {c: s for s, c in LINK_TO_CAT.items()}
@@ -229,8 +230,12 @@ def link_guard(data: bytes, tx: bool, spare=frozenset(), text=b"") -> int:
         return mtype                         # the ask: a reply never carries a master
     if mtype == LOG_GET and len(p) == 6:
         return mtype
-    if mtype == DIAG_GET and len(p) == 2 and (p[0] == 1 and p[1] == 0 or p[0] == 3 and p[1] < 16):
-        return mtype                         # the key-up record, a sector's hash; RESTART is on no list
+    if mtype == DIAG_GET and len(p) == 2 and (p[0] < 3 and p[1] == 0 or p[0] == 3 and p[1] < 16):
+        return mtype                         # the start, the key-up record, the store, a sector's hash; RESTART is on no list
+    if mtype == PEEK and p and len(p) % 6 == 0 and len(p) <= 192:
+        return mtype                         # reads only: tools/swd/usbpeek.py (run.py --usb)
+    if mtype == SCREEN_GET and len(p) == 8:
+        return mtype                         # and tools/swd/usbscreen.py
     if mtype == T.CONTROL and len(p) == 1 and p[0] <= 1:
         return mtype
     if mtype == T.SUBSCRIBE and p and p[0] in (Stream.STATE, Stream.METERS, Stream.SPECTRUM):
@@ -2417,7 +2422,8 @@ CHECK_WHY = {76: "TX is off here because of stray signals: Settings, Transmit ha
              78: "the firmware in the radio is not complete: write it again",
              79: "too little power on this frequency for a bad SWR to show",
              80: "70 cm sends the microphone's sound only: set the TX audio source to the microphone",
-             81: "70 cm keys in narrow FM only: turn the 5 kHz deviation off"}   # the TX check's, where the number needs words
+             81: "70 cm keys in narrow FM only: turn the 5 kHz deviation off",
+             83: "the Watt protection limit is under the least power this band sends: raise the limit, or use another band"}   # the TX check's, where the number needs words
 
 
 def ptt_why(p):
@@ -2735,7 +2741,7 @@ KEY_DIR = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "state", "ope
                                  # $XDG_STATE_HOME: every keyed run on this machine shares its lock and record
 LIVE_KEY_DIR = KEY_DIR           # the machine's own, whatever a test sets KEY_DIR to (live_only)
 RIGCTL_DIR = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "hamlib-openpmr", "bin")
-RIGCTL_SHA, RIGCTL_DRIVER = "08f351a5d", "20261221.0"   # the patched build's `--version` and `-l`: a new one goes here
+RIGCTL_SHA, RIGCTL_DRIVER = "142a16888", "20261228.0"   # the patched build's `--version` and `-l`: a new one goes here
 LOW_RECORD = "usbctl-low-power"   # in KEY_DIR while a run holds Low power on: the value to put back
 FOUND_RECORD = "usbctl-found"      # in KEY_DIR while a keyed row's settings aren't put back: what it found
 KEY_RECORD, KEY_LOCK = "usbctl-last-key", "usbctl-key.lock"   # in KEY_DIR: the last key-up, one keyed run at a time

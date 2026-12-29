@@ -177,8 +177,9 @@ static USBH_StatusTypeDef  DeInitStateMachine(USBH_HandleTypeDef *phost)
   phost->gState = HOST_IDLE;
   phost->EnumState = ENUM_IDLE;
   phost->RequestState = CMD_SEND;
-  phost->Timer = 0;  
-  
+  phost->Timer = 0;
+  phost->WaitOn = USBH_WAIT_NONE;
+
   phost->Control.state = CTRL_SETUP;
   phost->Control.pipe_size = USBH_MPS_DEFAULT;  
   phost->Control.errorcount = 0;
@@ -389,8 +390,44 @@ USBH_StatusTypeDef  USBH_ReEnumerate   (USBH_HandleTypeDef *phost)
 }
 
 /**
-  * @brief  USBH_Process 
-  *         Background process of the USB Core.
+  * @brief  USBH_Waited
+  *         A wait of ms milliseconds that holds nobody up: the first call starts it, and a later one says it is over.
+  * @param  phost: Host Handle
+  * @retval 1 once, when the time is up; else 0
+  */
+static uint8_t USBH_Waited(USBH_HandleTypeDef *phost, USBH_WaitTypeDef what, uint32_t ms)
+{
+  const uint32_t now = USBH_LL_GetTick();
+
+  if (phost->WaitOn != what)
+  {
+    phost->WaitOn = what;
+    phost->WaitFrom = now;
+    return 0;
+  }
+  if ((now - phost->WaitFrom) <= ms)   /* as HAL_Delay: never short of ms */
+  {
+    return 0;
+  }
+  phost->WaitOn = USBH_WAIT_NONE;
+  return 1;
+}
+
+/**
+  * @brief  USBH_PortLost
+  *         The device is gone and no interrupt said so: what the pull's interrupt does. The next look takes the pull.
+  * @param  phost: Host Handle
+  */
+static void USBH_PortLost(USBH_HandleTypeDef *phost)
+{
+  USBH_LL_Disconnect(phost);
+  USBH_LL_PortClock(phost);
+}
+
+/**
+  * @brief  USBH_Process
+  *         Background process of the USB Core. No step of it waits: each returns at once, and a wait is counted
+  *         by the clock over the next calls.
   * @param  phost: Host Handle
   * @retval USBH Status
   */
@@ -398,17 +435,53 @@ USBH_StatusTypeDef  USBH_Process(USBH_HandleTypeDef *phost)
 {
   __IO USBH_StatusTypeDef status = USBH_FAIL;
   uint8_t idx = 0;
-  
+
+  /* The port's reset ends on time in any state, and at once when the device is pulled out */
+  if (phost->WaitOn == USBH_WAIT_RESET)
+  {
+    const uint8_t gone = phost->gState == HOST_DEV_DISCONNECTED;
+
+    if (!gone && !USBH_Waited(phost, USBH_WAIT_RESET, 100))
+    {
+      return USBH_OK;
+    }
+    phost->WaitOn = USBH_WAIT_NONE;
+    USBH_LL_ResetPortEnd(phost);
+    if (!gone)
+    {
+      return USBH_OK;
+    }
+  }
+
+  /* A device being read or in use has its port on. The HAL's interrupt says when it goes, but not always: not between
+     the plug and the port's turning on, and not when a step here wrote gState just after it. So the port itself is asked */
+  if (phost->gState != HOST_IDLE && phost->gState != HOST_DEV_WAIT_FOR_ATTACHMENT &&
+      phost->gState != HOST_DEV_DISCONNECTED && !USBH_LL_PortIsOn(phost))
+  {
+    USBH_PortLost(phost);
+  }
+
   switch (phost->gState)
   {
   case HOST_IDLE :
-    
-    if (phost->device.is_connected)  
+
+    /* The port says whether a device is in it: an interrupt can miss one that went in before the last one's pull was taken */
+    phost->device.is_connected = USBH_LL_PortHasDevice(phost);
+    if (phost->NewPlug || !phost->device.is_connected)   /* the 200 ms are the last plug's own */
+    {
+      phost->NewPlug = 0;
+      phost->WaitOn = USBH_WAIT_NONE;
+    }
+    if (phost->device.is_connected)
     {
       /* Wait for 200 ms after connection */
-      phost->gState = HOST_DEV_WAIT_FOR_ATTACHMENT; 
-      USBH_Delay(200); 
-      USBH_LL_ResetPort(phost);
+      if (!USBH_Waited(phost, USBH_WAIT_PLUG, 200))
+      {
+        break;
+      }
+      phost->gState = HOST_DEV_WAIT_FOR_ATTACHMENT;
+      USBH_LL_ResetPortStart(phost);
+      (void)USBH_Waited(phost, USBH_WAIT_RESET, 100);
 #if (USBH_USE_OS == 1)
       osMessagePut ( phost->os_event, USBH_PORT_EVENT, 0);
 #endif
@@ -416,15 +489,22 @@ USBH_StatusTypeDef  USBH_Process(USBH_HandleTypeDef *phost)
     break;
     
   case HOST_DEV_WAIT_FOR_ATTACHMENT:
-    break;    
+    /* The port turns on by itself as its reset ends. One that doesn't lost its device before that: from the start again */
+    if (USBH_Waited(phost, USBH_WAIT_ON, 100))
+    {
+      USBH_PortLost(phost);
+    }
+    break;
     
   case HOST_DEV_ATTACHED :
-    
-    USBH_UsrLog("USB Device Attached");  
-      
+
     /* Wait for 100 ms after Reset */
-    USBH_Delay(100); 
-          
+    if (!USBH_Waited(phost, USBH_WAIT_PORT, 100))
+    {
+      break;
+    }
+    USBH_UsrLog("USB Device Attached");
+
     phost->device.speed = USBH_LL_GetSpeed(phost);
     
     phost->gState = HOST_ENUMERATION;
@@ -514,7 +594,7 @@ USBH_StatusTypeDef  USBH_Process(USBH_HandleTypeDef *phost)
     {
       phost->pActiveClass = NULL;
       
-      for (idx = 0; idx < USBH_MAX_NUM_SUPPORTED_CLASS ; idx ++)
+      for (idx = 0; idx < phost->ClassNumber ; idx ++)   /* the ones registered: past the last there is no class to look at */
       {
         if(phost->pClass[idx]->ClassCode == phost->device.CfgDesc.Itf_Desc[0].bInterfaceClass)
         {
@@ -616,7 +696,14 @@ static USBH_StatusTypeDef USBH_HandleEnum (USBH_HandleTypeDef *phost)
     /* Get Device Desc for only 1st 8 bytes : To get EP0 MaxPacketSize */
     if ( USBH_Get_DevDesc(phost, 8) == USBH_OK)
     {
-      phost->Control.pipe_size = phost->device.DevDesc.bMaxPacketSize;
+      const uint8_t mps = phost->device.DevDesc.bMaxPacketSize;
+
+      if (mps != 8 && mps != 16 && mps != 32 && mps != 64)   /* USB 2.0, 5.5.3: these four */
+      {
+        phost->gState = HOST_ABORT_STATE;
+        break;
+      }
+      phost->Control.pipe_size = mps;
 
       phost->EnumState = ENUM_GET_FULL_DEV_DESC;
       
@@ -655,9 +742,12 @@ static USBH_StatusTypeDef USBH_HandleEnum (USBH_HandleTypeDef *phost)
    
   case ENUM_SET_ADDR: 
     /* set address */
-    if ( USBH_SetAddress(phost, USBH_DEVICE_ADDRESS) == USBH_OK)
+    if ( phost->WaitOn == USBH_WAIT_ADDR || USBH_SetAddress(phost, USBH_DEVICE_ADDRESS) == USBH_OK)
     {
-      USBH_Delay(2);
+      if (!USBH_Waited(phost, USBH_WAIT_ADDR, 2))
+      {
+        break;
+      }
       phost->device.address = USBH_DEVICE_ADDRESS;
       
       /* user callback for device address assigned */
@@ -825,6 +915,7 @@ void  USBH_HandleSof  (USBH_HandleTypeDef *phost)
   */
 USBH_StatusTypeDef  USBH_LL_Connect  (USBH_HandleTypeDef *phost)
 {
+  phost->NewPlug = 1;
   if(phost->gState == HOST_IDLE )
   {
     phost->device.is_connected = 1;
@@ -834,7 +925,7 @@ USBH_StatusTypeDef  USBH_LL_Connect  (USBH_HandleTypeDef *phost)
       phost->pUser(phost, HOST_USER_CONNECTION);
     }
   } 
-  else if(phost->gState == HOST_DEV_WAIT_FOR_ATTACHMENT )
+  else if(phost->gState == HOST_DEV_WAIT_FOR_ATTACHMENT && USBH_LL_PortIsOn(phost))   /* not a new plug in the reset */
   {
     phost->gState = HOST_DEV_ATTACHED ;
   }

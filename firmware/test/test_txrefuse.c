@@ -178,6 +178,11 @@ int main(void)
     /* vu-2m-numbers: 70 cm's two causes, each its own code and words */
     CHECK(txr_wire(TXR_VU_MIC) == 80 && !strcmp(txr_text(TXR_VU_MIC), "TX off: 70 cm needs mic audio") && txr_screen(TXR_VU_MIC));
     CHECK(txr_wire(TXR_VU_NARROW) == 81 && !strcmp(txr_text(TXR_VU_NARROW), "TX off: 70 cm: narrow FM only") && txr_screen(TXR_VU_NARROW));
+    /* vu-watts-3: the Watt protection under what V/UHF needs: both figures, never a need rounded down to the limit */
+    CHECK(txr_wire(TXR_VU_WATT) == 83 && txr_screen(TXR_VU_WATT) && !strcmp(txr_text(TXR_VU_WATT), "TX off: watt limit too low here"));
+    txr_vu_watt(1u, 3.0f);  CHECK(!strcmp(txr_text(TXR_VU_WATT), "TX off: watt limit 1W, needs 3W"));
+    txr_vu_watt(3u, 3.86f); CHECK(!strcmp(txr_text(TXR_VU_WATT), "TX off: watt limit 3W, needs 4W") && strlen(txr_text(TXR_VU_WATT)) <= TXR_TEXT_MAX);
+    txr_vu_watt(3u, 3.04f); CHECK(!strcmp(txr_text(TXR_VU_WATT), "TX off: watt limit 3W, needs 4W"));
     /* ft8-stall-3: keyed or tuning, each source alone, and none */
     {
         txr_keyed_t k = { 0 };

@@ -272,7 +272,7 @@ static void stop_any(void)       /* TAB's over, or any send; nothing when nothin
     {
         ended_by_kbd();
     }
-    RadioManagement_TailStop();  /* freedv-tail: no send, but TX is still up for an over's last words */
+    RadioManagement_TailStop();  /* no send, but TX is still up for an over's last words */
 #endif
 }
 

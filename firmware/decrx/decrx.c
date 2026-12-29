@@ -3,6 +3,9 @@
 #include "decrx.h"
 #include "pktrx.h"
 #include "bank2.h"   /* BANK2_CODE: decrx_feed, called by Pmr171Dec_Tick in the main loop only */
+#ifdef PMR171_DEV_PEEK
+#include "devpeek.h"
+#endif
 
 void decrx_ring_init(struct decrx_ring *r) { r->head = r->tail = 0; r->overruns = 0; }
 
@@ -249,6 +252,9 @@ void decrx_packet_rx(void *user, const uint8_t *frame, size_t len, unsigned flag
 {
     struct decrx *d = user;
     static struct ax25_frame f;         /* 352 bytes: off the main loop's stack */
+#ifdef PMR171_DEV_PEEK
+    DPK_NO(f);                          /* as every static ax25_frame, though this one is as heard */
+#endif
     if (len > AX25_FRAME_MAX || !ax25_decode(frame, len, &f)) return;
     decrx_flush(d);
     d->cur.decoder = (uint8_t)DECRX_DEC_PACKET; d->cur.kind = 0;

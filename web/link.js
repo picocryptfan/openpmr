@@ -354,7 +354,11 @@
       if (action === 0) return this.requestNow(T.SCAN_CTL, f, [T.SCAN_STATE], 'scan');
       return this.request(T.SCAN_CTL, f, [T.SCAN_STATE], null, { group: 'scan' });
     }
-    setState(fields) { return this.request(T.STATE_SET, fields, [T.STATE]); }
+    setState(fields) {   // app-hand: by (O.By) says a person did it; a radio without the capability would refuse the field
+      const f = Object.assign({}, fields);
+      if (!this.has2(O.Cap2.HAND)) delete f.by;
+      return this.request(T.STATE_SET, f, [T.STATE]);
+    }
     vfo(fields) { return this.request(T.VFO_CTL, fields, [T.STATE]); }   // ctl-vfo: A/B, A=B, split, RIT, XIT
     subscribe(stream, rate, points, now) {   // now: a stop, ahead of what waits
       if (stream === O.Stream.SPECTRUM) this.lastFrame = null;

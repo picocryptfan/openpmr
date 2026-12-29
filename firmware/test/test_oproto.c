@@ -143,6 +143,7 @@ static void t_messages(void)
     M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_ALL; m.u.state_set.v.tx_hz = 1; m.u.state_set.v.filter_hz = 2400; roundtrip(&m, 6);
     /* power-steps (1.6): STATE's step at the end, only when nonzero; STATE_SET bit 5 */
     M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_STEP; m.u.state_set.v.power_step = 7; roundtrip(&m, 6);
+    M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_RX | OPROTO_SET_BY; m.u.state_set.v.rx_hz = 7; m.u.state_set.by = OPROTO_BY_DIAL; roundtrip(&m, 6);
     M(OP_STATE); m.u.state.power_dw = 50; m.u.state.power_step = 15; roundtrip(&m, 6);
     {
         uint8_t g[64]; struct oproto_msg a, b;
@@ -227,7 +228,7 @@ static void t_messages(void)
     M(OP_SPECTRUM); m.u.spectrum.count = 513; m.u.spectrum.points = pcm; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "513 points framed");
     M(OP_HELLO); m.u.hello.name_len = 33; m.u.hello.name = pcm; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "33-byte name framed");
     M(OP_AUDIO); m.u.audio.format = 1; m.u.audio.len = 1022; m.u.audio.samples = pcm; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "1025-byte payload framed");
-    M(OP_STATE_SET); m.u.state_set.mask = 0x40; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "unknown mask bit framed");
+    M(OP_STATE_SET); m.u.state_set.mask = 0x80; CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == 0, "unknown mask bit framed");
     /* short payloads and bad values */
     struct oproto_msg b;
     CHECK(oproto_msg_decode(OP_STATE, f, 13, &b) == OPE_BAD_LENGTH, "STATE of 13 bytes");
@@ -753,6 +754,13 @@ static void t_diag(void)
         CHECK(oproto_msg_decode(OP_RESTART, b, 1, &d) == (h < 3 ? OPE_OK : OPE_BAD_VALUE), "RESTART %u: decode", h);
     }
     CHECK(oproto_msg_decode(OP_RESTART, b, 0, &d) == OPE_BAD_LENGTH && oproto_msg_decode(OP_RESTART, b, 2, &d) == OPE_BAD_LENGTH, "RESTART: 1 byte");
+    /* PEEK (0xD3, 0xD4) is in a development image alone: here, as in a release, no such type (test_devpeek has it) */
+    memset(&m, 0, sizeof m); m.u.peek.data = data; m.u.peek.len = 12;
+    for (unsigned t = OP_PEEK; t <= OP_PEEK_DATA; t++) {
+        m.type = (uint8_t)t;
+        CHECK(oproto_type_from((uint8_t)t) == 0 && oproto_msg_encode(&m, b, sizeof b) == -1, "0x%02X: not in this build", t);
+        CHECK(oproto_msg_decode((uint8_t)t, data, 12, &d) == OPE_UNKNOWN_TYPE, "0x%02X: ERROR 1", t);
+    }
     /* HELLO_ACK's second capability word, after the release name; absent from an older radio */
     static const uint8_t rel[] = "dev";
     memset(&m, 0, sizeof m); m.type = OP_HELLO_ACK; m.u.hello_ack.major = 1; m.u.hello_ack.name = rel; m.u.hello_ack.name_len = 3;

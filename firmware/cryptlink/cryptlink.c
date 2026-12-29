@@ -3,6 +3,9 @@
 #include <string.h>
 #include "cryptlink.h"
 #include "ax25.h"
+#ifdef PMR171_DEV_PEEK
+#include "devpeek.h"
+#endif
 
 #define CL_EPOCH_MS 1767225600000ull   /* HOP_EPOCH_MS: 2026-01-01 00:00 UTC */
 
@@ -73,6 +76,9 @@ int cryptlink_send(struct cryptlink *c, const uint8_t *f, size_t n, uint8_t *out
 {
     static struct ax25_frame d;   /* one sender at a time: the main loop */
     static uint8_t pt[AX25_INFO_MAX];
+#ifdef PMR171_DEV_PEEK
+    DPK_NO(d); DPK_NO(pt);
+#endif
     if (!c->cfg.on) {
         if (n > max) return refuse(c, CD_ERR_LEN);
         if (out != f) memcpy(out, f, n);
@@ -107,6 +113,9 @@ int cryptlink_recv(struct cryptlink *c, const uint8_t *f, size_t n, uint8_t *out
 {
     static struct ax25_frame d;
     static struct cryptdata_out o;
+#ifdef PMR171_DEV_PEEK
+    DPK_NO(d); DPK_NO(o);
+#endif
     *outn = 0;
     *kind = CD_RX_NONE;
     if (!ax25_decode(f, n, &d)) {                 /* not ours to judge: as heard, unless sealed only */

@@ -278,7 +278,8 @@ const char *wattset_text(wattset_show_t kind, uint16_t dw, uint16_t asked, char 
     const char *about = kind == WATTSET_SHOW_ABOUT ? "~" : kind == WATTSET_SHOW_SET_NEAR || kind == WATTSET_SHOW_MOST_NEAR ? "about " : "";
     const char *after = kind == WATTSET_SHOW_MOST || kind == WATTSET_SHOW_MOST_NEAR ? " MAX" : kind == WATTSET_SHOW_NOTX ? ", no TX" : "";
     watts_txt(wattset_shown(kind, dw), a, sizeof a);
-    if (asked != 0u) snprintf(out, n, "%s%sW (%s)", about, a, watts_txt(asked, b, sizeof b));
+    if (kind == WATTSET_SHOW_RANGE) snprintf(out, n, "%s to %sW", watts_txt(asked, b, sizeof b), a);
+    else if (asked != 0u) snprintf(out, n, "%s%sW (%s)", about, a, watts_txt(asked, b, sizeof b));
     else snprintf(out, n, "%s%sW%s", about, a, after);
     return out;
 }

@@ -85,8 +85,9 @@
       const st = await s.request(O.T.STATE_GET, {}, [O.T.STATE]);
       let kept = {};
       try { kept = JSON.parse(window.localStorage.getItem('sideband-kept') || '{}') || {}; } catch (e) { /* storage off: USB */ }
-      const side = S.sideFor(W.ROW, kept), mode = S.SIDE_OF_STATE[st.mode] === side ? {} : { mode: S.sideMode(st.mode, side) };
-      await s.setState(Object.assign({ rx_hz: hz, tx_hz: hz }, mode));
+      const own = s.has2(O.Cap2.HAND);   // app-hand: the radio puts WSPR on the user's pick or USB itself
+      const side = S.sideFor(W.ROW, kept), mode = own || S.SIDE_OF_STATE[st.mode] === side ? {} : { mode: S.sideMode(st.mode, side) };
+      await s.setState(Object.assign({ rx_hz: hz, tx_hz: hz, by: O.By.KEY }, mode));
       say('WSPR on ' + W.mhz(hz) + '.');
     } catch (e) { say(e.message); }
     moving = false; draw(); drawDial();

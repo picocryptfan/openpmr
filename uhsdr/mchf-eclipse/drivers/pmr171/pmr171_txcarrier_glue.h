@@ -26,7 +26,11 @@ void     Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active,
  * (the mic in narrow FM from the model's direct-FM edge, txsw_fm_hi_hz: 30 MHz on the PMR-171), 0 the IF path, which follows the drive. Narrow: a channel's narrow FM, any mode now */
 int      Pmr171TxCarrier_FmByChip(uint32_t hz);
 int      Pmr171TxCarrier_NarrowFmByChip(uint32_t hz);
+/* vu-70-side: a key-up at hz now, or the one going out: 1 for narrow FM from the microphone, whatever makes it; and 1 on V/UHF by the IF path */
+int      Pmr171TxCarrier_VuNarrow(uint32_t hz);
+int      Pmr171TxCarrier_VuIf(uint32_t hz);
 int      Pmr171TxCarrier_FmIqRefused(uint32_t hz);   /* fix-318-4: 1 for FM on the IF path with the board's I/Q row not known (txc_fm_iq_unknown) */
+uint8_t  Pmr171TxCarrier_OwnNo(uint32_t hz);         /* vu-open: the same for one of the radio's own digital sends, asked before it starts */
 uint8_t  Pmr171TxCarrier_VuNo(uint32_t hz);          /* vu-2m-numbers: 70 cm but FM, narrow, from the microphone: its txr_reason_t, 0 none */
 int      Pmr171TxCarrier_FmHiRefused(uint32_t hz);   /* tx-vu: 1 for FM from the model's direct-FM edge (txsw_fm_hi_hz) with a BK4819 direct value not known */
 /* Step 8 after the switch keyed an HF path (none otherwise): 0 done or not needed,
@@ -42,11 +46,6 @@ void     Pmr171TxCarrier_Unkey(int part);
  * TXC_LEFT_MS.  0 nothing left, 1 being tried, 2 given up: the carrier may still be on. */
 int      Pmr171TxCarrier_LeftTick(uint32_t now);
 int      Pmr171TxCarrier_Faulted(void);          /* an unkey BK4819 write failed: no key-up until a restart */
-#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
-/* The bench image, each main loop turn: a V/UHF unkey whose BK4819 write never went out is tried again, one round a turn, for
- * VUB_LEFT_MS.  0 nothing left, 1 being tried, 2 given up: the carrier may still be on, and at what level is not known. */
-int      Pmr171TxCarrier_LeftTick(uint32_t now);
-#endif
 /* keyed TX move: the frequency set again; 1 failed, and every move is refused until the unkey */
 int      Pmr171TxCarrier_Move(uint32_t hz);
 void     Pmr171TxCarrier_Curve(float *i, float *q, uint16_t n, float scale);   /* vu-2m-next: 2 m's drive curve undone, in the audio interrupt; nothing elsewhere */
@@ -58,6 +57,18 @@ int      Pmr171TxCarrier_CwGap(void);            /* tx-guards */
  * a key-up at hz starts.  0: hz isn't on such a band; -1: its row waits on the bench, no drive; 1: *pf */
 int      Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf);
 int      Pmr171TxCarrier_VuLow(void);            /* vu-join: 1 keyed on V/UHF with no drive level that gives the band's least watts */
+/* vu-watts: 2 m and 70 cm in watts, 0.1 W, 0 or -1 where V/UHF isn't keyed.  narrow: 1 or 0 for a channel's FM width, -1 the sound now */
+int      Pmr171TxCarrier_VuBand(uint32_t hz);          /* TXC_VU_2M or TXC_VU_70, -1 none */
+uint16_t Pmr171TxCarrier_VuStop(uint32_t hz, int narrow, uint16_t dw, int dir);
+uint16_t Pmr171TxCarrier_VuTop(uint32_t hz);           /* the band's own top */
+uint16_t Pmr171TxCarrier_VuFit(uint32_t hz, int narrow, uint16_t dw);
+/* vu-watts-3: 1 where the user's Watt protection is under the least that goes out at hz, 2 where a heat or long-sending hold is: no TX there */
+int      Pmr171TxCarrier_VuUnder(uint32_t hz);
+int      Pmr171TxCarrier_VuHeld(uint32_t hz);          /* the second's txpr_reason_t for a key-up's refusal, 0 none */
+/* vu-watts-2: what a figure there gives, for the words, 0.1 W.  low: not 0 where no level was read near hz and none keyed there: from
+ * low to dw can go out.  aim: what the rule aims at (the link's figure).  raised: dw is the least there, over the figure ("MIN") */
+typedef struct { uint16_t dw, low, aim; uint8_t raised; } pmr171_vu_gives_t;
+pmr171_vu_gives_t Pmr171TxCarrier_VuGives(uint32_t hz, int narrow, uint16_t dw);
 float    Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised);   /* vu-join: the watts a power step gives there, 0 where it isn't keyed */
 float    Pmr171TxCarrier_FmLowW(void);           /* tx-guards */
 int      Pmr171TxCarrier_CwSignal(void);         /* cw-meter: CW's last audio block had the carrier on (break-in time: 0) */

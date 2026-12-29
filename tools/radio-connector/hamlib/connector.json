@@ -1,0 +1,16 @@
+{
+  "name": "Radio through Hamlib",
+  "about": "Any of the radios that Hamlib knows. Hamlib has to be on this computer.",
+  "speaks": [1],
+  "run": ["python3", "-I", "connector.py"],
+  "listen": ["--listen-only"],
+  "settings": [
+    {"id": "model", "name": "Your radio's number in Hamlib's list (rigctl -l shows it)", "kind": "text", "default": ""},
+    {"id": "port", "name": "Its cable, such as /dev/ttyUSB0", "kind": "text", "default": ""},
+    {"id": "speed", "name": "Speed of the cable (empty: as Hamlib knows it)", "kind": "text", "default": ""},
+    {"id": "more", "name": "More words for rigctl, such as --civaddr=0x94", "kind": "text", "default": ""},
+    {"id": "address", "name": "Address of a rigctld that already runs, to share the radio with other programs (then nothing above counts)", "kind": "text", "default": ""}
+  ],
+  "internet": [],
+  "licence": "GPL-3.0-or-later"
+}

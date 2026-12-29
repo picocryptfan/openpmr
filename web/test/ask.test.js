@@ -50,7 +50,7 @@ test('the page has the dialog, and ask.js loads before every script that asks', 
   const html = read('index.html'), at = f => html.indexOf('<script src="' + f + '"></script>');
   assert.match(html, /<dialog id="question" role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-words">/);
   for (const id of ['question', 'ask-title', 'ask-words', 'ask-yes', 'ask-no']) assert.equal(html.split('id="' + id + '"').length, 2, id);
-  for (const f of ['app.js', 'menu.js', 'settings-ui.js', 'wspr-ui.js', 'dfu-ui.js', 'stick-ui.js']) assert.ok(at('ask.js') > 0 && at('ask.js') < at(f), f);
+  for (const f of ['app.js', 'menu.js', 'settings-ui.js', 'wspr-ui.js', 'update-ui.js', 'stick-ui.js']) assert.ok(at('ask.js') > 0 && at('ask.js') < at(f), f);
 });
 
 // In the desktop app these three don't wait or don't show: every question goes through pmrAsk
@@ -68,31 +68,26 @@ test('nothing in web/ uses the browser\'s confirm, alert or prompt', () => {
   for (const bad of ['if (!window.confirm(t)) return;', 'if (confirm(t))', 'window.alert(1)', 'const n = prompt("x");', "window['confirm'](t)"]) assert.ok(NATIVE.test(bad) || BARE.test(bad), bad);
 });
 
-// ---- the update page: dfu-ui.js over stand-ins for the work behind it; done: every write and "it is done" that went out ----
+// ---- the update page: update-ui.js over stand-ins for the work behind it; done: every write and "it is done" that went out ----
 async function updatePage(o) {
-  const a = askRig(), doc = anyDocument(), done = [], usb = {};
-  const real = { S: require('../serial-update.js'), I: require('../fwimage.js'), F: require('../dfu-flow.js') };
-  const rig = { a, $: doc.$, done, usb, upd: null, flow: null };
+  const a = askRig(), doc = anyDocument(), done = [];
+  const real = { S: require('../serial-update.js'), I: require('../fwimage.js') };
+  const rig = { a, $: doc.$, done, upd: null };
   class SerialUpdate {
     constructor() { rig.upd = this; this.backupId = 7; this.mark = {}; }
     async load() {} waiting() { return false; } stuck() { return false; } stockWaiting() { return true; } refusedFile() { return false; }
     async write(img, step, w) { done.push(['write', img, w.stock ? w.erase : !!w.older]); return {}; }
     async stockStarted() { done.push(['stock started']); }
   }
-  class Flow {
-    constructor() { rig.flow = this; this.dfu = { backup: {}, phase: '', dev: {} }; this.mark = null; }
-    async refresh() { return null; } markHere() { return null; }
-    async write(img) { done.push(['dfu', img]); }
-  }
-  const store = { persistent: true };
-  const w = rig.window = { pmrAsk: a.ask, PmrDfu: { openStore: async () => store }, PmrFlow: Object.assign({}, real.F, { Flow }), Oproto: O,
+  const store = { persistent: true, all: async () => [] };
+  const w = rig.window = { pmrAsk: a.ask, Oproto: O,
     PmrSerial: Object.assign({}, real.S, { SerialUpdate, pathFor: () => 'serial', stockAsk: (i, erase) => 'STOCK? erase ' + erase }),
-    PmrImage: Object.assign({}, real.I, { modelCheck: () => ({ no: '', ask: o.model || '' }), storeAsk: () => o.older || '', past9: () => false,
+    PmrImage: Object.assign({}, real.I, { openStore: async () => store, modelCheck: () => ({ no: '', ask: o.model || '' }), storeAsk: () => o.older || '', past9: () => false,
       checkFile: b => ({ ok: true, padded: b, info: { size: b.length, lastSector: 1 }, errs: [] }) }),
     PmrStock: { match: async () => null, recognise: async b => ({ ok: true, image: b, name: 'made-up stock', model: 6, variant: 255 }) },
     PmrRelink: { updateSession() {}, updateReconnect() {}, hold() {} } };
   rig.used = pluginWindow(w);
-  new Function('window', 'document', 'navigator', 'location', read('dfu-ui.js'))(w, doc, { usb: { addEventListener: (t, f) => { usb[t] = f; } } }, { protocol: 'file:' });
+  new Function('window', 'document', 'location', read('update-ui.js'))(w, doc, { protocol: 'file:' });
   rig.session = () => ({ connected: true, access: O.Access.CONTROL, radio: { model: 6 }, has: () => true, on() { return this; } });
   rig.pick = (id, n) => doc.$(id).handlers.change({ target: { files: [{ name: n + '.bin', arrayBuffer: async () => new Uint8Array([n]).buffer }], value: '' } });
   await flush(); w.pmrViews.connected(rig.s = rig.session());
@@ -100,7 +95,6 @@ async function updatePage(o) {
   return rig;
 }
 const FILE = r => r.pick('dfu-file', 2), LINK = r => { r.window.pmrViews.closed(); r.window.pmrViews.connected(r.session()); }, CONTROL = r => { r.s.access = O.Access.LISTEN; };
-const GONE = r => { r.usb.disconnect({ device: r.flow.dfu.dev }); }, NEWDFU = r => { r.flow.dfu = { backup: {}, phase: '', dev: {} }; };
 const PLACES = [
   { name: 'an unmarked image over the link', o: { model: 'MODEL?' }, press: 'upd-write', words: 'MODEL?', yes: 'Write this firmware', sends: ['write', new Uint8Array([1]), false], moves: { FILE, LINK, CONTROL } },
   { name: 'an older image over the link', o: { older: 'OLDER?' }, press: 'upd-write', words: 'OLDER?', yes: 'Write the older firmware', sends: ['write', new Uint8Array([1]), true], moves: { FILE, LINK, CONTROL } },
@@ -109,8 +103,6 @@ const PLACES = [
   { name: 'the stock firmware and the erase', o: {}, first: r => { r.$('upd-stock-erase').checked = true; }, press: 'upd-stock-write', words: 'STOCK? erase true', yes: 'Erase and write the stock firmware',
     sends: ['write', new Uint8Array([9]), true], moves: { LINK, TICK: r => { r.$('upd-stock-erase').checked = false; } } },
   { name: 'the stock firmware has started', o: {}, press: 'upd-stock-seen', words: /^Has the radio started/, yes: 'It started: mark it done', sends: ['stock started'], moves: { LINK, MARK: r => { r.upd.mark = {}; } } },
-  { name: 'an unmarked image through the updater', o: { model: 'MODEL?' }, press: 'dfu-write', words: 'MODEL?', yes: 'Write this firmware', sends: ['dfu', new Uint8Array([1])], moves: { FILE, GONE, NEWDFU } },
-  { name: 'an older image through the updater', o: { older: 'OLDER?' }, press: 'dfu-write', words: 'OLDER?', yes: 'Write the older firmware', sends: ['dfu', new Uint8Array([1])], moves: { FILE, GONE, NEWDFU } },
 ];
 for (const p of PLACES) test('update page, ' + p.name + ': nothing goes out before the yes, on a no, or when what was asked about changed', async () => {
   const open = async () => { const r = await updatePage(p.o); if (p.first) p.first(r); r.$(p.press).fire('click'); await flush(); return r; };
@@ -124,14 +116,14 @@ for (const p of PLACES) test('update page, ' + p.name + ': nothing goes out befo
   for (const [what, move] of Object.entries(p.moves)) {
     const m = await open(); await move(m); await flush(); m.a.press(p.yes); await flush();
     assert.deepEqual(m.done, [], what + ' changed behind the question');
-    assert.match(m.$('upd-why').textContent + m.$('dfu-why').textContent, /changed while the question was open/, what);
+    assert.match(m.$('upd-why').textContent, /changed while the question was open/, what);
   }
 });
 
 test('update page: both questions, one after the other, and a no to either writes nothing', async () => {
-  for (const id of ['upd-write', 'dfu-write']) for (const yes of [true, false]) {
+  for (const yes of [true, false]) {
     const r = await updatePage({ model: 'MODEL?', older: 'OLDER?' });
-    r.$(id).fire('click'); await flush(); r.a.press('Write this firmware'); await flush();
+    r.$('upd-write').fire('click'); await flush(); r.a.press('Write this firmware'); await flush();
     assert.equal(r.a.words(), 'OLDER?'); assert.deepEqual(r.done, []);
     if (yes) r.a.press('Write the older firmware'); else r.a.cancel();
     await flush(); assert.equal(r.done.length, yes ? 1 : 0);

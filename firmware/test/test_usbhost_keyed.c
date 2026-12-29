@@ -1,8 +1,8 @@
 /* usb-keyed: the main loop's call to the USB-A port's host (UiDriver_UsbHost, cut out of ui_driver.c by the Makefile)
  * over ST's own host core (usbh_core.c, usbh_ctlreq.c, usbh_ioreq.c, usbh_pipes.c as the radio builds them), with only
- * the port's hardware made up. Plugging anything in makes that core wait inside the main loop, so while the radio is
- * keyed nothing new may start there. Taking a pull never waits, and goes on while keyed: ST's core forgets a device that
- * comes back before it. */
+ * the port's hardware made up. While the radio is keyed nothing new may start there. Taking a pull goes on while keyed: ST's
+ * core forgets a device that comes back before it. No pass waits, keyed or not (usb-a-wait): the 200, 100 and 100 ms of a
+ * new device are counted by the clock, and a port reset under way at the key-up ends on time. */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -20,10 +20,16 @@ int Pmr171TxSwitch_Keyed(void);
 int Pmr171TxRefuse_Keyed(void) { return refuse_keyed; }
 int Pmr171TxSwitch_Keyed(void) { return switch_keyed; }
 
-/* the port's hardware: the waits in ms, what was started on the bus, and ST's port reset with its own 100 ms */
-static uint32_t waited, bus, resets;
-void USBH_Delay(uint32_t ms) { waited += ms; }
-USBH_StatusTypeDef USBH_LL_ResetPort(USBH_HandleTypeDef *p) { (void)p; waited += 100u; resets++; return USBH_OK; }
+/* the port's hardware: the clock, the waits in ms, what was started on the bus, and the port's reset */
+static uint32_t waited, bus, resets, clock_ms, reset_from, reset_ms;
+static bool in_reset, port_in, port_on;                 /* a device in the port, and the port on */
+uint32_t USBH_LL_GetTick(void) { return clock_ms; }
+void USBH_Delay(uint32_t ms) { waited += ms; clock_ms += ms; }
+uint8_t USBH_LL_PortHasDevice(USBH_HandleTypeDef *p) { (void)p; return port_in; }
+uint8_t USBH_LL_PortIsOn(USBH_HandleTypeDef *p) { (void)p; return port_on; }
+void USBH_LL_PortClock(USBH_HandleTypeDef *p) { (void)p; }
+USBH_StatusTypeDef USBH_LL_ResetPortStart(USBH_HandleTypeDef *p) { (void)p; in_reset = true; port_on = false; reset_from = clock_ms; resets++; return USBH_OK; }
+USBH_StatusTypeDef USBH_LL_ResetPortEnd(USBH_HandleTypeDef *p) { (void)p; in_reset = false; reset_ms = clock_ms - reset_from; return USBH_OK; }
 USBH_StatusTypeDef USBH_LL_Init(USBH_HandleTypeDef *p) { (void)p; return USBH_OK; }
 USBH_StatusTypeDef USBH_LL_Start(USBH_HandleTypeDef *p) { (void)p; return USBH_OK; }
 USBH_StatusTypeDef USBH_LL_Stop(USBH_HandleTypeDef *p) { (void)p; return USBH_OK; }
@@ -50,7 +56,33 @@ static void MX_USB_HOST_Process(void) { USBH_Process(&hUsbHostHS); }
 
 #include USBHK_C
 
+/* the port's interrupts: a device in, the port on after its reset, a device out */
+static void plug(void) { port_in = true; USBH_LL_Connect(&hUsbHostHS); }
+static void turned_on(void) { port_on = true; USBH_LL_Connect(&hUsbHostHS); }
+static void pull(void) { port_in = port_on = false; USBH_LL_Disconnect(&hUsbHostHS); }
+
 static uint32_t pass(void) { const uint32_t w = waited; UiDriver_UsbHost(); return waited - w; }
+static uint32_t passes(uint32_t ms) { uint32_t w = 0; while (ms-- != 0u) { clock_ms++; w += pass(); } return w; }
+/* in receive: the plug is looked at 200 ms after it is first seen, then the port's reset is on for 100 ms */
+static void plug_taken(const char *what, int how)
+{
+    const uint32_t r = resets;
+    uint32_t w = pass() + passes(200);
+    CHECK(resets == r && !in_reset, "%s (%d): the reset came early", what, how);
+    w += passes(2);
+    CHECK(resets == r + 1u && in_reset, "%s (%d): %u resets", what, how, (unsigned)(resets - r));
+    w += passes(102);
+    CHECK(!in_reset && reset_ms > 100u && reset_ms < 103u, "%s (%d): a reset of %u ms", what, how, (unsigned)reset_ms);
+    CHECK(w == 0u, "%s (%d): waited %u ms", what, how, (unsigned)w);
+}
+/* in receive: the reading begins 100 ms after the reset, with no wait */
+static void read_begun(const char *what, int how)
+{
+    uint32_t w = pass() + passes(100);
+    CHECK(hUsbHostHS.gState == HOST_DEV_ATTACHED, "%s (%d): read too early", what, how);
+    w += passes(2);
+    CHECK(w == 0u && hUsbHostHS.gState == HOST_ENUMERATION, "%s (%d): waited %u ms", what, how, (unsigned)w);
+}
 static void key(int how, int on)
 {
     if (how == 0) refuse_keyed = on;            /* TX, a request to key, TUNE, a program's PTT, VOX, a clip */
@@ -63,7 +95,8 @@ static void still(const char *what, int how)
     const uint32_t b = bus, r = resets;
     const HOST_StateTypeDef g = hUsbHostHS.gState;
     uint32_t w = 0;
-    for (int i = 0; i < 1000; i++) w += pass();
+    w = passes(1000);
+    CHECK(!in_reset, "%s, keyed (%d): the port's reset is still on", what, how);
     CHECK(w == 0u, "%s, keyed (%d): waited %u ms", what, how, (unsigned)w);
     CHECK(bus == b && resets == r && hUsbHostHS.gState == g, "%s, keyed (%d): something started", what, how);
 }
@@ -82,57 +115,61 @@ static void taken(const char *what, int how)
 static void replug(int how, int from)
 {
     memset(&hUsbHostHS, 0, sizeof hUsbHostHS);
+    port_in = port_on = false;
     USBH_Init(&hUsbHostHS, user, HOST_HS);
     USBH_RegisterClass(&hUsbHostHS, &kbd);
     kbd_gone = 0;
-    USBH_LL_Connect(&hUsbHostHS);
-    if (from > 0) (void)pass();
-    if (from > 1) USBH_LL_Connect(&hUsbHostHS);   /* the interrupt after the reset */
-    if (from > 2) (void)pass();
+    plug();
+    if (from > 0) { (void)pass(); (void)passes(202); }
+    if (from > 1) turned_on();   /* the interrupt after the reset */
+    if (from > 2) (void)passes(210);
     if (from > 3) { hUsbHostHS.pActiveClass = &kbd; hUsbHostHS.gState = HOST_CLASS; }
     key(how, 1);
     (void)pass();
     for (int n = 0; n < 2; n++) {                 /* a loose plug: twice in the over */
-        USBH_LL_Disconnect(&hUsbHostHS);
+        pull();
         taken("dropped", how);
-        USBH_LL_Connect(&hUsbHostHS);
+        plug();
         still("back in the same over", how);
     }
     CHECK(kbd_gone == (from > 3 ? 1u : 0u), "the keyboard let go once (%d, %d): %u", how, from, kbd_gone);
     key(how, 0);
-    const uint32_t r = resets;
-    uint32_t w = pass();
-    CHECK(w == 300u && resets == r + 1u, "found again after the unkey (%d, %d): %u ms, %u resets", how, from, (unsigned)w, (unsigned)(resets - r));
-    USBH_LL_Connect(&hUsbHostHS);
-    w = pass();
-    CHECK(w == 100u && hUsbHostHS.gState == HOST_ENUMERATION, "and read (%d, %d): %u ms", how, from, (unsigned)w);
+    plug_taken("found again after the unkey", how * 10 + from);
+    turned_on();
+    read_begun("and read", how * 10 + from);
 }
 
 int main(void)
 {
     for (int how = 0; how < 3; how++) {
         memset(&hUsbHostHS, 0, sizeof hUsbHostHS);   /* as after a power-up: USBH_Init leaves the plug of the round before */
+        port_in = port_on = false;
         USBH_Init(&hUsbHostHS, user, HOST_HS);
         USBH_RegisterClass(&hUsbHostHS, &kbd);
         CHECK(pass() == 0u, "an empty port waits for nothing");
 
         /* plugged in while keyed: looked at only after the unkey */
         key(how, 1);
-        USBH_LL_Connect(&hUsbHostHS);           /* ST's connect interrupt */
+        plug();           /* ST's connect interrupt */
         still("plugged in", how);
         key(how, 0);
-        uint32_t w = pass();
-        CHECK(w == 300u && resets == (unsigned)how + 1u, "in receive the plug is taken: %u ms", (unsigned)w);
+        plug_taken("in receive the plug is taken", how);
+        pull();
+        (void)pass();
+        plug();
 
-        /* keyed between the port's reset and the second wait */
+        /* keyed with the port in reset: the reset ends on time, and nothing follows it */
+        uint32_t w = pass() + passes(202);
+        CHECK(w == 0u && in_reset, "a reset under way");
         key(how, 1);
+        w = passes(102);
+        CHECK(w == 0u && !in_reset && reset_ms > 100u && reset_ms < 103u, "keyed in a reset (%d): it took %u ms", how, (unsigned)reset_ms);
         still("port in reset", how);
-        USBH_LL_Connect(&hUsbHostHS);           /* the interrupt after the reset */
+        turned_on();                            /* the interrupt after the reset */
         CHECK(hUsbHostHS.gState == HOST_DEV_ATTACHED, "attached");
         still("attached", how);
         key(how, 0);
-        w = pass();
-        CHECK(w == 100u && hUsbHostHS.gState == HOST_ENUMERATION, "in receive the second wait: %u ms", (unsigned)w);
+        read_begun("in receive the reading begins", how);
 
         /* keyed while the device is being read */
         const uint32_t b = bus;
@@ -153,17 +190,16 @@ int main(void)
 
         /* pulled out and put back while keyed */
         kbd_gone = 0;
-        USBH_LL_Disconnect(&hUsbHostHS);
+        pull();
         taken("pulled out", how);
         CHECK(kbd_gone == 1u, "the keyboard is let go");
         still("empty again", how);
         key(how, 0);
         CHECK(pass() == 0u && kbd_gone == 1u && hUsbHostHS.gState == HOST_IDLE, "in receive the port is empty");
         key(how, 1);
-        USBH_LL_Connect(&hUsbHostHS);
+        plug();
         still("put back", how);
         key(how, 0);
-        resets = (uint32_t)how + 1u;
     }
     for (int how = 0; how < 3; how++)
         for (int from = 0; from < 5; from++) replug(how, from);

@@ -72,7 +72,7 @@ struct cat_radio_ops {
     int     (*vfo_ab_busy)(uint8_t d0);   /* recall-keyed-17: 1: 0x1B d0 refused now, no reply; NULL: never */
     /* 0x52: the RTC set to 20yy-mm-dd hh:mm:ss, t = yy, mm, dd, hh, mm, ss as the stock clamps them */
     void    (*set_clock)(const uint8_t t[6]);
-    int     (*region)(int set);
+    int     (*region)(int set);           /* 0x54: sets the region setting (-1 reads it), returns it; NULL: kept here only */
     /* 0x49: hopping on (1) or off (0) (stock: FHSS on or off, 0x080560f8); never turned on in TX */
     void    (*hop_set)(uint8_t on);
     /* 0x25: the display to both (0), the spectrum only (1) or the waterfall only (2), the stock's Spectrum Type */
@@ -81,7 +81,7 @@ struct cat_radio_ops {
      * asks unless it asks already or was just refused. NULL: never allowed. Only for what changes something. */
     int     (*bt_allowed)(void);
     int     (*tune_busy)(void);           /* 1: a tune runs, so any TUNE press only stops it; NULL: none runs */
-    void    (*chan_mode)(uint8_t chan);   /* 0x42: 0 VFO mode, 1 channel mode (stock: the AF key's long press); never in TX */   /* 0x54: sets the region setting (-1 reads it), returns it; NULL: kept here only */
+    void    (*chan_mode)(uint8_t chan);   /* 0x42: 0 VFO mode, 1 channel mode (stock: the AF key's long press); never in TX */
 };
 
 /* 0x2E's 30 data bytes, in the stock's order (docs/reports/bw-cat-trace.md § 4:

@@ -79,8 +79,9 @@ size_t sstv_tx_render(struct sstv_tx *s, float *out, size_t max);
 /* Receive: the audio mixed down by 1700 Hz, a 63-tap low-pass at 700 Hz (so 1000..2400 Hz),
  * and the frequency from the phase step of each sample, kept 8 bits a sample
  * (1100..2300 Hz) in a ring of SSTV_RING samples: the line buffer, never the
- * whole picture. The VIS is read a millisecond at a time and refused on a bad
- * parity. Each line's sync is found near where the last ones predict, and a
+ * whole picture. The VIS is looked for whole, each millisecond, in the last
+ * half second (a 200 ms leader is enough), in a picture too, and refused on a
+ * bad parity. Each line's sync is found near where the last ones predict, and a
  * least-squares line through the syncs gives the sender's line time, so a
  * clock error (slant, tested to 0.2 %) is followed. Rows go to a callback as
  * RGB565 as each line (two for Robot 36 and PD120) is complete.
@@ -89,6 +90,7 @@ size_t sstv_tx_render(struct sstv_tx *s, float *out, size_t max);
 #define SSTV_RING 8192u         /* a power of 2 above the longest line and its search, at 12 kHz */
 #endif
 #define SSTV_TAPS 63
+#define SSTV_VH 512u            /* ms of history: the VIS (300) and 200 of its leader; a power of 2 */
 
 typedef void (*sstv_row_cb)(void *user, uint8_t mode, uint16_t row, const uint16_t *rgb565, uint16_t width);
 
@@ -96,12 +98,14 @@ struct sstv_rx {
     sstv_row_cb cb;
     void *user;
     float fs, pxs, co[SSTV_TAPS], hi[2 * SSTV_TAPS], hq[2 * SSTV_TAPS], osc[2], rot[2], pi, pq, ti, tq;
-    uint16_t hp, renorm, tn, tlen, lead, k;
-    uint8_t vstate, missed;
-    bool low_prev;
-    uint32_t n, low_n, t0;
-    float bacc[10];
-    uint8_t bcnt[10];
+    uint16_t hp, renorm, tn, tlen;
+    uint8_t missed;
+    uint32_t n, t0;
+    /* the VIS search: a direction a millisecond, the best fit so far */
+    int8_t vh[SSTV_VH][2];
+    uint32_t vn;
+    float best;
+    uint8_t byte, wait, hold;
     /* the picture */
     const struct sstv_mode *m;
     uint8_t mode;               /* SSTV_NONE while waiting for a VIS */

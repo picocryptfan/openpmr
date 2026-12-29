@@ -34,4 +34,6 @@ Brief `docs/briefs/usb-cable.md`, branch `usb-cable` from `a85c919`. Design only
 5. Fallback if test 1 fails (SP, PA9, clock) or for Windows/iPhone: our own updater over the CDC link, with its writer in RAM while it writes sectors 1-9. Large.
 6. Later, optional: WRP on sector 0 by SWD, owner's OK.
 
+Dropped: the app's update through the ROM updater is out of the page (`docs/reports/web-rom-out.md`). Updates go by the radio's own writer (`docs/serial-update.md`) or the USB stick (`docs/install.md`). FW_UPDATE stays in the firmware for now.
+
 Next: coordinator review; then device test 1 with the owner.

@@ -91,7 +91,8 @@ int wattset_stray(uint32_t hz, uint16_t dw);
  * rounded: whole watts from 2 W, else 0.1 W. watts-about: set and most outside the measured bands are "about 5W" and
  * "about 15W MAX"; the kinds fit 3 bits (uikeys' pwr_shown). */
 typedef enum { WATTSET_SHOW_STEP, WATTSET_SHOW_SET, WATTSET_SHOW_MOST, WATTSET_SHOW_ABOUT, WATTSET_SHOW_NOTX,
-               WATTSET_SHOW_SET_NEAR, WATTSET_SHOW_MOST_NEAR } wattset_show_t;
+               WATTSET_SHOW_SET_NEAR, WATTSET_SHOW_MOST_NEAR,
+               WATTSET_SHOW_RANGE } wattset_show_t;     /* vu-watts-2: "3 to 5W": from asked to dw can go out */
 /* The kind to show for kind: as it is where measured (wattstab_measured) is 1, else its "about" one. */
 wattset_show_t wattset_show_at(wattset_show_t kind, int measured);
 uint16_t wattset_shown(wattset_show_t kind, uint16_t dw);

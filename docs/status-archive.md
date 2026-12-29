@@ -834,3 +834,8 @@ My last message: 17 Dec 2026 about 02:45 UTC ("Get ready for testing now. When I
 ## 22 and 23 Dec 2026
 
 In `docs/reports/status-done-2026-12-23.md`.
+
+## Decisions moved here on 27 Dec 2026 (done, or replaced by a later one)
+- (24 Dec) "The computer never needs to be on power saver."
+- (23 Dec) "Usage is infinite until I say otherwise BTW. Our only restriction is hardware." Idea studies welcome.
+- (23 Dec) "I want all of our work and changes on the next release" (test.13); USB stick storage after 1.0.

@@ -23,6 +23,10 @@ void RadioManagement_Request_TxOn(void) { ton++; ts.ptt_req = true; }
 void RadioManagement_Request_TxOff(void) { toff++; if (ky_on) { ts.ptt_req = false; ts.tx_stop_req = true; } }
 int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && ctl; }   /* as the real one: no port (-1) holds nothing */
 static uint32_t f_lo, f_hi = 0xFFFFFFFFu, ku_hz;   /* fix-333-14: a TX range; split's TX VFO, 0 the dial */
+static uint8_t own_no;   /* vu-open: Pmr171TxCarrier_OwnNo's answer: 80 where a send's sideband isn't let out */
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz) { (void)hz; return own_no; }
+static uint8_t noted80;
+void Pmr171TxRefuse_Note(uint8_t r) { noted80 = r; }
 int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)m; return f < f_lo || f > f_hi ? 1 : pol; }
 uint32_t Pmr171UiKeys_KeyUpHz(void) { return ku_hz ? ku_hz : df.tune_new; }
 void Pmr171KbdRx_Char(uint8_t s, char c) { (void)s; (void)c; }
@@ -303,6 +307,15 @@ int main(void)
     pol = 1;                                             /* the TX check refuses at the move */
     dropped(__LINE__, 0);
     CHECK(ton == 0);
+    /* vu-open: sideband there is the microphone's alone: refused at once with its number, and at the move */
+    reset(); own_no = 80; noted80 = 0;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_TX_REFUSED && noted80 == 80);
+    own_no = noted80 = 0;
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0);
+    own_no = 80;
+    dropped(__LINE__, 0);
+    CHECK(ton == 0 && noted80 == 80);
+    own_no = 0;
     /* 3: refused */
     reset(); pol = 1;
     CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == OPE_TX_REFUSED);

@@ -48,6 +48,17 @@ static float Pmr171EepromCal_LoopTargetW(float step_w, float max_w) { (void)max_
 static uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap) { return step_cap; }
 static int Pmr171EepromCal_LoopFit(void) { return 0; }
 static uint8_t RadioManagement_PowerStep(void) { return RadioManagement_PowerStepSet(); }
+#include "../../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txcarrier_glue.h"      /* pmr171_vu_gives_t; the real header, as the glue has it */
+#define PA_LEVEL_TUNE_KEEP_CURRENT 30
+#define PMR171_POWER_STEPS 30u
+#define IQ_INTERRUPT_FREQ 1500
+static bool RadioManagement_Tuning(void) { return ts.tune; }
+static uint8_t power_cap, level_held, watt_limit; static uint16_t vu_dw;     /* the holds, the watt limit and the watts set; 0 none */
+static uint8_t RadioManagement_PowerCap(void) { return power_cap; }
+int Pmr171TxProtect_LevelHeld(void) { return level_held; }
+int Pmr171TxProtect_HeldFor(void) { return TXPR_PA_DUTY; }
+uint8_t Pmr171TxProtect_WattLimit(uint32_t hz) { (void)hz; return watt_limit; }
+static uint16_t Pmr171EepromCal_VuDw(uint32_t hz) { (void)hz; return vu_dw; }
 static bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)d; (void)g; return false; }
 extern volatile uint8_t pmr171_own_src;
 static int aprs_sound;               /* a packet going out */

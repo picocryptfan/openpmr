@@ -69,7 +69,7 @@ static bool RadioManagement_IsTxDisabled(void) { return tx_disabled; }
 static bool RadioManagement_Request_TxOnCat(void) { tx_on++; return true; }
 __attribute__((unused)) static void RadioManagement_Request_TxOff(void) { tx_off++; }
 static void RadioManagement_Request_TxOffCmd(void) { tx_off++; tx_off_cmd++; }   /* the glue's: it locks VOX too */
-static void RadioManagement_TailLinkGone(uint8_t by) { (void)by; }   /* test_fdvtail */
+static void RadioManagement_TailLinkGone(uint8_t by) { (void)by; }   /* test_pttend */
 /* the driver's buffer, each byte with its link, as pmr171_ft817.c keeps them; its loop
  * takes whole 5-byte commands, and a PTT-on (08) keys with the link of its last byte */
 /* The driver's own code, as pmr171_ft817.c builds it, cut out by the Makefile: its ring and

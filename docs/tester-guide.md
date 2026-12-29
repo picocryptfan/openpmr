@@ -16,7 +16,6 @@ If you go back to test.11 later, expect it to start from its defaults, because t
 | `firmware/FW-NEW.bin` | The OpenPMR update file. Its SHA-256 is in `firmware/SHA256SUMS`. |
 | `app/` | The companion app, with this firmware built in (`app/firmware/`). It is plain files with nothing to install. |
 | `start-linux.sh`, `start-windows.bat`, `start-windows.ps1` | Start the app on your own computer. On Windows, use the `.bat`. |
-| `50-openpmr-dfu.rules` | The Linux rule the updater needs. `start-linux.sh` offers to install it. |
 | `source/` | The source of this build: one archive, with the UHSDR fork in its `uhsdr/` folder, and a `SHA256SUMS` file. |
 
 The stock firmware is not in this folder. It belongs to Guohetec. Before you start, note the stock version your radio runs now and get that version's `FW-NEW.bin` from them or from your dealer (see "Going back").
@@ -98,22 +97,11 @@ Which stick: use one of 8 GB or less, formatted FAT32 with an MBR or no partitio
 
 ## Install by cable, from the app
 
-From the stock firmware, use the stick: the app can back up a radio on the stock firmware but can't install over it. If your radio runs test.3 or later, use the next section. The steps here are only for an OpenPMR build older than test.3.
-
-The app carries this build's firmware, so there is no file to find.
-
-1. Start the app and connect the radio over its usual link (Connect radio), with control.
-2. Open Radio › Update and press Update the radio. The page shows one step at a time.
-3. Press Restart the radio into its updater, then press the play key (▶) on the radio within 30 s to say yes.
-4. Press Connect to the updater. The first time, pick "DFU in FS Mode" in the window that opens. After that the page finds it by itself.
-5. The page backs up the radio by itself. The backup goes to your Downloads folder and stays in the app.
-6. Press Write and check. Keep the cable in and the radio on until the page says it is done. The radio restarts and the app connects to it again.
-
-A shut button says why under it. Leave without writing is there until the write starts. "Use another file" writes a backup or another version. Linux: `start-linux.sh` offers to install the rule the updater needs, in a password window. Windows: the updater needs the WinUSB driver. Details, on the page, has the rest.
+From the stock firmware, or from an OpenPMR build older than test.3, use the stick: the app can't install over either. From test.3 on, use the next section. Coming from test.2 or older, put test.15 on by stick first and start it once, then this build. This build straight over it erases the radio's settings and encryption keys.
 
 ## Updating from test.3 or later, over the cable
 
-Once the radio runs test.3 or later, later builds go on over its usual USB-C link, with no updater mode and no driver. The step from test.13 to test.14 was tried this way on an earlier image of test.14's code (24 Dec 2026). To go to test.16, the radio needs test.15 first.
+Once the radio runs test.3 or later, later builds go on over its usual USB-C link. The step from test.13 to test.14 was tried this way on an earlier image of test.14's code (24 Dec 2026). To go to test.16, the radio needs test.15 first.
 
 1. Connect the radio in the app (Connect radio), with control: press ▶ on the radio when it asks.
 2. Open Radio › Update and press Update the radio. The app backs up the radio by itself, then offers Write the update.

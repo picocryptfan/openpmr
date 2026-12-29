@@ -144,7 +144,11 @@ USBH_StatusTypeDef USBH_Get_CfgDesc(USBH_HandleTypeDef *phost,
   pData = phost->device.CfgDesc_Raw;
 #else
   pData = phost->device.Data;
-#endif  
+#endif
+  if (length > USBH_MAX_SIZE_CONFIGURATION)   /* a webcam's is longer than the room for it: its first part is read */
+  {
+    length = USBH_MAX_SIZE_CONFIGURATION;
+  }
   if((status = USBH_GetDescriptor(phost,
                                   USB_REQ_RECIPIENT_DEVICE | USB_REQ_TYPE_STANDARD,                          
                                   USB_DESC_CONFIGURATION, 
@@ -389,11 +393,13 @@ static void USBH_ParseCfgDesc (USBH_CfgDescTypeDef* cfg_desc,
   
   if (length > USB_CONFIGURATION_DESC_SIZE)
   {
+    /* usb-a-wait: only what was read is looked at, and a part that gives its own length as 0 ends it: ST's loop stood on it for good */
+    const uint16_t end = (cfg_desc->wTotalLength < length) ? cfg_desc->wTotalLength : length;
     ptr = USB_LEN_CFG_DESC;
     pif = (USBH_InterfaceDescTypeDef *)0;
     
     
-    while ((if_ix < USBH_MAX_NUM_INTERFACES ) && (ptr < cfg_desc->wTotalLength))
+    while ((if_ix < USBH_MAX_NUM_INTERFACES ) && (ptr < end) && (pdesc->bLength != 0))
     {
       pdesc = USBH_GetNextDesc((uint8_t *)pdesc, &ptr);
       if (pdesc->bDescriptorType   == USB_DESC_TYPE_INTERFACE) 
@@ -403,7 +409,7 @@ static void USBH_ParseCfgDesc (USBH_CfgDescTypeDef* cfg_desc,
         
         ep_ix = 0;
         pep = (USBH_EpDescTypeDef *)0;        
-        while ((ep_ix < pif->bNumEndpoints) && (ptr < cfg_desc->wTotalLength))
+        while ((ep_ix < pif->bNumEndpoints) && (ep_ix < USBH_MAX_NUM_ENDPOINTS) && (ptr < end) && (pdesc->bLength != 0))
         {
           pdesc = USBH_GetNextDesc((uint8_t*) pdesc, &ptr);
           if (pdesc->bDescriptorType   == USB_DESC_TYPE_ENDPOINT) 
@@ -483,7 +489,7 @@ static void USBH_ParseStringDesc (uint8_t* psrc,
   /* Check which is lower size, the Size of string or the length of bytes read 
   from the device */
   
-  if ( psrc[1] == USB_DESC_TYPE_STRING)
+  if ( psrc[1] == USB_DESC_TYPE_STRING && psrc[0] >= 2)   /* shorter than its own head: 65,534 bytes were copied */
   { /* Make sure the Descriptor is String Type */
     
     /* psrc[0] contains Size of Descriptor, subtract 2 to get the length of string */      

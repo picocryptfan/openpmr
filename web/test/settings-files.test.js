@@ -180,3 +180,16 @@ test('a backup planned before any row was worded works too', () => {
     assert.equal(one.plan([{ item, label: 'x', value: 6, text: '24' }]).refused.length, 0);
   } finally { require.cache[file] = had; }
 });
+
+test('freedv-out: "Mode" never offers FreeDV\'s kept number, and a file saved in FreeDV leaves the mode as it is', () => {
+  const st = radio('lo'), mode = st.byId.get(0x1031);
+  assert.equal(mode.desc.choices[9], '-');
+  const c = st.controlOf(mode);
+  assert.equal(c.options.length, mode.desc.choices.length - 1);
+  assert.ok(c.options.every(o => o.text !== '-' && o.value !== 9));
+  assert.deepEqual(c.options.find(o => o.text === 'WSPR'), { value: 10, text: 'WSPR' });   // the others keep their numbers
+  const p = st.plan([{ item: 0x1031, label: 'Modes / Mode', value: 9, text: 'FreeDV' }]);
+  assert.deepEqual([p.changes.length, p.refused.length, p.missing.map(m => m.item)], [0, 0, [0x1031]]);
+  const q = st.plan([{ item: 0x1031, label: 'Modes / Mode', value: 10, text: 'WSPR' }]);
+  assert.deepEqual(q.changes.map(x => x.value), [10]);
+});

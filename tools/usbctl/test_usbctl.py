@@ -4552,6 +4552,7 @@ def test_ptt_why_70cm():
     """70 cm but narrow FM from the microphone, 80 and 81, says which; 76 says 2 m has no setting."""
     assert "check 80: 70 cm sends the microphone's sound only" in U.ptt_why(bytes([0, 1, 80]))
     assert "check 81: 70 cm keys in narrow FM only" in U.ptt_why(bytes([0, 1, 81]))
+    assert "check 83: the Watt protection limit is under the least power" in U.ptt_why(bytes([0, 1, 83]))
     assert "2 m stays off for now)" in U.ptt_why(bytes([0, 1, 76]))
 
 

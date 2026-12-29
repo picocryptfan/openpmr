@@ -336,14 +336,6 @@ static void UiSpectrum_UpdateSpectrumPixelParameters()
             float32_t mode_marker[SPECTRUM_MAX_MARKER];
             switch(ts.digital_mode)
             {
-#ifdef USE_FREEDV
-            case DigitalMode_FreeDV:
-            	// 1500 +/- 625Hz
-                mode_marker[0] = 875;
-                mode_marker[1] = 2125;
-                sd.marker_num = 2;
-                break;
-#endif
             case DigitalMode_RTTY:
                 mode_marker[0] = 915; // Mark Frequency
                 mode_marker[1] = mode_marker[0] + rtty_shifts[rtty_ctrl_config.shift_idx].value;
@@ -418,17 +410,17 @@ static void UiSpectrum_UpdateSpectrumPixelParameters()
 static void UiSpectrum_FFTWindowFunction(char mode)
 {
 
-	const uint16_t  fft_iq_m1_half = (sd.fft_iq_len-1)/2;
+	const float32_t fft_iq_m1_half = (float32_t)(sd.fft_iq_len-1)/2;   // fft-windows: the middle is between two samples, as the length is even
 
     switch(mode)
     {
     case FFT_WINDOW_RECTANGULAR:	// No processing at all
         break;
-#ifndef PMR171_BOARD // nothing chooses these three (the call is always Hann), and their terms are wrong: (len) - 1 for (len - 1)
+#ifndef PMR171_BOARD // nothing chooses these three: the call is always Hann (their formulas: firmware/test/test_fftwin.c)
     case FFT_WINDOW_COSINE:			// Sine window function (a.k.a. "Cosine Window").  Kind of wide...
         for(int i = 0; i < sd.fft_iq_len; i++)
         {
-            sd.FFT_Samples[i] = arm_sin_f32((PI * (float32_t)i)/sd.fft_iq_len - 1) * sd.FFT_Samples[i];
+            sd.FFT_Samples[i] = arm_sin_f32((PI * (float32_t)i)/(float32_t)(sd.fft_iq_len-1)) * sd.FFT_Samples[i];
         }
         break;
 #endif
@@ -472,13 +464,13 @@ static void UiSpectrum_FFTWindowFunction(char mode)
     case FFT_WINDOW_BLACKMAN:		// Approx. same "narrowness" as Hamming but not as good sidelobe rejection - probably best for "default" use.
         for(int i = 0; i < sd.fft_iq_len; i++)
         {
-            sd.FFT_Samples[i] = (0.42659 - (0.49656*arm_cos_f32((2*PI*(float32_t)i)/(float32_t)sd.fft_iq_len-1)) + (0.076849*arm_cos_f32((4*PI*(float32_t)i)/(float32_t)sd.fft_iq_len-1))) * sd.FFT_Samples[i];
+            sd.FFT_Samples[i] = (0.42659 - (0.49656*arm_cos_f32((2*PI*(float32_t)i)/(float32_t)(sd.fft_iq_len-1))) + (0.076849*arm_cos_f32((4*PI*(float32_t)i)/(float32_t)(sd.fft_iq_len-1)))) * sd.FFT_Samples[i];
         }
         break;
     case FFT_WINDOW_NUTTALL:		// Slightly wider than Blackman, comparable sidelobe rejection.
         for(int i = 0; i < sd.fft_iq_len; i++)
         {
-            sd.FFT_Samples[i] = (0.355768 - (0.487396*arm_cos_f32((2*PI*(float32_t)i)/(float32_t)sd.fft_iq_len-1)) + (0.144232*arm_cos_f32((4*PI*(float32_t)i)/(float32_t)sd.fft_iq_len-1)) - (0.012604*arm_cos_f32((6*PI*(float32_t)i)/(float32_t)sd.fft_iq_len-1))) * sd.FFT_Samples[i];
+            sd.FFT_Samples[i] = (0.355768 - (0.487396*arm_cos_f32((2*PI*(float32_t)i)/(float32_t)(sd.fft_iq_len-1))) + (0.144232*arm_cos_f32((4*PI*(float32_t)i)/(float32_t)(sd.fft_iq_len-1))) - (0.012604*arm_cos_f32((6*PI*(float32_t)i)/(float32_t)(sd.fft_iq_len-1)))) * sd.FFT_Samples[i];
         }
         break;
 #endif

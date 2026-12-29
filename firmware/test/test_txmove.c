@@ -40,10 +40,10 @@ static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; }
 static bool RadioManagement_Tune(bool t) { (void)t; return false; }
 static bool RadioManagement_SwitchTxRx_Possible(void) { return possible; }
 static void RadioManagement_SwitchTxRx(uint8_t m, bool t) { (void)t; ts.txrx_mode = m; to_rx++; }
-/* freedv-tail: asked as every stop is, so FreeDV sends no last words after it (test_fdvtail) */
+/* asked as every stop is (test_pttend) */
 static void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = true; stops++; }
 #include "../pttpin/pttpin.h"
-static volatile uint32_t tx_offs;   /* radio_management.c's count, and in it the refusal's mark (test_fdvtail runs it) */
+static volatile uint32_t tx_offs;   /* radio_management.c's count, and in it the refusal's mark (test_pttend runs it) */
 static bool is_splitmode(void) { return split; }
 /* recall-follow-2: the relay rule and the move's factor, and ChangeFrequency's word to the channel glue */
 static bool radioManagement_SwitchTxRx_running, would;

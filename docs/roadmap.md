@@ -21,7 +21,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 | 0.4 modern display | a new screen design that every later feature is built on | 31-35 | look and layout choices |
 | 0.5 stock apps | each stock app kept and improved | 36-50, 77 | |
 | 0.6 apps | the web app over USB and the network; the Linux and Windows apps for what a page can't do. The phone app and Bluetooth control move after 1.0 (the owner, 16 Dec 2026) | 51-56, 75, 86 | an Android phone or tablet to test on, for the phone app after 1.0 |
-| 0.7 digital modes | FreeDV, FT8 and FT4, JS8, APRS, data modes, on the radio and in the web app | 57-62, 76, 84 | |
+| 0.7 digital modes | FT8 and FT4, JS8, APRS, data modes, on the radio and in the web app; FreeDV in the companion app | 57-62, 76, 84 | |
 | 0.8 extras | proposals, picked by the owner | 63-69, 78-82 | your picks |
 | 1.0 stable | a release any PMR-171 owner can use: the core list in `docs/release-1-roadmap.md` § 1.0 stable (TX with its protections, the tuner, the apps over USB, install and back to stock by stick, a manual); the rest of `docs/coverage.md` comes in 1.x | 70 | both maintainers agree (`CONTRIBUTING.md`), the co-maintainer's check of the finished TX work first; no tester gate (16 Dec 2026) |
 | later | | 71-74, 83 | |
@@ -105,15 +105,17 @@ Rules for the order: what a feature builds on comes first; every release is test
 
 ## 0.7 digital modes
 
-57. FreeDV: 1600 and 700D, already in the image, checked on this radio; RADE in the web app.
-76. The mode arena: one shared working area of about 256 KiB in the H743's spare RAM banks, used by one large mode at a time (FT8, FT4, JS8, WSPR, FreeDV, SSTV pictures). Host-built and tested, `firmware/arena/` (`docs/reports/ft8-host.md`); where it lives in RAM is the glue's.
+57. FreeDV in the companion app: RADE, the one mode FreeDV 3.0 has. Not on the radio (@picocryptfan, 27 Dec 2026: "You can remove freedv as it will never be on the radio"); its 1600 and 700D came out (`docs/reports/freedv-out.md`).
+76. The mode arena: one shared working area of about 256 KiB in the H743's spare RAM banks, used by one large mode at a time (FT8, FT4, JS8, WSPR, SSTV pictures). Host-built and tested, `firmware/arena/` (`docs/reports/ft8-host.md`); where it lives in RAM is the glue's.
 58. FT8 and FT4: decode and send on the radio with ft8_lib in the mode arena (76), and in full in the web app. Host-built and tested: ft8_lib as a submodule (2.0, then upstream 9fec6ca from ft8-text), the slot engine, the decode list and the QSO sequencer in `firmware/ft8/` (`docs/reports/ft8-host.md`); the fork glue and the web app's view are next. FT2 beside FT8 on the radio, later: POTACAT's open encoder and decoder (C on ft8_lib, GPL-3.0-or-later) are the starting point; the RAM in the mode arena (76) and on-air decodes are to check ([potacat](reports/potacat.md) § 4).
 59. JS8: its modem built on FT8's code; on the radio alone too (the user, 29 Nov 2026: band activity, heartbeats and directed messages on the screen, typed with T9, 84), the full chat in the web app. Modem, messages and station tables host-built and tested, `firmware/js8/` (`docs/reports/js8-host.md`); the glue and the dictionary's size on the radio are next.
 60. APRS: 1200 baud on VHF FM and 300 baud on HF, GPS position beacons, messages, a station list, a map in the apps. The stock's APRS is APRS-IS over the cellular module, not on air (`docs/reports/apps-trace.md`). The modem, AX.25, KISS and APRS cores are written and host-tested; the fork glue is next (`docs/reports/aprs-modem.md`).
 61. Data modes: codec2's data modes with our own ARQ in the web app; FreeDATA itself through 28's compatibility test.
 62. WSPR beacon timed by GPS. WSPR decode in the mode arena (76), in 16-bit.
 
-**The goal for sending** (the owner, 25 Dec 2026: "any of the modes we have we have to be able to tx eventually reliably"): every mode the radio has sends at the right power, with a clean signal, read off the air by the program most people use, a full-length message with no trip, and an unkey at its end and on every stop, on each band it's used on. Where each mode stands, and the eight things a mode has to pass: [tx-modes](reports/tx-modes.md). Order: FT8 and FT4, SSB voice, CW text, WSPR, JS8, packet, RTTY and PSK31, SSTV and Olivia, FreeDV, Hellschreiber.
+**The order after 1.0** (the owner, 28 Dec 2026): the modes come in the order of `docs/reports/modes-study.md`, ranked by how many people use them. Nothing from it is built before 1.0.
+
+**The goal for sending** (the owner, 25 Dec 2026: "any of the modes we have we have to be able to tx eventually reliably"): every mode the radio has sends at the right power, with a clean signal, read off the air by the program most people use, a full-length message with no trip, and an unkey at its end and on every stop, on each band it's used on. Where each mode stands, and the eight things a mode has to pass: [tx-modes](reports/tx-modes.md). Order: FT8 and FT4, SSB voice, CW text, WSPR, JS8, packet, RTTY and PSK31, SSTV and Olivia, Hellschreiber.
 
 ## 0.8 extras (proposals: the owner picks)
 

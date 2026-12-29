@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 170" width="720" font-family="sans-serif">
+<title>PMR-171 battery pack from the side, with the charging jack</title>
+<rect width="720" height="170" fill="#fff"/>
+<rect x="20" y="30" width="680" height="100" rx="8" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="110" y="30" width="14" height="100" rx="0" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<circle cx="68" cy="80" r="14" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<circle cx="68" cy="80" r="4" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<circle cx="68" cy="48" r="10" fill="#1d1d1b"/><text x="68" y="52.5" font-size="13" text-anchor="middle" fill="#fff">1</text>
+<text x="68" y="116" font-size="11" text-anchor="middle" fill="#1d1d1b">Charge</text>
+<rect x="170" y="52" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="170" y="86" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="225" y="52" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="225" y="86" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="280" y="52" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="280" y="86" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="335" y="52" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="335" y="86" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="390" y="52" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="390" y="86" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="445" y="52" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="445" y="86" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="500" y="52" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="500" y="86" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="555" y="52" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="555" y="86" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="610" y="52" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<rect x="610" y="86" width="42" height="22" rx="6" fill="none" stroke="#1d1d1b" stroke-width="1.5"/>
+<text x="68" y="156" font-size="12" text-anchor="middle" fill="#1d1d1b">Battery pack</text>
+<text x="410" y="156" font-size="12" text-anchor="middle" fill="#1d1d1b">Radio</text>
+</svg>

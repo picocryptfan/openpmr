@@ -49,6 +49,7 @@
     const row = +ui.mode.value, p = S.pick(row);
     session.request(p.type, p.fields, [O.T.SETTING]).then(f => {
       rowSaid(f);
+      if (session && session.has2(O.Cap2.HAND)) return;   // app-hand: the radio puts the mode on the user's pick or the band's own side
       const side = S.sideFor(row, sideKept);   // USB the first time, the user's own pick after that
       if (side && state && S.SIDE_OF_STATE[state.mode] !== side) setState({ mode: S.sideMode(state.mode, side) });
     }).catch(e => { say('Mode: ' + (e.message || e)); showMode(); });
@@ -57,7 +58,7 @@
     const m = +ui.sideband.value;
     sideKept = S.keep(sideKept, +ui.mode.value, S.SIDE_OF_STATE[m]);
     try { localStorage.setItem(SIDE_KEY, JSON.stringify(sideKept)); } catch (e) { /* storage off: kept for this visit */ }
-    setState({ mode: m });
+    setState({ mode: m, by: O.By.KEY });
   };
   // ctl-rx: Volume, RF gain and Squelch (the Receive view): the radio's own values, set on change, its answer shown
   const rxEl = {};
@@ -99,9 +100,11 @@
     const p = S.rxSet(c.key, +e.target.value);
     session.request(p.type, p.fields, [O.T.SETTING]).then(rxShow).catch(err => { say(c.name + ': ' + (err.message || err)); rxRead(c.key); });
   };
+  // freedv-out: a radio without FreeDV isn't offered it
+  function goneShow(gone) { const o = ui.mode.options[S.GONE_ROW]; o.hidden = o.disabled = gone; }
   function readRow() {   // the row again whenever STATE's mode moves: the radio may not push it
     if (!session) return;   // a blur as the link drops can land here with no session
-    if (rxFor !== session) { rxFor = session; preWas = null; document.getElementById('rx-pre-lab').hidden = true; for (const c of S.RX_ALL) rxRead(c.key); }
+    if (rxFor !== session) { rxFor = session; preWas = null; document.getElementById('rx-pre-lab').hidden = true; for (const c of S.RX_ALL) rxRead(c.key); { const at = session; S.goneRead(at, gone => { if (at === session) goneShow(gone); }); } }
     rowAt = state.mode;
     if (!session.has(O.Cap.SETTINGS)) { modeRow = null; return; }
     session.request(O.T.SET_GET, { item: O.MODE_ROW }, [O.T.SETTING]).then(rowSaid).catch(() => rowSaid(null));
@@ -408,12 +411,16 @@
   function setState(fields) {
     powerNo = {};
     if (!control()) return;
+    if (fields.by && wanted && wanted.by === O.By.KEY && wanted.rx_hz !== undefined) fields = Object.assign({}, fields, { by: O.By.KEY });   // app-hand: a dial step on a typed frequency not sent yet
     wanted = Object.assign(wanted || {}, fields);
     if (busy) return;
     busy = true;
     const go = async () => {
       while (wanted && session) {
         const f = wanted; wanted = null;
+        // app-hand: the dial into another band is a typed frequency there: the band's own side and memory. Asked here, by where
+        // the radio is now, so a band only passed while the last set was on its way counts for nothing
+        if (f.by === O.By.DIAL && state && window.OprotoSpots && window.OprotoSpots.entersBand(state.rx_hz, f.rx_hz)) f.by = O.By.KEY;
         try { state = await session.setState(f); showState(); sayPower(f, state);
           const low = O.stepLowest(stepDown, f, state);
           if (f.power_step && !(wanted && wanted.power_step)) stepDown = 0; // fix-364d: a newer press waiting keeps its own
@@ -429,7 +436,7 @@
     const step = +ui.step.value, base = wanted && wanted.rx_hz !== undefined ? wanted.rx_hz : state.rx_hz;
     const hz = Math.round(base / step) * step + dir * step;
     ui.freq.value = fmtHz(hz);
-    setState({ rx_hz: hz });
+    setState({ rx_hz: hz, by: O.By.DIAL });
   }
   function parseFreq(text) {
     const n = parseFloat(text.replace(/[^\d.]/g, (c, i, all) => (c === '.' && all.indexOf('.') === i ? '.' : '')));
@@ -437,7 +444,7 @@
     return Math.round(n < 1000 ? n * 1e6 : n < 1e6 ? n * 1e3 : n);
   }
   ui.freq.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { const hz = parseFreq(ui.freq.value); if (hz) setState({ rx_hz: hz }); else say('Type a frequency in MHz (7.074) or kHz (7074).'); ui.freq.blur(); }
+    if (e.key === 'Enter') { const hz = parseFreq(ui.freq.value); if (hz) setState({ rx_hz: hz, by: O.By.KEY }); else say('Type a frequency in MHz (7.074) or kHz (7074).'); ui.freq.blur(); }
     if (e.key === 'Escape') { ui.freq.blur(); }
     e.stopPropagation();
   });
@@ -523,7 +530,7 @@
   window.pmrRig = { session: () => session, control: () => !!control(), sayPower,
     ptt: on => { if (on) { pressPtt(); pttClient = true; } else releasePtt(); return !!(session && session.keep.held) === on; },
     stop: () => { const sent = !!session && session.pttStop(); releasePtt(); return sent; } };   // a program's own unkey: the radio is told even when no key-up is held here
-  window.pmrTune = { may: () => !!control(), set: f => setState(f), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT
+  window.pmrTune = { may: () => !!control(), set: f => setState(Object.assign({ by: O.By.KEY }, f)), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT
   ui.up.onclick = () => tune(1);
   ui.down.onclick = () => tune(-1);
 
@@ -623,7 +630,7 @@
     if (!spectrum || !control()) return;
     const box = e.currentTarget.getBoundingClientRect(), x = (e.clientX - box.left) / box.width;
     const step = Math.min(+ui.step.value, 1000);
-    setState({ rx_hz: Math.round((spectrum.centre_hz + (x - 0.5) * spectrum.span_hz) / step) * step });
+    setState({ rx_hz: Math.round((spectrum.centre_hz + (x - 0.5) * spectrum.span_hz) / step) * step, by: O.By.DIAL });
   }
   ui.spectrum.addEventListener('click', tuneTo);
   ui.waterfall.addEventListener('click', tuneTo);
@@ -760,7 +767,7 @@
     }
     if (!control() && k.toLowerCase() !== 'c') return;
     switch (k.toLowerCase()) {
-      case 'm': if (state) setState({ mode: (state.mode + 1) % O.MODES.length }); break;
+      case 'm': if (state) setState({ mode: (state.mode + 1) % O.MODES.length, by: O.By.KEY }); break;
       case 'f': { const l = FILTERS[state.mode] || []; if (l.length) setState({ filter_hz: l[(l.indexOf(state.filter_hz) + 1) % l.length] }); break; }
       case 'g': e.preventDefault(); if (!(window.PmrScreen && window.PmrScreen.wired && window.PmrScreen.wired.typeIfShown())) ui.freq.focus(); break;
       case 'c': if (session && session.access === O.Access.LISTEN) session.askControl(); break;
@@ -1009,7 +1016,7 @@
     chErrors(bad.map(r => 'Line ' + r.line + ': ' + r.error));
     chShow();
     chSay('Put ' + good.length + ' of ' + rows.length + ' rows in the table' + (bad.length ? '; the rows that failed are listed with the reason' : '')
-      + '. Nothing goes to the radio until you write the changes.');
+      + '. Nothing goes to the radio until you write the changes. ' + C.notKept(good, chInfo));
   });
   ch.restore.addEventListener('change', async () => {
     const file = ch.restore.files[0];

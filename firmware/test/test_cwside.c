@@ -60,6 +60,7 @@ static bool RadioManagement_FmDevIs5khz(void) { return fm5; }
 static void RadioManagement_FmDevSet5khz(bool on) { fm5 = on; }
 static void RadioManagement_SetDemodMode(uint8_t m) { ts.dmod_mode = m; }
 static void UiDriver_UpdateDisplayAfterParamChange(void) { }
+__attribute__((unused)) static void Pmr171ModeKey_ProgSide(void) { }   /* sb-pick: test_modeset_glue runs the real one */
 #define PMR171_REMOTE_MODE 0u
 __attribute__((unused)) static int Pmr171ChanUi_RemoteSet(uint32_t hz) { (void)hz; return 0; }   /* scan-remote-stop: no scan here */
 

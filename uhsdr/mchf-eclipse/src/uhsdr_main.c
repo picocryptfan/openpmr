@@ -41,7 +41,6 @@
 #include "drivers/audio/audio_driver.h"
 #include "drivers/audio/audio_management.h"
 #include "drivers/audio/cw/cw_gen.h"
-#include "drivers/audio/freedv_uhsdr.h"
 #include "drivers/audio/audio_nr.h"
 
 //cat
@@ -554,12 +553,6 @@ int mchfMain(void)
 
     ts.rx_gain[RX_AUDIO_SPKR].value_old = 0;		// Force update of volume control
 
-#ifdef USE_FREEDV
-    FreeDV_Init();
-    // we now try to place a marker after last dynamically
-    // allocated memory
-    Canary_Create();
-#endif
 
     UiDriver_StartUpScreenFinish();
 

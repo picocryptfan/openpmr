@@ -59,7 +59,7 @@ static int asks, keyups;
 static void RadioManagement_Request_TxOn(void) { ts.ptt_req = true; asks++; }
 static void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = true; }
 #include "../pttpin/pttpin.h"
-static __attribute__((unused)) volatile uint32_t tx_offs;   /* radio_management.c's count (freedv-tail) */
+static __attribute__((unused)) volatile uint32_t tx_offs;   /* radio_management.c's count */
 
 static int kept_drops;   /* what a key's over hasn't sent (test_cwkeep) */
 static void CwGen_DropKept(void) { kept_drops++; }

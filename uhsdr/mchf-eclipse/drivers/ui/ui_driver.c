@@ -50,7 +50,6 @@
 #include "ui_lcd_hy28.h"
 #include "ui_spectrum.h"
 
-#include "freedv_uhsdr.h"
 
 // Encoders
 #include "ui_rotary.h"
@@ -1523,11 +1522,6 @@ void UiDriver_ModeSpecificDisplayClear(uint8_t dmod_mode, uint8_t digital_mode)
 	{
 		switch(digital_mode)
 		{
-#ifdef USE_FREEDV
-		case DigitalMode_FreeDV:
-			FreeDv_DisplayClear();
-			break;
-#endif
 		case DigitalMode_RTTY:
 		case DigitalMode_BPSK:
 			UiDriver_TextMsgClear();
@@ -1569,11 +1563,6 @@ void UiDriver_ModeSpecificDisplayPrepare(uint8_t dmod_mode, uint8_t digital_mode
 	{
 		switch(digital_mode)
 		{
-#ifdef USE_FREEDV
-		case DigitalMode_FreeDV:
-			FreeDv_DisplayPrepare();
-			break;
-#endif
 		case DigitalMode_RTTY:
 		case DigitalMode_BPSK:
 			UiDriver_TextMsgClear();
@@ -3853,7 +3842,7 @@ void UiDriver_SetDemodMode(uint8_t new_mode)
 #if 0
 	static encoder_mode_store_t demod_modes[] =
 	{
-			{ ENC_ONE_MODE_AUDIO_GAIN, ENC_TWO_MODE_RF_GAIN, ENC_THREE_MODE_RIT }, // USB, LSB,(S)AM,FM,FreeDV
+			{ ENC_ONE_MODE_AUDIO_GAIN, ENC_TWO_MODE_RF_GAIN, ENC_THREE_MODE_RIT }, // USB, LSB,(S)AM,FM
 			{ ENC_ONE_MODE_ST_GAIN, -1, ENC_THREE_MODE_CW_SPEED }, // CW
 			{ ENC_ONE_MODE_RTTY_SPEED, ENC_TWO_MODE_RTTY_SHIFT, -1 }, // RTTY
 	};
@@ -3945,6 +3934,9 @@ static void UiDriver_ChangeToNextDemodMode(bool select_alternative_mode)
 void UiDriver_SelectBandMemory(uint16_t vfo_sel, uint8_t new_band_index)
 {
 
+#ifdef PMR171_BOARD
+		(void)Pmr171ModeKey_Now();   // sb-pick: a side set since the last look goes by the dial it was set at, not the new band's
+#endif
 		// TODO: There is a strong similarity to code in UiDriverProcessFunctionKeyClick around line 2053
 		df.tune_new = vfo[vfo_sel].band[new_band_index].dial_value;	// Load value from VFO
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
@@ -5268,13 +5260,6 @@ static void UiDriver_DisplayModulationType()
 	switch(ts.dmod_mode)
 	{
 	case DEMOD_DIGI:
-#if defined(USE_FREEDV)
-	    if  (ts.digital_mode == DigitalMode_FreeDV)
-	    {
-	        txt = freedv_modes[freedv_conf.mode].label;
-	    }
-	    else
-#endif
 	    {
 	        txt = digimodes[ts.digital_mode].label;
 	    }
@@ -7695,8 +7680,9 @@ void UiAction_ChangeDigitalMode()
 	}
 #endif
 	incr_wrap_uint8(&ts.digital_mode,0,DigitalMode_Num_Modes-1);
+	if (ts.digital_mode == DigitalMode_Gone1) ts.digital_mode = DigitalMode_RTTY;   // no mode has this number
 	// We limit the reachable modes to the ones truly available
-	// which is FreeDV1, RTTY, BPSK for now
+	// which is RTTY, BPSK for now
 	UiDriver_ToggleDigitalMode();
 }
 
@@ -7866,6 +7852,14 @@ static void UiAction_ChangeRxFilterOrFmToneBurst()
 	}
 	else if((ts.txrx_mode == TRX_MODE_TX) && (ts.dmod_mode == DEMOD_FM))
 	{
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+		// vu-open: the BK4819 makes narrow FM from the microphone itself (6 m, 70 cm), and the burst's tone never reaches it
+		if(ts.fm_tone_burst_mode != FM_TONE_BURST_OFF && Pmr171TxCarrier_FmByChip(RadioManagement_GetTXDialFrequency()))
+		{
+			Pmr171UiKeys_Note("No tone burst here in narrow FM");
+			return;
+		}
+#endif
 		if(ts.fm_tone_burst_mode != FM_TONE_BURST_OFF)	 	// is tone burst mode enabled?
 		{
 			ads.fm_conf.tone_burst_active = 1;					// activate the tone burst
@@ -8484,16 +8478,16 @@ extern USBH_HandleTypeDef hUsbHostHS;
 #include "pmr171_txswitch_glue.h"
 #endif
 
-// usb-keyed: ST's host waits inside its own steps, and the main loop with it: 300 ms when anything is plugged in (200 ms and
-// the port's reset, 100 ms), 100 ms more once the reset is over, 2 ms in the reading. An unkey would be late by that, and the
-// SWR check would find no fresh reading. So while keyed, or while an unkey isn't done, no step runs: a plug is taken after it.
-// Two steps go on, as neither waits: a keyboard already in use, whose F2 ends the over its F1 began, and a pull. ST's host
-// takes a new plug only once the pull is done, so a device that drops and comes back in one over would stay dead. A key-up
-// can't fall inside a wait begun in receive, as the main loop alone keys this radio: it comes after the wait.
+// usb-a-wait: no step of the USB-A port's host waits (usbh_core.c, USBH_Waited): each returns at once, and the 200, 100, 100
+// and 2 ms a new device needs are counted by the clock. ST's code stood still for them, and an unkey was late by that.
+// usb-keyed: while keyed, or while an unkey isn't done, no step runs, so nothing new begins: a plug is taken after it, and a
+// device being read waits. Three steps go on, none of which starts anything: a keyboard already in use, whose TAB ends the over
+// it began; a pull, as ST's host takes a new plug only once the pull is done; and the end of a port reset begun in receive, one
+// write to the port.
 static void UiDriver_UsbHost(void)
 {
 #ifdef PMR171_BOARD
-    if (hUsbHostHS.gState != HOST_CLASS && hUsbHostHS.gState != HOST_DEV_DISCONNECTED
+    if (hUsbHostHS.gState != HOST_CLASS && hUsbHostHS.gState != HOST_DEV_DISCONNECTED && hUsbHostHS.WaitOn != USBH_WAIT_RESET
         && (Pmr171TxRefuse_Keyed() || Pmr171TxSwitch_Keyed() || ts.tx_stop_req))
     {
         return;
@@ -8513,7 +8507,7 @@ static void UiDriver_UsbHost(void)
  * is interrupted by all other interrupts with a higher priority.
  *
  * Please note: Do not call any UI related functions here, essentially we should only include high prio
- * tasks such as longer running audio processing (e.g. FreeDV or the NR processing) which should be executed
+ * tasks such as longer running audio processing (e.g. the NR processing) which should be executed
  * with as low latency as possible but take too long for being included in the audio interrupt handler itself
  * Also relevant: If this handler function does take too long, the UI handling including display updates
  * will feel sluggish or will not work at all since all processing time is spend here then and
@@ -8529,9 +8523,6 @@ void UiDriver_TaskHandler_HighPrioTasks()
     if (ads.af_disabled == false)
     {
         // we only process these audio things if rx data processing is active
-#ifdef USE_FREEDV
-        FreeDv_HandleFreeDv();   // in every mode: outside FreeDV it drops what its buffers held, whose memory the NR shares
-#endif // USE_FREEDV
 
 #ifdef USE_ALTERNATE_NR
         if ((is_dsp_nr() && ads.decimated_freq == 12000) || (is_dsp_nb_active() && ads.decimated_freq <= 24000))  // pmr171: the NB at 24 kHz too
@@ -8981,15 +8972,6 @@ void UiDriver_TaskHandler_MainTasks()
 	            UiDriver_HandleTXMeters();
 	            RadioManagement_HandleIqGainAndSMeter();
 				UiDriver_HandleSMeter();
-#ifdef USE_FREEDV
-				if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_FreeDV)
-				{
-#ifdef PMR171_BOARD
-			        if (Pmr171UiModes_LegacyFree())   /* the FreeDV screen shows SNR and BER itself; never over a list */
-#endif
-			        FreeDv_DisplayUpdate();
-				}
-#endif // USE_FREEDV
 
 			}
 			break;
@@ -8998,7 +8980,7 @@ void UiDriver_TaskHandler_MainTasks()
 			// the power key: off on a 3 s hold, once seen released since start-up (firmware/power)
 			const bool off_key = Pmr171Power_Poll();
 			const bool off_cat = ui_cat_power_off;   // cat-fill-2: CAT 0x0C, the same save and off
-			ui_cat_power_off = off_cat && RadioManagement_LettingGo();   // freedv-tail: kept till RX, never past a new key-up
+			ui_cat_power_off = off_cat && RadioManagement_LettingGo();   // kept till RX, never past a new key-up
 			if ((off_key || off_cat) && !ts.powering_down && ts.txrx_mode == TRX_MODE_RX)
 			{
 				UiDriver_PowerDownCleanup(true);

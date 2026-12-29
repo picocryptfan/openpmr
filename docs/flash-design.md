@@ -43,7 +43,7 @@ How settings, keys and channels survive, on radios on OpenPMR now (test builds s
 
 What each path needs under A:
 - **Stick:** `make-update.py` `APP_END` 0x08180000 (files up to 1,441,792 B, end of sector 11; the bootloader's own limit is 1,966,080); a stick erases 1-11 at most. Ours over stock: as now, sector 14's channels imported once, into CHS2. Stock over ours: 1-11 (V3.7.7) or 1-9 (V3.7.6) erased, 12-13 kept, 14 as the stock left it; back to OpenPMR keeps settings and channels.
-- **Cable update:** `fwwriter` `FW_APP_END` and its update guard 1-11, its erase list over 1-11; `fwimage.js`, `dfu.js`, `serial-update.js` limits; FLASH_READ inside 1-11; `docs/protocol.md`. An older page still refuses a big image (safe).
+- **Cable update:** `fwwriter` `FW_APP_END` and its update guard 1-11, its erase list over 1-11; `fwimage.js`, `serial-update.js` limits; FLASH_READ inside 1-11; `docs/protocol.md`. An older page still refuses a big image (safe).
 - **Backup:** the firmware backup reads 1-11; the settings and channel backup over the link is unchanged.
 - **Way back to stock:** the stock's own `FW-NEW.bin` on a stick, nothing else: 14-15 never written.
 - **Tools and checks:** linker `rom2` 512 KB; `check-pmr171-layout.sh` (`APP_HI`, store 12-13, check 5's range, a floor for bank 2); `pmr171_flash_guard.h` and its test (refuse 0-11 and 14-15); the read probe from sector 12; `tools/swd/run.py` (`verify-app`, `restore-all`, `flash-boot-test` over 1-11) and its tests; docs `install.md` (the table), `hardware-reference.md` (flash map), `serial-update.md`, `hop-crypt-design.md` (keys' place).

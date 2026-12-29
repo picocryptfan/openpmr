@@ -73,7 +73,9 @@ static void test_table(void)
             for (int dir = -1; dir <= 1; dir += 2) {
                 const int32_t n = st_step(r, v, dir);
                 CHECK(n >= e->lo && n <= e->hi, "row %u step from %d", r, (int)v);
-                if (e->opt)
+                if (r == ST_R_MODE && v + dir == ST_MODE_GONE)
+                    CHECK(n == v + 2 * dir, "the Mode row goes past 9 from %d: %d", (int)v, (int)n);   /* freedv-out */
+                else if (e->opt)
                     CHECK(n == (dir > 0 ? (v == e->hi ? e->lo : v + 1) : (v == e->lo ? e->hi : v - 1)), "row %u wraps", r);
             }
         }
@@ -174,7 +176,7 @@ static void test_tx(void)
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
                        || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST
                        || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE
-                       || r == ST_R_FDV_MODE || r == ST_R_FT8_STATION || r == ST_R_ACL_MODE   /* acall */
+                       || r == ST_R_FT8_STATION || r == ST_R_ACL_MODE   /* acall */
                        || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_CLEAR)   /* settings-g89; tuner-memory: the clear row */
                        || r == ST_R_MODEL_ASK
                        || r == ST_R_MIC_TYPE || r == ST_R_CW_OFFSET || (r >= ST_R_BEACON_ON && r <= ST_R_BEACON_DOT)   /* menu-out-fix */
@@ -333,7 +335,7 @@ static void test_fork(void)
         { ST_R_OLIVIA_PAIR, "EEPROM_PMR171_OLIVIA_PAIR", 0, 15, 1, 0, "" }, { ST_R_OLIVIA_CENTRE, "EEPROM_PMR171_OLIVIA_CENTRE", 500, 2500, 1, 0, "" },
         { ST_R_DECODER, "EEPROM_PMR171_DECODER", 0, 7, 1, 0, "" }, { ST_R_WEFAX_LPM, "EEPROM_PMR171_WEFAX_LPM", 0, 3, 1, 0, "" },
         { ST_R_WEFAX_IOC, "EEPROM_PMR171_WEFAX_IOC", 0, 1, 1, 0, "" },
-        { ST_R_CW_PRACTICE, "EEPROM_PMR171_CW_PRACTICE", 0, 1, 1, 0, "" }, { ST_R_FDV_SQL, "EEPROM_PMR171_FDV_SQL", 0, 1, 1, 0, "" },   /* settings-move-8 */
+        { ST_R_CW_PRACTICE, "EEPROM_PMR171_CW_PRACTICE", 0, 1, 1, 0, "" },   /* settings-move-8 */
         { ST_R_FT8_STATION, "EEPROM_PMR171_FT8_STATION", 0, 16, 1, 0, "none" },
         { ST_R_JS8_INFO, "EEPROM_PMR171_JS8_INFO", 0, 30, 1, 0, "factory" },   /* js8-keypad */
         { ST_R_JS8_ALL, "EEPROM_PMR171_JS8_ALL", 0, 1, 1, 0, "" },   /* js8-all-speeds */
@@ -479,6 +481,12 @@ static void test_fork(void)
           "usb-control: a fresh store comes up USB control Allow, stored at id 817");
     for (unsigned m = 0; m < UK_MODES; m++)    /* usb-control: the Mode row's choices are uk_mode's, by number */
         CHECK(strcmp(st_table[ST_R_MODE].opt[m], uk_mode_name[m]) == 0, "Mode row choice %u: %s", m, st_table[ST_R_MODE].opt[m]);
+    /* freedv-out: choice 9 was FreeDV: "-", and the steps go past it both ways, one or many at a time; every other choice is reached */
+    CHECK(ST_MODE_GONE == UK_MD_FDV && strcmp(st_table[ST_R_MODE].opt[ST_MODE_GONE], "-") == 0, "Mode choice 9 is offered");
+    CHECK(st_step(ST_R_MODE, 8, 1) == 10 && st_step(ST_R_MODE, 10, -1) == 8, "Mode stepped to %d and %d", (int)st_step(ST_R_MODE, 8, 1), (int)st_step(ST_R_MODE, 10, -1));
+    for (int m = 0; m <= UK_MODES; m++)
+        for (int d = -1; d <= 1; d += 2) CHECK(st_step(ST_R_MODE, m, d) != ST_MODE_GONE, "Mode %d, %d: stands on 9", m, d);
+    for (unsigned k = 0; k < ST_ROWS; k++) CHECK(!strstr(st_table[k].label, "FreeDV") && !strstr(st_table[k].label, "700D"), "row %u: %s", k, st_table[k].label);
     CHECK(st_table[ST_R_MODE].hi == UK_MODES && strcmp(st_table[ST_R_MODE].opt[UK_MODES], "other") == 0, "Mode row: every mode, then other");
     CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_PMR171_TX_RANGE, &pmr171_tx_range, TXP_RANGE_FILTERS, 0, TXP_RANGE_COUNT - 1},") != NULL,
           "TX range's default: filters, as before");

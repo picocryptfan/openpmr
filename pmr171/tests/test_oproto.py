@@ -344,7 +344,7 @@ def test_payload_errors():
         return e.value.code
     assert code(T.STATE, bytes(13)) == Err.BAD_LENGTH
     assert code(T.STATE_SET, b"\x05\x01\x02\x03\x04") == Err.BAD_LENGTH
-    assert code(T.STATE_SET, b"\x40") == Err.BAD_VALUE   # 1.6: bits 0-5 known
+    assert code(T.STATE_SET, b"\x80") == Err.BAD_VALUE   # 1.6: bits 0-5 known; app-hand: bit 6
     assert code(T.STATE_SET, b"\x20") == Err.BAD_LENGTH  # bit 5 with no step
     assert code(T.PTT, b"\x02") == Err.BAD_VALUE
     assert code(T.HELLO, b"\x01\x00\x3f\x00\x00") == Err.BAD_VALUE
@@ -790,6 +790,7 @@ SPECS_16 = [
     # watts-join: flag bit 6, the watts are a guess on 14.351 MHz
     ('state_about', T.STATE, 80, 'c35a19002150404b4c0098fada000140600932000a000000001e19320091000af2', dict(_ST, rx_hz=5000000, tx_hz=14351000, flags=0x40, power_dw=50, power_step=10, drive_dw=50, top_dw=145)),
     ('state_set_watts', T.STATE_SET, 74, 'c35a0300224a103200d843', {'mask': 0x10, 'power_dw': 50}),
+    ('state_set_by', T.STATE_SET, 78, 'c35a0700224e45f021d9000001af28', {'mask': 0x45, 'rx_hz': 14230000, 'mode': 0, 'by': 1}),   # app-hand
     ('chan_watts', T.CHAN, 75, 'c35a1800664b04000104c0acd8000204c0acd8000301010d010a0e0232009bc2', {'index': 4, 'rx_hz': 14200000, 'tx_hz': 14200000, 'mode': 1, 'power_step': 10, 'watts_dw': 50}),
     ('chan_set_watts', T.CHAN_SET, 76, 'c35a06006c4c04000e0232006228', {'index': 4, 'watts_dw': 50}),
     ('tuner_mem', T.TUNER_MEM, 0, 'c35a0901a70018010500152ac0acd80076000303010431000000008e000100007f01903a1c00af' + '00' * 232 + 'e5e7',
@@ -810,6 +811,9 @@ BAD_PAYLOAD_16 = [
     ("tuner_mem_clear_24", "bad_value", T.TUNER_MEM_CLEAR, b"\x18"),
     ("tuner_mem_clear_empty", "bad_length", T.TUNER_MEM_CLEAR, b""),
     ("chan_set_watts_short", "bad_length", T.CHAN_SET, bytes((4, 0, 0x0E, 1, 50))),
+    ("state_set_by_3", "bad_value", T.STATE_SET, b'@\x03'),
+    ("state_set_by_short", "bad_length", T.STATE_SET, b'@'),
+    ("state_set_mask_80", "bad_value", T.STATE_SET, b'\x80'),
     ("chan_set_step_31", "bad_value", T.CHAN_SET, bytes((4, 0, 0x0D, 1, 31))),
 ]
 

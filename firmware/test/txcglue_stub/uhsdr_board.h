@@ -35,4 +35,5 @@ extern volatile uint8_t pmr171_own_src;   /* own-source: RadioManagement_SwitchT
 void HAL_Delay(uint32_t ms);
 uint32_t HAL_GetTick(void);
 #define __DMB() ((void)0)
+#define IQ_INTERRUPT_FREQ 1500  /* as uhsdr_board_config.h: sound blocks a second */
 #endif

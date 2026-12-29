@@ -12,10 +12,10 @@ fails=0 total=2   # the two that one() does not run
 # CASE@9: a copy of the check with sectors 10-11 closed (PAST_9=0), as up to 1.0-beta1-test.15; every other case the check as it is
 mkdir "$tmp/closed" && cp "$here/.."/check-{bank2ptr,bank2plain,romtab}.py "$here/../bank2-plain-tables.txt" "$tmp/closed/" && sed 's/^PAST_9=1$/PAST_9=0/' "$chk" >"$tmp/closed/check.sh" && chmod +x "$tmp/closed/check.sh" || exit 2
 [ "$(grep -c '^PAST_9=1$' "$chk") $(grep -c '^PAST_9=0$' "$tmp/closed/check.sh")" = "1 1" ] || { echo "bank2 negtest: PAST_9 is not 1 in the check"; exit 2; }
-# case <define or -> <expected FAIL text or -> <texts that must be absent, |-separated> [allowlist]
+# case <define or -> <expected FAIL text or -> <texts that must be absent, |-separated> [allowlist] [the ELF's name ending]
 printf '# empty\n' >"$tmp/allow-none.txt"; printf 'Cold   # the test\n' >"$tmp/allow-cold.txt"
 one() {
-  total=$((total + 1)); local d=${1%%@*} use=$chk want=$2 not=$3 allow=${4:-$tmp/allow-none.txt} e="$tmp/${1#-}.elf" out
+  total=$((total + 1)); local d=${1%%@*} use=$chk want=$2 not=$3 allow=${4:-$tmp/allow-none.txt} e="$tmp/${1#-}${5:-}.elf" out
   [ "$d" = "$1" ] || use=$tmp/closed/check.sh
   [ "$d" = - ] && d= e="$tmp/plus.elf"
   $CC -mcpu=cortex-m7 -mthumb -O2 -nostdlib -nostartfiles ${d:+-D$d} "$here/bank2.c" -o "$e" ${EB2:+-Wl,--defsym=_ebank2=$EB2} \
@@ -105,6 +105,11 @@ arm-none-eabi-objcopy --redefine-sym other_tab=js8_jsc_hi "$tmp/PLAIN_OTHER.elf"
 two=$(BANK2_ALLOW=$tmp/allow-none.txt "$chk" "$tmp/two.elf" 2>&1)
 if grep -q "plain list: js8_jsc_hi: 2 objects of that name" <<<"$two" && grep -q "address taken off allow-none.txt: Cold in .bank2_ro" <<<"$two"; then echo "ok two objects of a listed name"
 else echo "FAIL two objects of a listed name: passed over"; fails=$((fails + 1)); fi
+one PEEK_FN "PEEK in an image that isn't a development build.*dpk_answer" "interrupt|bank 2"
+one PEEK_MARK "PEEK in an image that isn't a development build.*the mark PMR171_DEV_PEEK" "interrupt|bank 2"
+one PEEK_ALL - "PEEK|development" "$tmp/allow-none.txt" -devpeek
+one PEEK_ALL "a secret can be read" "interrupt|bank 2" "$tmp/allow-none.txt" -devpeek
+one CHAN_READ "a development image without PEEK" "interrupt|bank 2" "$tmp/allow-none.txt" -devpeek
 # the check's CHAN_STORE holds every function of the channel manager that calls s_be.store* or write_rec
 list=$(sed -n 's/^CHAN_STORE="\(.*\)"$/\1/p' "$chk")
 writers=$(awk '/^[a-z].*\(/ && !/;[ \t]*$/ { f = $0; sub(/\(.*/, "", f); sub(/.*[ *]/, "", f); b = $0; sub(/^[^(]*\(/, "", b); if (b ~ /s_be\.store|write_rec\(/) w[f] = 1; next }

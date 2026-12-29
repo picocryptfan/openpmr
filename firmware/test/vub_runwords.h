@@ -145,13 +145,13 @@ static uint8_t mode_at(uint32_t hz, uint8_t mode, uint8_t digi, uint8_t src)
     return r;
 }
 
-/* the modes: 146.520 alone, by their bit alone; never a tune, 5 kHz, the computer's I and Q, a program's own send, LSB, FreeDV */
+/* the modes: 146.520 alone, by their bit alone; never a tune, 5 kHz, the computer's I and Q, a program's own send, LSB, FreeDV's old number */
 static void run_modes(void)
 {
     static const struct { uint8_t mode, digi, src, open; } m[] = {
         { DEMOD_FM, 0u, TX_AUDIO_MIC, 3u }, { DEMOD_FM, 0u, TX_AUDIO_DIG, 1u }, { DEMOD_USB, 0u, TX_AUDIO_DIG, 1u }, { DEMOD_USB, 0u, TX_AUDIO_MIC, 1u },
         { DEMOD_AM, 0u, TX_AUDIO_DIG, 1u }, { DEMOD_CW, 0u, TX_AUDIO_MIC, 1u }, { DEMOD_DIGI, DigitalMode_RTTY, TX_AUDIO_MIC, 1u }, { DEMOD_DIGI, DigitalMode_BPSK, TX_AUDIO_MIC, 1u },
-        { DEMOD_DIGI, DigitalMode_FreeDV, TX_AUDIO_MIC, 0u }, { DEMOD_LSB, 0u, TX_AUDIO_MIC, 0u }, { DEMOD_SAM, 0u, TX_AUDIO_MIC, 0u },
+        { DEMOD_DIGI, DigitalMode_Gone1, TX_AUDIO_MIC, 0u }, { DEMOD_LSB, 0u, TX_AUDIO_MIC, 0u }, { DEMOD_SAM, 0u, TX_AUDIO_MIC, 0u },
         { DEMOD_USB, 0u, TX_AUDIO_DIGIQ, 0u }, { DEMOD_FM, 0u, TX_AUDIO_DIGIQ, 0u } };
     for (unsigned i = 0; i < sizeof m / sizeof m[0]; i++)
     {

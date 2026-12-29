@@ -218,3 +218,22 @@ test('both channel lists say what changes in TX', () => {
   assert.match(app, /becomes\(chStored\[c\.index\], c\)/, 'a write');
   assert.match(app, /becomes\(p\.before, p\.after\)/, 'a restore');
 });
+
+test('an import says what this radio does not keep: DCS, a power it can not hold, the tuning step', () => {
+  const bits = (...ks) => ks.reduce((f, k) => (f | (1 << O.TAG_OF[k])) >>> 0, 0), base = ['rx_hz', 'tx_hz', 'mode', 'rx_tone', 'tx_tone', 'name', 'flags', 'power_step'];
+  const pmr = { count: 1000, name_len: 12, raw_len: 32, power_dw: [], fields: bits(...base, 'watts_dw') }, old = { ...pmr, fields: bits(...base) };   // the PMR-171's, now and before watts
+  const chirp = 'Location,Name,Frequency,Duplex,Offset,Tone,rToneFreq,cToneFreq,DtcsCode,DtcsPolarity,Mode,TStep,Skip,Power\n'
+    + '1,A,146.940000,-,0.600000,DTCS,88.5,88.5,023,NN,FM,5.00,,5.0W\n2,B,146.520000,,0.000000,,88.5,88.5,023,NN,FM,5.00,,50W\n';
+  const rows = C.parseCsv(chirp, pmr);
+  assert.deepEqual(rows.map(r => r.error), [undefined, undefined]);
+  assert.equal(rows[0].chan.watts_dw, 50);
+  const said = C.notKept(rows, pmr);
+  assert.match(said, /leaves it out: the DCS code \(1 channel\), the power \(1 channel\), the tuning step \(2 channels\)\. A repeater that needs a DCS code/);
+  assert.match(said, /VFO’s power unless you set one in the Power column/);
+  assert.match(C.notKept(C.parseCsv(chirp, old), old), /the power \(2 channels\)/, 'a radio without watts');
+  const ours = C.parseCsv('Channel,RX MHz,Mode,Power,Power step,Name\n3,14.200,USB,2,,X\n4,14.250,USB,2,7,Y\n', pmr);
+  assert.match(C.notKept(ours, pmr), /out: the power \(1 channel\)\./, 'another model\'s power level; one with a step keeps the step');
+  assert.equal(C.notKept(C.parseCsv('Channel,RX MHz,Mode,Power W,Name\n3,14.200,USB,5,X\n', pmr), pmr), '', 'all of it kept: nothing said');
+  assert.equal(C.notKept(rows, { ...pmr, power_dw: [50], fields: 0xFFFFFFFF }).includes('DCS'), false, 'a radio that keeps DCS');
+  assert.equal(C.notKept(rows, null), '', 'the radio not read yet');
+});

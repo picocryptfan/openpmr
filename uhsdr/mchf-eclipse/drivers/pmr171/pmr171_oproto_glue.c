@@ -426,7 +426,7 @@ static void fill_state(struct oproto_state *s)
              | (pmr171_region_lock ? 16u : 0u);
     if (ts.filter_path < AUDIO_FILTER_PATH_NUM)
         s->filter_hz = FilterInfo[FilterPathInfo[ts.filter_path].id].width;
-    s->power_dw = RadioManagement_PowerLevels() != &mchf_power_levelsInfo ? pmr171_pwr_w   /* watts-power: the watts set, 0 by step */
+    s->power_dw = RadioManagement_PowerLevels() != &mchf_power_levelsInfo ? Pmr171EepromCal_PwrSetDw(s->tx_hz)   /* watts-power: the watts set, 0 by step; vu-watts: the band's own */
                 : ts.power > 0 ? (uint16_t)(ts.power / 100) : 0;
     s->power_step = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet());   /* power-steps (1.6): the step set, 0 not steps; tuner-floor: raised to the floor */
     s->step_top = RadioManagement_PowerStepTopIn(0);   /* steps-30-fix: the picker's tops, 0 not steps */
@@ -486,8 +486,11 @@ static void radio(struct opctl_radio *r)
 {
     /* fix-368-3: a carrier (TUNE, a tune, the sweep) is no other source: the link's PTT stops it, as CAT's does, and is
      * on the air once it has ended. Until then that carrier's TX isn't the link's either */
-    /* freedv-tail: nor is TX that is up only for the last words of an over let go: a PTT on then starts the next */
-    const bool own = Pmr171PttStop_ProgramWaits() || RadioManagement_TailOn() || (!P->ctl.ptt && Pmr171PttStop_Carrier());
+    /* app-hand: nor is TX that another holder has just let go, the release asked for and not yet taken: a PTT on in that
+     * pass is asked every check and holds the over from there, as CAT's does. A stop is no release (LettingGo), and it is
+     * free only while nobody else holds TX or has asked since: a release under another's PTT waits for that one's end */
+    const bool let_go = RadioManagement_LettingGo() && !ts.ptt_req && !CatDriver_CatPttActive() && !Board_PttDahLinePressed();
+    const bool own = Pmr171PttStop_ProgramWaits() || (!P->ctl.ptt && (Pmr171PttStop_Carrier() || let_go));
     r->on_air = Pmr171PttStop_OnAir();   /* fix-368-4: another question: may the dial move */
     r->tx = ts.txrx_mode == TRX_MODE_TX && !own;
     r->tx_req = ts.ptt_req && !own;
@@ -542,6 +545,7 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
     }
     /* fix-374-2: before a scan's end: split on, a channel's own only for a TX frequency alone (STATE told it) */
     const bool sp = Pmr171ChanUi_SplitSet() || (!(mask & OPROTO_SET_RX) && is_splitmode());
+    const uint8_t by = (mask & OPROTO_SET_BY) ? m->u.state_set.by : OPROTO_BY_PROGRAM;   /* app-hand: a person's tap, or a program */
     struct cat_rsel sm;
     Pmr171Cat_ModeNow(ts.dmod_mode, &sm);
     if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta())   /* scan-remote-stop: before the set; a refused one ends no scan */
@@ -550,16 +554,23 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
         (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE);
     if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta()) {
         Pmr171ChanUi_FreqMoved(df.tune_new, v->rx_hz - freq_delta());   /* chan-txoff (review-251b R1): only a real move */
-        Pmr171UiKeys_TuneBand(v->rx_hz - freq_delta());   /* dial-fix: as a typed frequency, the band with it */
+        Pmr171ModeKey_Hand(by != OPROTO_BY_PROGRAM);
+        if (by == OPROTO_BY_DIAL)
+            Pmr171UiKeys_TuneDial(v->rx_hz - freq_delta());
+        else
+            Pmr171UiKeys_TuneBand(v->rx_hz - freq_delta());   /* dial-fix: as a typed frequency, the band with it */
         Pmr171ChanUi_RemoteApply();   /* before this message's TX frequency, mode and power, and the next one's */
+        Pmr171ModeKey_Hand(0);
     }
     if ((mask & OPROTO_SET_TX) && (sp || is_splitmode()))
         Pmr171ChanUi_RemoteB(v->tx_hz, sp);             /* without split TX is RX */
     if (mask & OPROTO_SET_MODE) {
         struct cat_rsel s;   /* cat-modes: CAT 0x0A's rule: AM, NFM with the I/Q shift, USB/LSB not held to the auto side */
         Pmr171Cat_ModeNow(ts.dmod_mode, &s);
+        Pmr171ModeKey_Hand(by != OPROTO_BY_PROGRAM);
         if (ts.txrx_mode != TRX_MODE_TX && cat_rsel_from_link(v->mode, &s) && Pmr171Cat_ModeApply(&s, 1))
             UiDriver_UpdateDisplayAfterParamChange();
+        Pmr171ModeKey_Hand(0);
     }
     if ((mask & OPROTO_SET_FILTER) && ts.txrx_mode != TRX_MODE_TX)
         set_filter(v->filter_hz);           /* STATE answers with the path's own width */
@@ -727,7 +738,7 @@ static bool key_in(uint8_t key, uint32_t press_ms, bool hold, uint32_t now)
             notice = true;
             notice_ms = now;
             notice_port = P;
-            RadioManagement_TailStop();     /* freedv-tail: let go a moment before: its last words end too */
+            RadioManagement_TailStop();     /* let go a moment before: its last words end too */
         }
         any = any || used;
     }
@@ -1261,6 +1272,13 @@ static void rxa_told(uint8_t rate)
 #endif
 
 static dl_hash_t dl_hash;                /* diag-link: DIAG_GET section 3, a slice each poll */
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+/* PEEK never reads these: a KEY_SET's frame passes through them, the KISS decoders when its start was lost */
+DPK_NO(ports); DPK_NO(opq); DPK_NO(kp);
+DPK_NO(upd_hash); DPK_NO(dl_hash);   /* a hash keeps the last 64 bytes it was given: of any flash sector, the stored keys' too */
+static struct { bool on; uint8_t seq; uint16_t x, y, w, h; } scr_ask;   /* screen-usb: a SCREEN_GET, read at the next pass */
+#endif
 static uint8_t dl_hash_port, dl_hash_seq;
 
 /* the port's session ends (HELLO, BYE, closed): its pushes, and a sector's hash it asked for (review-358 L8) */
@@ -1275,6 +1293,9 @@ static void streams_off(void)
     if (dl_hash_port == (uint8_t)(P - ports)) dl_hash.busy = 0;
     (void)Pmr171Tuner_Stop((int)(P - ports));   /* ctl-tune: its tune goes, as its PTT; here, as a HELLO and a CONTROL
                                                  * read in one poll leave tune_owner_check nothing to see */
+#ifdef PMR171_DEV_PEEK
+    if (P == &ports[0]) scr_ask.on = false;
+#endif
 }
 
 /* diag-link: the radio's insides and a restart over the link (docs/protocol.md, DIAG_GET and RESTART) */
@@ -1353,6 +1374,52 @@ static BANK2_CODE void diag_hash_poll(void)
 }
 
 /* Bank 1: the save writes the store */
+#ifdef PMR171_DEV_PEEK
+/* dev-peek: RAM and a few registers, read only, in the main loop, answered at once, keyed too (docs/protocol.md, PEEK) */
+static void peek_get(const struct oproto_msg *m, uint8_t seq)
+{
+    static uint8_t out[OPROTO_PAYLOAD_MAX];
+    DPK_NO(out);
+    struct oproto_msg a = { .type = OP_PEEK_DATA };
+    if (P != &ports[0]) { send_error_why(OPE_LINK_REFUSED, OP_PEEK, seq, OPROTO_WHY_NOT_USB); return; }
+    const uint8_t why = Pmr171DevPeek_Answer(m->u.peek.data, m->u.peek.len, out, P->link.client_max, &a.u.peek.len);
+    if (why) { send_error_why(OPE_BAD_VALUE, OP_PEEK, seq, why); return; }
+    a.u.peek.data = out;
+    reply_send(&a, seq);
+}
+
+/* screen-usb (docs/protocol.md, SCREEN_GET): the panel's own pixels. A message may arrive between two parts of a pass,
+ * so the panel is read where a pass begins (Pmr171Oproto_Poll): no draw is open there, one read a pass. */
+static void screen_get(const struct oproto_msg *m, uint8_t seq)
+{
+    if (P != &ports[0]) { send_error_why(OPE_LINK_REFUSED, OP_SCREEN_GET, seq, OPROTO_WHY_NOT_USB); return; }
+    if (scr_ask.on) { send_error_why(OPE_BUSY, OP_SCREEN_GET, seq, DPK_SCR_WAITING); return; }
+    const uint8_t why = dpk_scr_check(m->u.screen.x, m->u.screen.y, m->u.screen.w, m->u.screen.h, P->link.client_max);
+    if (why) { send_error_why(OPE_BAD_VALUE, OP_SCREEN_GET, seq, why); return; }
+    scr_ask.x = m->u.screen.x; scr_ask.y = m->u.screen.y; scr_ask.w = m->u.screen.w; scr_ask.h = m->u.screen.h;
+    scr_ask.seq = seq;
+    scr_ask.on = true;
+}
+
+static void screen_poll(void)
+{
+    static uint8_t scr_px[OPROTO_PAYLOAD_MAX - OPROTO_SCREEN_HEAD];
+    _Static_assert(DPK_SCR_HEAD == OPROTO_SCREEN_HEAD, "scrread.h's head is SCREEN_DATA's");
+    dl_env_t e;
+    scr_ask.on = false;
+    P = &ports[0];
+    if (!P->link.hello) return;
+    diag_env(&e, true);
+    uint8_t why = e.keyed || ts.ptt_req ? DPK_SCR_TX : e.pending ? DPK_SCR_TUNING : e.asking ? DPK_SCR_UPDATE : DPK_SCR_OK;
+    struct oproto_msg a = { .type = OP_SCREEN_DATA };
+    if (!why) why = UiLcdHy28_Pmr171_ScreenRead(scr_ask.x, scr_ask.y, scr_ask.w, scr_ask.h, scr_px, &a.u.screen.draws);
+    if (why) { send_error_why(OPE_BUSY, OP_SCREEN_GET, scr_ask.seq, why); return; }
+    a.u.screen.x = scr_ask.x; a.u.screen.y = scr_ask.y; a.u.screen.w = scr_ask.w; a.u.screen.h = scr_ask.h;
+    a.u.screen.len = (uint16_t)(2u * scr_ask.w * scr_ask.h); a.u.screen.px = scr_px;
+    reply_send(&a, scr_ask.seq);
+}
+#endif
+
 static void restart_get(const struct oproto_msg *m, uint8_t seq)
 {
     dl_env_t e;
@@ -1395,7 +1462,7 @@ static void vox_stop(const struct oproto_msg *m)
         Pmr171Vox_TxOffCmd();
         Pmr171WsprTx_Stop();          /* wspr-send-2: "stop sending", whichever mode's */
         if (t != OP_PTT)
-            RadioManagement_TailStop();   /* freedv-tail: the app's Stop sends these too, after its PTT off: off now */
+            RadioManagement_TailStop();   /* the app's Stop sends these too, after its PTT off: off now */
     }
     if (t == OP_PTT && !m->u.ptt.on)
         Pmr171PttStop_ProgramOff();   /* tune-cat-stop: with no key-up of the app's own, opctl asks for no TX off */
@@ -1816,6 +1883,14 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     case OP_RESTART:
         restart_get(m, seq);
         break;
+#ifdef PMR171_DEV_PEEK
+    case OP_PEEK:
+        peek_get(m, seq);
+        break;
+    case OP_SCREEN_GET:
+        screen_get(m, seq);
+        break;
+#endif
     case OP_UPDATE_GET:                     /* idle; the hash, when a size is given, over main loop passes */
         if (!m->u.upd_get.has_size) {       /* the notice up after a BEGIN: confirm, so the app waits on it */
             static uint16_t held;           /* the image doesn't change while the app runs: read once */
@@ -1955,7 +2030,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
  * start had set, and the app hid Tune and Stop). */
 static uint32_t caps2_now(void)
 {
-    uint32_t c = OPROTO_CAP2_DIAG | (Pmr171Chan_NewStore() ? OPROTO_CAP2_STORE : 0u);
+    uint32_t c = OPROTO_CAP2_DIAG | OPROTO_CAP2_HAND | (Pmr171Chan_NewStore() ? OPROTO_CAP2_STORE : 0u);
 #ifndef PMR171_RX_ONLY
     c |= OPROTO_CAP2_WSPR;                              /* wspr-send-3 */
     c |= OPROTO_CAP2_HELL;                              /* hell-send */
@@ -1970,6 +2045,9 @@ static uint32_t link_caps(void *ctx, uint32_t caps)
 {
     struct op_port *p = ctx;                  /* link_ack reads caps2 after this call */
     p->link.caps2 = caps2_now();
+#ifdef PMR171_DEV_PEEK
+    if (p == &ports[0]) p->link.caps2 |= OPROTO_CAP2_PEEK | OPROTO_CAP2_SCREEN;   /* the USB cable's alone, at every HELLO */
+#endif
     caps |= OPROTO_CAP_UPD11;                 /* layout-11: this image's writer takes sectors 1-11 */
     return Pmr171Chan_IsChs2() ? caps | OPROTO_CAP_CHS2 : caps & ~OPROTO_CAP_CHS2;
 }
@@ -2174,6 +2252,9 @@ void Pmr171Oproto_BtKissDrop(void) { kiss_port_unset(&kp[1]); }
 void Pmr171Oproto_KissOut(const uint8_t *f, uint16_t n)
 {
     static uint8_t out[KISS_ENC_MAX(OPROTO_PACKET_MAX)];
+#ifdef PMR171_DEV_PEEK
+    DPK_NO(out);                                /* an opened message */
+#endif
     if (!inited) return;
     const size_t k = kiss_encode(0, KISS_DATA, f, n, out, sizeof out);
     for (int i = 0; i < OP_PORTS; i++) {
@@ -2292,6 +2373,9 @@ void Pmr171Oproto_Poll(int connected)
     }
     if (pass_due) {
         pass_due = false;
+#ifdef PMR171_DEV_PEEK
+        if (scr_ask.on) screen_poll();   /* one read a pass: about 3 ms */
+#endif
         pass_begin();
     }
     for (int i = 0; i < OP_PORTS; i++)      /* usb-control: Allow on the cable alone (port 0); Bluetooth keeps the prompt */

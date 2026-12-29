@@ -903,11 +903,12 @@ static void test_rx_window(void)
     CHECK(two.lo == -2850.0f && two.hi == 2850.0f && !two.snap, "both sidebands: meter %g..%g, snap %d", two.lo, two.hi, two.snap);
 }
 
-/* vu-bench-6: the result at the highest SWR and the last one, each with its watts and raw counts */
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+/* vu-bench-6: the result at the highest SWR and the last one, each with its watts and raw counts (build/test_meters_vub) */
 static void test_txlast_at(void)
 {
-    CHECK(offsetof(meters_txlast_t, at_swr) == 46u * 4u && offsetof(meters_txlast_t, at_end) == 49u * 4u && sizeof(meters_txlast_t) == 52u * 4u,
-          "layout: at_swr at word 46, at_end at 49, 52 words");
+    CHECK(offsetof(meters_txlast_t, at_swr) == 46u * 4u && offsetof(meters_txlast_t, at_end) == 49u * 4u && offsetof(meters_txlast_t, vub_used) == 52u * 4u,
+          "layout: at_swr at word 46, at_end at 49, the bench's own from 52");
     static const struct { float f, r, swr, fc, rc; bool off; } s[] = {
         { 2.0f, 0.1f, 1.6f, 160.0f, 63.0f, false }, { 0.09f, 0.04f, 5.37f, 71.0f, 65.0f, false }, { 1.0f, 0.5f, 5.37f, 90.0f, 75.0f, false },
         { 10.4f, 0.2f, 1.3f, 599.0f, 62.0f, false }, { 0.01f, 0.001f, 1.0f, 60.0f, 60.0f, true } };
@@ -941,6 +942,7 @@ static void test_txlast_at(void)
     }
     CHECK((r.flags & METERS_TXL_SWR_BAD) && r.at_swr.fwd_mw == 2000u && r.at_end.fwd_mw == 4000u && r.swr_x100 == 600u, "the first invalid SWR's result: %u", (unsigned)r.at_swr.fwd_mw);
 }
+#endif
 
 /* watts-screen: the shown watts where forward reaches a floor in the stock's own watts, at each side of it */
 static int x1_shown(void)
@@ -1191,7 +1193,9 @@ int main(void)
     test_txlast_supply();
     test_txlast_cw_hang();
     vu_rows_test();
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
     test_txlast_at();
+#endif
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)
         for (unsigned v = 0; v <= 3; v++) {

@@ -645,11 +645,12 @@ static void pmr171_pg_off(void)
     FLASH->CR2 &= ~FLASH_CR_PG;
     __DSB();
 }
+static uint32_t pmr171_prog_buf[PMR171_FW_WORDS] __attribute__((aligned(32)));   /* the last word programmed: a key record too */
 /* programs one whole, aligned, still erased flash word, and reads it back */
 __attribute__((noinline)) /* store-v2: the same for every HAL program */
 static HAL_StatusTypeDef Flash_Program(uint32_t toAddress, const uint32_t* words)
 {
-    static uint32_t buf[PMR171_FW_WORDS] __attribute__((aligned(32)));
+    uint32_t* const buf = pmr171_prog_buf;
     HAL_StatusTypeDef retval = HAL_ERROR;
     const uint32_t where = (toAddress - (FLASH_BANK1_BASE + PAGE0_ID * FLASH_SECTOR_SIZE)) / PMR171_FW_BYTES;
 
@@ -880,6 +881,11 @@ static uint32_t pmr171_next_free_slot(uint8_t page)
 static uint32_t pmr171_key_last[PMR171_KEY_SLOTS];   /* the last scan's newest first word of each key, slot + 1; 0 none */
 static uint16_t pmr171_tab_val[PMR171_TAB_N];
 static uint8_t  pmr171_tab_has[(PMR171_TAB_N + 7u) / 8u];
+#ifdef PMR171_DEV_PEEK
+#include "../../drivers/pmr171/pmr171_devpeek_glue.h"
+/* PEEK never reads these: the settings as stored, the calibration among them, and the last flash word programmed */
+DPK_NO(pmr171_tab_val); DPK_NO(pmr171_prog_buf);
+#endif
 volatile uint32_t pmr171_tab_reads __attribute__((used));   /* slots read into the table since boot (SWD, host test) */
 
 static void pmr171_tab_scan(uint8_t page, uint32_t from, uint32_t to)
@@ -1149,6 +1155,9 @@ int Pmr171Flash_StartTurn(void)   /* 1: turned over */
  * go to the store together, up to six a store word (an autosave writes each changed id) */
 #define PMR171_BATCH 48u
 static uint16_t pmr171_batch_id[PMR171_BATCH], pmr171_batch_val[PMR171_BATCH];
+#ifdef PMR171_DEV_PEEK
+DPK_NO(pmr171_batch_val);   /* the settings on their way to the store, the calibration among them */
+#endif
 static uint32_t pmr171_batch_n;
 static bool pmr171_batching;
 static uint16_t pmr171_batch_err;   /* fix-6-5 1: the first failed batch since SaveBegin, for SaveEnd */

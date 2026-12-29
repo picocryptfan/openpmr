@@ -40,7 +40,8 @@ static bool link_mode;                                  /* a mode the link knows
 static int mode_taken;                                  /* and the radio takes */
 static bool cat_rsel_from_link(uint8_t mode, struct cat_rsel *s) { (void)mode; (void)s; return link_mode; }
 static int Pmr171Cat_ModeTaken(const struct cat_rsel *s) { (void)s; return mode_taken; }
-static bool Pmr171Cat_ModeApply(const struct cat_rsel *s, int how) { (void)s; (void)how; return false; }
+static void mode_seen(void);
+static bool Pmr171Cat_ModeApply(const struct cat_rsel *s, int how) { (void)s; (void)how; mode_seen(); return false; }
 static void UiDriver_UpdateDisplayAfterParamChange(void) {}
 static void set_filter(uint32_t hz) { (void)hz; }
 static int in_steps_now;
@@ -49,7 +50,10 @@ static int set_step = -1;                               /* steps-usb: the step t
 static int RadioManagement_SetPowerStep(uint8_t st) { set_step = st; return 0; }
 static int set_applies, power_after;                    /* fix-374: the move applied before the message's power */
 static void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t l) { (void)b; (void)l; power_after = set_applies; }
-static void Pmr171UiKeys_TuneBand(uint32_t hz) { tune_calls++; tuned_hz = hz; }   /* the band move; df.tune_new not set here */
+static int hand, hand_tune = -1, hand_mode = -1, hand_apply = -1, dial_calls;   /* app-hand: whose set it is, as the band move and the mode saw it */
+static void Pmr171ModeKey_Hand(int on) { hand = on; }
+static void Pmr171UiKeys_TuneDial(uint32_t hz) { dial_calls++; tuned_hz = hz; hand_tune = hand; }
+static void Pmr171UiKeys_TuneBand(uint32_t hz) { hand_tune = hand; tune_calls++; tuned_hz = hz; }   /* the band move; df.tune_new not set here */
 
 static int moved_calls, stops;
 static uint32_t moved_from, moved_to;
@@ -61,7 +65,7 @@ static uint32_t stop_hz;
 static uint32_t asked_hz;
 static int applied_at_tune;
 static int Pmr171ChanUi_RemoteSet(uint32_t hz) { stops++; asked_hz = hz; if (stop_hz) df.tune_new = stop_hz; return 0; }
-static void Pmr171ChanUi_RemoteApply(void) { set_applies++; applied_at_tune = tune_calls; }
+static void Pmr171ChanUi_RemoteApply(void) { hand_apply = hand; set_applies++; applied_at_tune = tune_calls; }
 
 /* fix-374-2: a power ends a scan first, as RemoteWill's level; the TX frequency through RemoteB, split as before the end */
 #define PMR171_RK_POWER 0x04u
@@ -74,7 +78,29 @@ static void Pmr171ChanUi_RemoteB(uint32_t hz, uint8_t s) { b_split = s; other_vf
 
 static int watts_set = -1, watts_no;                    /* watts-power: the figure the link passed the setter; 1: it refuses */
 static const char *Pmr171EepromCal_RemotePwrW(uint16_t dw) { if (watts_no) return "no"; watts_set = dw; return NULL; }
+static void mode_seen(void) { hand_mode = hand; }
 #include SETSTATE
+
+/* app-hand: no field or 0 is a program's set; 1 a key or a typed frequency; 2 the dial, which moves no band memory */
+static void by_hand(void)
+{
+    for (int by = -1; by <= 2; by++) {
+        struct oproto_msg m;
+        memset(&m, 0, sizeof m);
+        m.type = OP_STATE_SET;
+        m.u.state_set.mask = OPROTO_SET_RX | OPROTO_SET_MODE | (by < 0 ? 0u : OPROTO_SET_BY);
+        m.u.state_set.by = by < 0 ? 0u : (uint8_t)by;
+        m.u.state_set.v.rx_hz = 14230000u;
+        const bool lm = link_mode;
+        link_mode = true;
+        const int t = tune_calls, d = dial_calls;
+        hand_tune = hand_mode = hand_apply = -1;
+        CHECK(set_state(&m, 1) && tuned_hz == 14230000u && hand == 0);
+        CHECK(hand_tune == (by > 0) && hand_mode == (by > 0) && hand_apply == (by > 0));
+        CHECK(tune_calls - t == (by != 2) && dial_calls - d == (by == 2));
+        link_mode = lm;
+    }
+}
 
 /* watts-power: the fields sent, against the STATE last told: 0 nothing set, 1 the step, 2 the watts */
 static int picked(uint8_t mask, uint8_t step, uint16_t dw, uint8_t told_step, uint16_t told_dw)
@@ -145,6 +171,7 @@ static void power_and_tx(void)
 
 int main(void)
 {
+    by_hand();
     static const BandInfo b80 = { 0 };
     ts.band = &b80;
     power_and_tx();

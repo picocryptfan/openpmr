@@ -42,7 +42,7 @@ static struct { uint8_t txrx_mode, ptt_req, dmod_mode, menu_mode, power_level, t
                 uint32_t fm_subaudible_tone_gen_select, fm_subaudible_tone_det_select; uint16_t filter_path; uint32_t vfo_mem_mode, tune_freq_req; int32_t iq_freq_mode;
                 uint16_t filter_path_mem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX];
                 float tx_power_factor; const BandInfo *band; } ts = { .band = &band0, .cat_band_index = 255 };
-static volatile uint32_t tx_offs;   /* radio_management.c's count (freedv-tail) */
+static volatile uint32_t tx_offs;   /* radio_management.c's count */
 static struct { uint32_t tune_new, tune_old, tuning_step; } df;
 static struct { struct { bool squelched; } fm_conf; } ads;
 static struct { uint32_t s_count; } sm;
@@ -116,11 +116,17 @@ STUB void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t p)
 STUB uint8_t RadioManagement_PowerStepSet(void) { n_read++; return steps_on ? (uint8_t)(PMR171_POWER_STEPS - ts.power_level) : 0; }   /* read_vfo: a save from the radio */
 /* watts-power: the power's form beside the level, as pmr171_eepromcal_glue.c's PutForm keeps it (test_pwrfloor_glue runs the real ones) */
 static uint16_t pmr171_pwr_store;
-STUB void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store) { pmr171_pwr_store = store; RadioManagement_SetPowerLevel(ts.band, (power_level_t)level); }
+static uint8_t pmr171_vu_chan;    /* vu-watts */
+static uint16_t pmr171_vu_w, over_w;      /* vu-watts-2: the VFO's own, and what VuOver says they are after a computer's move off the channel */
+static uint8_t over_form = 1, over_mark;    /* and whether HF's form goes on too; the mark when it was asked */
+static uint32_t over_hz;
+STUB uint16_t Pmr171EepromCal_VuOver(uint32_t hz, uint8_t *form) { over_hz = hz, over_mark = pmr171_vu_chan; *form = over_form; return over_w; }
+STUB void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store) { pmr171_vu_chan = 0; pmr171_pwr_store = store; RadioManagement_SetPowerLevel(ts.band, (power_level_t)level); }
 STUB void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own)
 {
     if (watts) Pmr171EepromCal_PutForm(PMR171_POWER_STEPS - 4, (uint16_t)(0x8000u | watts));   /* any figure of its own */
     else Pmr171EepromCal_PutForm((uint8_t)(PMR171_POWER_STEPS - step), own && !(own & 0x8000u) ? own : 0);
+    pmr171_vu_chan = 1;
 }
 STUB uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under) { *under = 7; return pmr171_pwr_store & 0x8000u ? 0x85u : 0; }
 static int form_less = -1;                     /* -1: by the level, as both in steps */
@@ -142,6 +148,7 @@ struct scan_out scan_step(struct scan *s, const struct scan_in *in)
 struct pmr171_own { uint32_t rx, other, gen, det; uint8_t dmod, split, power, digital, band, ov, vb, iq; const uint16_t *fmem; uint16_t pwr; };
 int Pmr171ChanUi_SwapAB(void);
 static unsigned n_swap;
+static int mk_prog, mk_np_prog, mk_sw_prog;   /* sb-pick: a program's move under way; at the last NotPick, at the last swap */
 /* ui_driver.c's UiAction_ToggleVfoAB with RadioManagement_ToggleVfoAB (rm:2828-2850): the VFO left takes df.tune_old */
 STUB void UiAction_ToggleVfoAB(void)
 {
@@ -152,7 +159,7 @@ STUB void UiAction_ToggleVfoAB(void)
     const uint8_t a = is_vfo_b() ? VFO_B : VFO_A, n = a == VFO_A ? VFO_B : VFO_A, b = ts.band->band_mode;
     vfo[a].band[b].dial_value = df.tune_old; vfo[a].band[b].decod_mode = ts.dmod_mode; vfo[a].band[b].digital_mode = ts.digital_mode;
     ts.vfo_mem_mode ^= VFO_MEM_MODE_VFO_B;
-    df.tune_new = vfo[n].band[b].dial_value; ts.dmod_mode = vfo[n].band[b].decod_mode; n_swap++;
+    df.tune_new = vfo[n].band[b].dial_value; ts.dmod_mode = vfo[n].band[b].decod_mode; n_swap++; mk_sw_prog = mk_prog;
 }
 int Pmr171ChanUi_CopyAB(void);
 static unsigned n_copy;
@@ -174,7 +181,9 @@ static unsigned mk_seen, mk_notpick;   /* n9-b 3: a channel's side is no pick: N
 static unsigned Pmr171ModeKey_Now(void) { mk_seen++; return 0; }
 static uint16_t mk_ch;
 static unsigned mk_save, mk_back;   /* dec-chan */
-static void Pmr171ModeKey_NotPick(uint16_t ch) { mk_ch = ch; mk_notpick++; }
+static void Pmr171ModeKey_NotPick(uint16_t ch) { mk_ch = ch; mk_notpick++; mk_np_prog = mk_prog; }
+STUB void Pmr171ModeKey_Prog(int on) { mk_prog = on != 0; }   /* sb-pick: test_modeset_glue runs the real one */
+STUB int Pmr171ModeKey_InProg(void) { return mk_prog; }
 STUB void Pmr171ModeKey_OwnSave(void) { mk_save++; }
 STUB void Pmr171ModeKey_OwnBack(void) { mk_back++; }
 static uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }   /* fix-333-14: the key-up's frequency, no split here */
@@ -2510,6 +2519,25 @@ static void k_rt_vfo(void)   /* L-c: 0x42 0 after a set or a PTT ended the scan 
         rx();
     }
 }
+static void on5(void) { Pmr171ChanUi_CatMode(1); tick(); CHECK(cui.on == 5 && !mk_np_prog); df.tune_old = df.tune_new; }
+static void k_prog_side(void)   /* sb-pick: the side a program holds stays over its own move off a channel; a channel, 0x42 0 and a hand's end it */
+{
+    setup2(false); ts.vfo_mem_mode = 0; vfo_other.dial_value = VFO_B_OWN; vfo_other.decod_mode = DEMOD_USB;
+    on5(); glue_set_freq(14076000u, 0); CHECK(cui.on == CHANUI_ON_NONE && mk_np_prog && !mk_prog);
+    on5(); glue_set_band(3); CHECK(cui.on == CHANUI_ON_NONE && mk_np_prog && !mk_prog);
+    on5(); r_freq(14076000u); CHECK(cui.on == CHANUI_ON_NONE && mk_np_prog && !mk_prog);   /* the FT-817 set's */
+    on5(); Pmr171ChanUi_CatMode(0); glue_set_freq(14076000u, 0); CHECK(cui.on == CHANUI_ON_NONE && !mk_np_prog && !mk_prog);
+    on5(); Pmr171ChanUi_CatMode(0); tick(); CHECK(cui.on == CHANUI_ON_NONE && !mk_np_prog);
+    on5(); g_move(); tick(); CHECK(cui.on == CHANUI_ON_NONE && !mk_np_prog);
+    for (int late = 0; late < 2; late++) for (int prog = 1; prog >= 0; prog--) {   /* late: just after an unkey, done at the Tick */
+        on5(); const unsigned s = n_swap;
+        prot_pending = late;
+        Pmr171ModeKey_Prog(prog); UiAction_ToggleVfoAB(); Pmr171ModeKey_Prog(0);
+        CHECK(n_swap == s + !late);
+        prot_pending = 0; tick();
+        CHECK(cui.on == CHANUI_ON_NONE && n_swap == s + 1u && mk_np_prog == prog && mk_sw_prog == prog && !mk_prog);
+    }
+}
 static void k_remote_none(void)   /* no scan, or keyed: nothing */
 {
     fresh(true);
@@ -2582,6 +2610,41 @@ static void w_own(uint16_t store, uint8_t level)
     (void)UiConfiguration_WriteOwn(&p);
     CHECK(wr_val == 27 && store_form == store);
     store_lv = 0;
+}
+/* vu-watts-2: 2 m and 70 cm: a power the computer set on a channel stays the channel's over an apply, and goes out; when its next move
+ * leaves the channel it goes on as the VFO's, by VuOver, and the channel's mark ends */
+static void k_vuwatts(void)
+{
+    w_vfo(0x8096, 3);
+    CHECK(!Pmr171ChanUi_Applied());
+    vfo_snap(); own_kept = 1;                               /* a scan from the VFO: no channel applied */
+    CHECK(!Pmr171ChanUi_Applied()); own_kept = 0;
+    cui_ready = 0; const uint16_t on = cui.on; cui.on = 9;
+    CHECK(!Pmr171ChanUi_Applied()); cui.on = on; cui_ready = 1;
+    for (unsigned own = 0; own < 2u; own++) {               /* a channel "as the VFO", and one with a step of its own */
+        for (unsigned go = 0; go < 3u; go++) {
+            w_vfo(0x8096, 3);
+            if (!own) EXT[9][2] = EXT[9][5] = 0;
+            pmr171_vu_w = 0x2719; over_w = 0x2723; over_form = go == 2u; over_mark = 9; over_hz = 0;
+            w_on(9);
+            CHECK(Pmr171ChanUi_Applied() && pmr171_vu_chan == own && pmr171_vu_w == 0x2719);
+            const uint32_t tx_hz = df.tune_new;
+            Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, 8); pmr171_pwr_store = 0x8023; ts.power_level = 8; pmr171_vu_chan = 1;     /* as SetPwrW leaves it: 3.5 W */
+            CHECK(rem.have == PMR171_RK_POWER);
+            if (go != 0u) df.tune_new = tx_hz > 300000000u ? 146520000u : 446000000u;     /* vu-watts-3: the move's own frequency is on the dial by now (cat_driver.c) */
+            if (go == 0u) want_put(W_FULL, 9, 0, W_NO_MODE); else want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE);
+            rem_apply();
+            CHECK(over_mark == 1u && over_hz == tx_hz);     /* asked before the apply, which clears the mark; where it was set, not where the move goes */
+            if (go == 0u) CHECK(cui.on == 9 && pmr171_pwr_store == 0x8023 && ts.power_level == 8 && pmr171_vu_chan == 1u && pmr171_vu_w == 0x2719);
+            else CHECK(!Pmr171ChanUi_Applied() && pmr171_vu_chan == 0u && pmr171_vu_w == 0x2723
+                       && pmr171_pwr_store == (go == 2u ? 0x8023 : 0x8096) && ts.power_level == (go == 2u ? 8 : 3));
+        }
+        /* nothing set by the computer: the VFO's own, all of it */
+        w_vfo(0x8096, 3); w_on(9); pmr171_vu_w = 0x2719;
+        want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE); rem_apply();
+        CHECK(pmr171_vu_w == 0x2719 && pmr171_vu_chan == 0u && pmr171_pwr_store == 0x8096 && ts.power_level == 3);
+    }
+    over_form = 1;
 }
 static void k_watts(void)
 {
@@ -2734,6 +2797,7 @@ int main(void)
     run("0x1B select of the VFO in use", k_sel_inuse);
     run("review-260k R2: a swap, then a frequency before the Tick", k_swap_move);
     run("review-260k R2: A=B, then a frequency before the Tick", k_copy_move);
+    run("vu-watts-2: 2 m and 70 cm after a channel", k_vuwatts);
     run("watts-power: the VFO's own watts or step after a channel", k_watts);
     steps_on = 1;
     watts_here = 1; tick();
@@ -2741,6 +2805,7 @@ int main(void)
     watts_here = 0; tick();
     if (chanui_watts_on()) { printf("watts-app: watts in CHAN on a board without them\n"); total++; }
 #endif
+    run("sb-pick: a program's side over its own move off a channel", k_prog_side);
     run("world-read: a built-in channel in use, and the VFO's own", k_wc_use);
     run("world-read: a built-in channel after a restart", k_wc_restart);
     run("world-read: a restart with a list this version lacks", k_wc_gone);

@@ -21,6 +21,10 @@ void RadioManagement_Request_TxOn(void) { ton++; ts.ptt_req = true; if (!stub_pr
 void RadioManagement_Request_TxOff(void) { toff++; if (!stub_primask) irq_off++; }
 int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && ctl; }   /* as the real one: no port (-1) holds nothing */
 static uint32_t ku_hz, f_lo, f_hi = 0xFFFFFFFFu;      /* where a key-up goes out (split, XIT), 0 the dial; the TX range */
+static uint8_t own_no;   /* vu-open: Pmr171TxCarrier_OwnNo's answer: 80 where a send's sideband isn't let out */
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz) { (void)hz; return own_no; }
+static uint8_t noted80;
+void Pmr171TxRefuse_Note(uint8_t r) { noted80 = r; }
 int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)m; return f < f_lo || f > f_hi ? 1 : pol; }
 uint32_t Pmr171UiKeys_KeyUpHz(void) { return ku_hz ? ku_hz : df.tune_new; }
 static uint32_t keys;
@@ -186,6 +190,15 @@ static void refusals(void)
         checks++;
         if (e != r[i].code || ton || Pmr171Hell_Sending() || (i < 4 && room != 0)) { fails++; printf("FAIL: %s: answer %d, key-ups %d, room %d\n", r[i].what, e, ton, room); }
     }
+    /* vu-open: sideband there is the microphone's alone: refused at once with its number; and between the Send and the key-up */
+    reset(); own_no = 80; noted80 = 0;
+    CHECK(send_text(1, OPROTO_TS_NOW, "CQ") == OPE_TX_REFUSED && noted80 == 80);
+    own_no = noted80 = 0;
+    CHECK(send_text(1, OPROTO_TS_NOW, "CQ") == 0);
+    own_no = 80;
+    (void)poll();
+    CHECK(ton == 0 && !Pmr171Hell_Sending() && Pmr171Hell_TakeDrop() && noted80 == 80);
+    own_no = 0;
     /* typed ahead, then its Send meets one of them: not keyed */
     for (unsigned i = 0; i < 3; i++) {
         reset();

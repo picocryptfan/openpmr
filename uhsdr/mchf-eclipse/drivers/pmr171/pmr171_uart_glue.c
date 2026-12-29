@@ -28,6 +28,10 @@
 static uint8_t __UHSDR_DMAMEM __attribute__((aligned(32))) rx_dma[RX_SIZE];
 static uint32_t rx_tail;
 static volatile uint8_t tx_buf[TX_SIZE];
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+DPK_NO(rx_dma); DPK_NO(tx_buf);   /* PEEK never reads these: the RS-232 jack's bytes, calibration values an app writes or reads too */
+#endif
 static volatile uint32_t tx_head, tx_tail; /* head: main loop; tail: the interrupt */
 static uint32_t baud_now, baud_failed;     /* in force; refused (kernel clock) */
 static volatile uint32_t idle_events, line_errors;

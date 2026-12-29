@@ -84,6 +84,8 @@ typedef struct {
 #define METERS_VU_REV_MEAN   8u
 #define METERS_VU_REV_FIRST  4u
 const meters_vu_t *meters_vu_band(uint8_t model, uint8_t variant, uint32_t hz);   /* NULL: no row */
+/* vu-70-side: the same for a key-up by the IF path: 70 cm has a row of its own there, its other bands' are the same */
+const meters_vu_t *meters_vu_if(uint8_t model, uint8_t variant, uint32_t hz);
 float meters_vu_fwd_w(const meters_vu_t *v, float count);    /* the watts shown and aimed at; 0 at the rest and under it */
 float meters_vu_stop_w(const meters_vu_t *v, float count);   /* the watts the limits take: never under the line's */
 bool meters_vu_known(const meters_vu_t *v);   /* both slopes measured: until then a key-up is refused (59) */
@@ -174,10 +176,6 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
                          uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale,
                          uint16_t meter_scale, meters_power_t *p);
 
-/* vu-drive: p from the two average counts by the row: true watts in every field, never the stock's curve, the band's
- * forward trim or the user's meter scale.  Both detectors' rest comes off first, so a rest never reads as reflected power */
-void meters_power_vu(const meters_vu_t *v, float swr_max, float fwd_avg, float rev_avg, meters_power_t *p);
-
 /* tx-meter: the last key-up's record, kept in RAM for an SWD read (run.py diag). 22 words. */
 #define METERS_TXLAST_MAGIC  0x54584C34u   /* "TXL4"; "TXL3" had 20 words and no supply, "TXL2" 15, "TXL1" 14 and no counts */
 #define METERS_TXLAST_WORDS  22u
@@ -189,7 +187,9 @@ void meters_power_vu(const meters_vu_t *v, float swr_max, float fwd_avg, float r
 #define METERS_TXL_SWR       0x4u          /* the SWR trip acted */
 #define METERS_TXL_SWR_BAD   0x8u          /* an invalid SWR (counted as over) was read */
 #define METERS_TXL_HEAT      0x10u         /* the heat guard acted (PA too hot or its reading unknown) */
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
 typedef struct { uint32_t fwd_mw, rev_mw, counts; } meters_txl_at_t;   /* one result: mW as the meter; average ADC counts, forward low 16, reflected high 16 */
+#endif
 typedef struct {
     uint32_t magic;
     uint32_t keyups;          /* key-ups seen since start */
@@ -221,11 +221,11 @@ typedef struct {
     float ring_fwd[METERS_TXL_STEADY], ring_rev[METERS_TXL_STEADY];   /* not in the read words: the last results' counts */
     uint32_t rx_sum, rx_n;    /* not in the read words: the receive reads' running sum and count (meters_txlast_supply) */
     uint32_t tx_sum, tx_n;    /* not in the read words: the keyed reads' sum and count */
-    /* vu-bench-6: not in the 22 read words (the magic stays TXL4); words 46-48 and 49-51, for a read of 52 */
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    /* vu-bench-6, the bench image only: not in the 22 read words (the magic stays TXL4); words 46-48 and 49-51, for a read of 52 */
     meters_txl_at_t at_swr;   /* the result that gave swr_x100, the first at that value; with METERS_TXL_SWR_BAD the first invalid one */
     meters_txl_at_t at_end;   /* the key-up's last result with the carrier on */
-#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
-    uint32_t vub_used;        /* word 52, the bench image only: pmr171_vub_knobs' four bytes as this key-up read them */
+    uint32_t vub_used;        /* word 52: pmr171_vub_knobs' four bytes as this key-up read them */
     uint32_t vub_if;          /* word 53: its path, bias << 8 and I/Q number << 16 */
     uint32_t vub_factor;      /* word 54: the highest ts.tx_power_factor at a reading, in millionths */
     uint32_t vub_more;        /* word 55: its run bits and iq2 << 16 */

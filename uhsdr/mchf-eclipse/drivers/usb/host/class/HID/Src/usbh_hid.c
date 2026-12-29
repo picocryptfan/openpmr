@@ -155,7 +155,12 @@ static USBH_StatusTypeDef USBH_HID_InterfaceInit (USBH_HandleTypeDef *phost)
   {
     USBH_SelectInterface (phost, interface);
     phost->pActiveClass->pData = (HID_HandleTypeDef *)USBH_malloc (sizeof(HID_HandleTypeDef));
-    HID_Handle =  (HID_HandleTypeDef *) phost->pActiveClass->pData; 
+    HID_Handle =  (HID_HandleTypeDef *) phost->pActiveClass->pData;
+    if(HID_Handle == NULL)
+    {
+      return USBH_FAIL;
+    }
+    USBH_memset(HID_Handle, 0, sizeof(HID_HandleTypeDef));   /* a pipe it doesn't have is 0, or the pull closes any number */
     HID_Handle->state = HID_ERROR;
     
     /*Decode Bootclass Protocol: Mouse or Keyboard*/
@@ -179,6 +184,10 @@ static USBH_StatusTypeDef USBH_HID_InterfaceInit (USBH_HandleTypeDef *phost)
     HID_Handle->ctl_state = HID_REQ_INIT; 
     HID_Handle->ep_addr   = phost->device.CfgDesc.Itf_Desc[phost->device.current_interface].Ep_Desc[0].bEndpointAddress;
     HID_Handle->length    = phost->device.CfgDesc.Itf_Desc[phost->device.current_interface].Ep_Desc[0].wMaxPacketSize;
+    if (HID_Handle->length > HID_PACKET_MAX)
+    {
+      HID_Handle->length = HID_PACKET_MAX;
+    }
     HID_Handle->poll      = phost->device.CfgDesc.Itf_Desc[phost->device.current_interface].Ep_Desc[0].bInterval ;
     
     if (HID_Handle->poll  < HID_MIN_POLL) 
@@ -247,8 +256,12 @@ static USBH_StatusTypeDef USBH_HID_InterfaceInit (USBH_HandleTypeDef *phost)
   */
 USBH_StatusTypeDef USBH_HID_InterfaceDeInit (USBH_HandleTypeDef *phost )
 {	
-  HID_HandleTypeDef *HID_Handle =  (HID_HandleTypeDef *) phost->pActiveClass->pData; 
-  
+  HID_HandleTypeDef *HID_Handle =  (HID_HandleTypeDef *) phost->pActiveClass->pData;
+
+  if(HID_Handle == NULL)   /* a game pad: HID, and no keyboard or mouse of the plain kind, so Init took nothing */
+  {
+    return USBH_OK;
+  }
   if(HID_Handle->InPipe != 0x00)
   {   
     USBH_ClosePipe  (phost, HID_Handle->InPipe);
@@ -266,6 +279,7 @@ USBH_StatusTypeDef USBH_HID_InterfaceDeInit (USBH_HandleTypeDef *phost )
   if(phost->pActiveClass->pData)
   {
     USBH_free (phost->pActiveClass->pData);
+    phost->pActiveClass->pData = NULL;   /* never freed twice */
   }
 
   return USBH_OK;
@@ -472,10 +486,14 @@ USBH_StatusTypeDef USBH_HID_GetHIDReportDescriptor (USBH_HandleTypeDef *phost,
 {
   
   USBH_StatusTypeDef status;
-  
+
+  if(length > USBH_MAX_DATA_BUFFER)   /* the room for it. Nothing reads it */
+  {
+    length = USBH_MAX_DATA_BUFFER;
+  }
   status = USBH_GetDescriptor(phost,
-                              USB_REQ_RECIPIENT_INTERFACE | USB_REQ_TYPE_STANDARD,                                  
-                              USB_DESC_HID_REPORT, 
+                              USB_REQ_RECIPIENT_INTERFACE | USB_REQ_TYPE_STANDARD,
+                              USB_DESC_HID_REPORT,
                               phost->device.Data,
                               length);
   

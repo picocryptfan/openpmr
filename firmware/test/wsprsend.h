@@ -641,3 +641,22 @@ static void test_wspr_send(void)
     CHECK(ts.txrx_mode == TRX_MODE_RX && !Pmr171WsprTx_Sending(), "off");
     pmr171_ft8_mode = 0; ws_pass(20);
 }
+
+/* vu-open: last, a run of its own: the cases before it count the slots */
+static void test_wspr_vu(void)
+{
+    /* vu-open: 80, sideband there the microphone's alone; the policy's reason first; and one that comes while a beacon waits ends it unkeyed */
+    WS_NOT(own_no = (uint8_t)TXR_VU_MIC, txr_text(TXR_VU_MIC));
+    WS_NOT(policy = TXP_REFUSED_TX_LOCK, txr_text(TXR_TX_LOCK));
+    own_no = 0;
+    ws_ready();
+    CHECK(!Pmr171WsprTx_Next(), "a beacon waiting");
+    {
+        const uint32_t r0 = requests;
+        const char *end = NULL;
+        own_no = (uint8_t)TXR_VU_MIC;
+        ws_pass(6000);
+        CHECK(requests == r0 && !Pmr171WsprTx_Sending() && Pmr171WsprTx_Ended(&end) && ws_says(end, txr_text(TXR_VU_MIC)), "80 while it waits: '%s'", end ? end : "");
+        own_no = 0;
+    }
+}

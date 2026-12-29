@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include "txswitch.h"
 #include "txpolicy.h"   /* txp_mode_t */
+#include "vu_open.h"
 
 enum { PA, PB };
 #define K(x) (1u << (x))
@@ -34,10 +35,10 @@ enum { PA, PB };
                                            receive (8 Dec 2026); written as expander bits, not by the relay driver */
 #endif
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
-#define PMR171_VU_CONFIRM   1           /* the bench image: the glue refuses what vubench.h does not open */
+#define PMR171_VU_CONFIRM   3           /* the bench image, both bands: the glue refuses what vubench.h does not open */
 #endif
 #ifndef PMR171_VU_CONFIRM
-#define PMR171_VU_CONFIRM   0           /* 1 once a keyed VHF/UHF read matches txsw_drive_cal's VHF/UHF values */
+#define PMR171_VU_CONFIRM   (((PMR171_VU_OPEN & VU_2M_SB) ? 1 : 0) | ((PMR171_VU_OPEN & (VU_70_FM | VU_70_SB)) ? 2 : 0))   /* vu-open: a bit a band, 1 2 m, 2 70 cm: 0 refuses it (57) */
 #endif
 #ifndef PMR171_SKIP_FLAG
 #define PMR171_SKIP_FLAG    1           /* known: 0x24033d80 reads 0 keyed (we never skip): the stock's keyed HF reads, 8 Dec 2026 */
@@ -125,25 +126,31 @@ txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz)
     return txsw_missing(r, hz) != 0u ? TXSW_NOT_KNOWN : TXSW_MAY_KEY;
 }
 
+#define VU_CONFIRM_70_HZ 300000000u     /* the V/UHF path from here up is 70 cm's (n_paths above) */
 unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz)
 {
-    return (r != NULL && txsw_band(r, hz) == TXSW_VU && (!r->vu_confirm || !(r->known & K(TXSW_K_DAC_VU)))) ? 1u : 0u;
+    return (r != NULL && txsw_band(r, hz) == TXSW_VU && (!(r->vu_confirm & (hz < VU_CONFIRM_70_HZ ? 1u : 2u)) || !(r->known & K(TXSW_K_DAC_VU)))) ? 1u : 0u;
 }
 
 /* vu-join: the modes each V/UHF band keys in, the one place that says so.  To open a mode on a band, add its M() to the
  * band's row, with its case in test_txswitch; its drive has its own row (eepromcal_vup_factor), and the words that say
  * "FM only" change with it (txrefuse.c, txpolicy.c, web/oproto.js). */
 #define M(m) (1u << (m))
-/* vu-2m-drive: 2 m keys by the IF path (txcarrier.c vu_bands), which carries every mode.  WAITING ON THE BENCH: none is
- * open yet but FM (70).  Each goes in here, as M(TXP_MODE_CW), when its signal has been looked at on 2 m; all of them:
- * M(TXP_MODE_CW) | M(TXP_MODE_LSB) | M(TXP_MODE_USB) | M(TXP_MODE_AM) | M(TXP_MODE_DIGI).  70 cm has no such row: FM only. */
+/* vu-2m-drive, vu-70-side: the IF path carries every mode on both bands (txcarrier.c vu_bands), by TXC_VU_2M_READY and TXC_VU_70_IF_READY.
+ * vu-open: LSB and USB go in by the band's own step (vu_open.h).  CW, AM and data in none: nobody has read the stock's stray signals in
+ * them, and the owner's bar goes by band and mode.  FM is in the table, and shut by txcarrier.c wherever it would go by the IF path */
+#define VU_MODES(bit) ((PMR171_VU_OPEN & (bit)) ? M(TXP_MODE_LSB) | M(TXP_MODE_USB) : 0u)
 #ifndef TXSW_VU_2M_OPEN
-#define TXSW_VU_2M_OPEN 0u
+#define TXSW_VU_2M_OPEN VU_MODES(VU_2M_SB)
+#endif
+#ifndef TXSW_VU_70_OPEN
+#define TXSW_VU_70_OPEN VU_MODES(VU_70_SB)
 #endif
 static const struct { uint8_t model, variant; uint32_t lo_hz, hi_hz; uint16_t modes; } vu_modes[] = {
     { TXSW_PMR171, TXSW_ANY_VARIANT, 118000000u, 225000000u, M(TXP_MODE_FM) },   /* 2 m's path */
     { TXSW_PMR171, TXSW_ANY_VARIANT, 144000000u, 148000000u, TXSW_VU_2M_OPEN },  /* 2 m itself, off FM */
     { TXSW_PMR171, TXSW_ANY_VARIANT, 300000000u, 520000000u, M(TXP_MODE_FM) },   /* 70 cm's path */
+    { TXSW_PMR171, TXSW_ANY_VARIANT, 430000000u, 450000000u, TXSW_VU_70_OPEN },  /* 70 cm itself, off FM */
 };
 
 /* 1 when one row of r's board has all of lo-hi with mode open */
@@ -177,6 +184,17 @@ unsigned txsw_vu_mode_refused_span(const txsw_row_t *r, uint32_t lo, uint32_t hi
     return 0u;
 }
 
+/* vu-70-mend: the sweep keys CW, so TXSW_VU_2M_OPEN or TXSW_VU_70_OPEN with CW in it would open it too, and its carriers would climb to
+ * the band's least watts with the SWR trip at 10.  It stays shut, by this alone, until reflected has been read on the band */
+#ifndef TXSW_VU_SWEEP_OPEN
+#define TXSW_VU_SWEEP_OPEN 0u
+#endif
+unsigned txsw_vu_sweep_refused(const txsw_row_t *r, uint32_t lo, uint32_t hi)
+{
+    /* no mode has this number, so any V/UHF in the span says 1 */
+    return TXSW_VU_SWEEP_OPEN ? 0u : txsw_vu_mode_refused_span(r, lo, hi, TXP_MODE_COUNT);
+}
+
 uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz)
 {
     if (r == NULL)
@@ -187,7 +205,10 @@ uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz)
         need |= K(TXSW_K_DAC_HF);
     if (b != TXSW_HF)
         need |= K(TXSW_K_DAC_VU);           /* no path known here: both bands' values */
-    return need & ~r->known;
+    /* vu-open: a confirmed band's values are known on that band alone, not on the other */
+    const uint8_t of = b != TXSW_VU ? 3u : hz < VU_CONFIRM_70_HZ ? 1u : 2u;
+    const uint32_t other = r->vu_confirm != 0u && (r->vu_confirm & of) != of ? need & K(TXSW_K_DAC_VU) : 0u;
+    return (need & ~r->known) | other;
 }
 
 static unsigned put(txsw_op_t *ops, unsigned n, uint8_t kind, uint8_t a, uint8_t b, uint8_t c, uint16_t v)

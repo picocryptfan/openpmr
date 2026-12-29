@@ -35,6 +35,7 @@ uint32_t Pmr171UiKeys_DoubleCodes(void);
 void Pmr171UiKeys_OpenPanel(unsigned panel);   /* SET's CW keyer row: a uk_panel over the home screen */
 /* The knob's detents; true when ours took them (the band list is open). */
 bool Pmr171UiKeys_TakeTurn(int32_t detents);
+void Pmr171UiKeys_TuneDial(uint32_t hz);   /* app-hand: the app's dial, as the knob */
 void Pmr171UiKeys_TuneBand(uint32_t hz);   /* dial-fix: the link's STATE_SET, with the band memory */
 void Pmr171UiKeys_TuneBandKeep(uint32_t hz);   /* am-level: the same, the mode a program just set by CAT kept */
 /* Main loop: act on the queued keys, the key line's 5 s. */

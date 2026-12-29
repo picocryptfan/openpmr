@@ -14,6 +14,8 @@
 #include "radio_management.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_txpolicy_glue.h"
+void Pmr171TxRefuse_Note(uint8_t reason);   /* pmr171_txrefuse_glue.h */
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz);   /* pmr171_txcarrier_glue.c: 80 where the band sends the microphone's sound alone */
 uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): split's TX VFO, XIT */
 #include "pmr171_keys_glue.h"
 #include "pmr171_crypt_clear.h"
@@ -208,6 +210,17 @@ static bool ov_mode_ok(void)
 }
 
 /* the send ended; TX let go if it asked, unless the operator's own PTT or key stopped it. Also the EXTI's. */
+/* the key-up's own answers, asked before a send starts: the TX policy's, and vu-open's 80 (sideband on 2 m and 70 cm is the microphone's
+ * alone), which is said at once */
+static bool ov_tx_no(void)
+{
+    const uint32_t hz = Pmr171UiKeys_KeyUpHz();
+    if (Pmr171TxPolicy_Check(hz, ts.dmod_mode) != TXP_OK) return true;
+    const uint8_t no = Pmr171TxCarrier_OwnNo(hz);
+    if (no) Pmr171TxRefuse_Note(no);
+    return no != 0u;
+}
+
 static void ov_cancel(bool drop)
 {
     const uint32_t pm = __get_PRIMASK();
@@ -290,7 +303,7 @@ int Pmr171Olivia_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len
         }
         return 0;
     }
-    if (!ov_mode_ok() || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
+    if (!ov_mode_ok() || ov_tx_no())
         return OPE_TX_REFUSED;       /* Olivia off or refused, not USB or LSB, TX lock, TX range */
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on: Olivia isn't sealed */
     if (ov_state != OV_IDLE || ((flags & OPROTO_TS_NOW) && busy) || (uint32_t)ov_qn + len > OV_ROOM)
@@ -363,7 +376,7 @@ int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a)
             }
             __set_PRIMASK(pm);
         } else if (ov_state == OV_IDLE && !ov_held) {   /* a Send from receive */
-            if (tx || ts.ptt_req || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
+            if (tx || ts.ptt_req || ov_tx_no())
                 ov_cancel(false);    /* TX came up or was asked since: dropped, never waits to key */
             else if (!T && !ov_audio)
                 ov_move(now);        /* else the last burst's sender and silence go first, below */

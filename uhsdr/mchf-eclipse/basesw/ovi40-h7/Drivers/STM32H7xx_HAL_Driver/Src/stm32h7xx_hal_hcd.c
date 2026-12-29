@@ -71,6 +71,7 @@
   */ 
 
 /* Includes ------------------------------------------------------------------*/
+#include <string.h>
 #include "stm32h7xx_hal.h"
 
 /** @addtogroup STM32H7xx_HAL_Driver
@@ -1080,6 +1081,22 @@ static void HCD_HC_OUT_IRQHandler  (HCD_HandleTypeDef *hhcd, uint8_t chnum)
   }
 } 
 
+/* A packet out of the port's queue, all len bytes of it, and the first take of them kept */
+static void HCD_ReadPacket(USB_OTG_GlobalTypeDef *USBx, uint8_t *dest, uint32_t len, uint32_t take)
+{
+  uint32_t at;
+
+  for (at = 0; at < len; at += 4)
+  {
+    const uint32_t word = USBx_DFIFO(0);
+
+    if (at < take)
+    {
+      memcpy(dest + at, &word, (take - at < 4) ? take - at : 4);
+    }
+  }
+}
+
 /**
   * @brief  Handle Rx Queue Level interrupt requests.
   * @param  hhcd: HCD handle
@@ -1093,7 +1110,8 @@ static void HCD_RXQLVL_IRQHandler  (HCD_HandleTypeDef *hhcd)
   uint32_t                      pktcnt; 
   uint32_t                      temp = 0;
   uint32_t tmpreg = 0;
-  
+  uint32_t take;
+
   temp = hhcd->Instance->GRXSTSP ;
   channelnum = temp &  USB_OTG_GRXSTSP_EPNUM;  
   pktsts = (temp &  USB_OTG_GRXSTSP_PKTSTS) >> 17;
@@ -1106,11 +1124,17 @@ static void HCD_RXQLVL_IRQHandler  (HCD_HandleTypeDef *hhcd)
     if ((pktcnt > 0) && (hhcd->hc[channelnum].xfer_buff != (void  *)0))
     {  
       
-      USB_ReadPacket(hhcd->Instance, hhcd->hc[channelnum].xfer_buff, pktcnt);
-     
+      /* the part that was asked for is kept */
+      take = hhcd->hc[channelnum].xfer_len - hhcd->hc[channelnum].xfer_count;
+      if (take > pktcnt)
+      {
+        take = pktcnt;
+      }
+      HCD_ReadPacket(hhcd->Instance, hhcd->hc[channelnum].xfer_buff, pktcnt, take);
+
       /*manage multiple Xfer */
-      hhcd->hc[channelnum].xfer_buff += pktcnt;           
-      hhcd->hc[channelnum].xfer_count  += pktcnt;
+      hhcd->hc[channelnum].xfer_buff += take;
+      hhcd->hc[channelnum].xfer_count  += take;
         
       if((USBx_HC(channelnum)->HCTSIZ & USB_OTG_HCTSIZ_PKTCNT) > 0)
       {

@@ -43,11 +43,16 @@ static const txsw_row_t *row(void)
 }
 
 int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue */
-/* vu-drive: 1 when this very board (its model and variant A, not the TX row's setting) has a V/UHF drive rule at hz */
-static int vu_ready(uint32_t hz)
+/* vu-drive: this very board's V/UHF drive rule at hz (its model and variant A, not the TX row's setting), NULL without one.
+ * vu-70-side: for the sound a key-up now has, or the one going out */
+static const txc_vu_t *vu_rule(uint32_t hz)
 {
     rfp_variant_t v;
-    return Pmr171RfPath_GetVariant(&v) && txc_vu_ready(txc_vu_band(pmr171_rfpath_model, v.a, hz));
+    return Pmr171RfPath_GetVariant(&v) ? txc_vu_row(pmr171_rfpath_model, v.a, hz, Pmr171TxCarrier_VuNarrow(hz)) : NULL;
+}
+static int vu_ready(uint32_t hz)
+{
+    return txc_vu_ready(vu_rule(hz));
 }
 extern int pmr171_rfpath_exp2_rx;                /* tx-dots: the last receive exp 2 band bits, rfpath glue */
 
@@ -354,8 +359,7 @@ int Pmr171TxSwitch_VuRefused(uint32_t hz)
 
 float Pmr171TxSwitch_VuLeastW(uint32_t hz)
 {
-    rfp_variant_t v;
-    const txc_vu_t *b = !Pmr171TxSwitch_VuRefused(hz) && Pmr171RfPath_GetVariant(&v) ? txc_vu_band(pmr171_rfpath_model, v.a, hz) : NULL;
+    const txc_vu_t *b = !Pmr171TxSwitch_VuRefused(hz) ? vu_rule(hz) : NULL;
     return b != NULL ? b->least_w : 0.0f;
 }
 
@@ -380,6 +384,11 @@ int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod)
 {
     return txsw_vu_mode_refused_span(row(), lo, hi, (uint8_t)Pmr171TxPolicy_Mode(dmod)) != 0u
            ? vu_mode_code(Pmr171TxCarrier_SpurRefused(lo) || Pmr171TxCarrier_SpurRefused(hi)) : 0;
+}
+
+int Pmr171TxSwitch_VuSweepRefused(uint32_t lo, uint32_t hi)
+{
+    return txsw_vu_sweep_refused(row(), lo, hi) != 0u;
 }
 
 int Pmr171TxSwitch_VuPath(uint32_t hz)
@@ -410,7 +419,12 @@ int Pmr171TxSwitch_KeyUpRefused(uint32_t hz)
             && Pmr171EepromCal_PwrWBad(hz) == 0            /* review-66 note 6: no 0.1-0.9 W setting */
             && Pmr171EepromCal_PwrTableBad(hz) == 0)       /* #66 blocking 1: watts set, the band's table usable */
     {
-        return 0;
+        const int held = Pmr171TxCarrier_VuHeld(hz);  /* vu-watts-3: V/UHF held under the least it is keyed at: TX waits, as a tune does on HF */
+        if (held == 0)
+        {
+            return 0;
+        }
+        why = (txpr_reason_t)held;
     }
     if (r == TXSW_MAY_KEY && (Pmr171EepromCal_PwrWBad(hz) != 0 || Pmr171EepromCal_PwrTableBad(hz) != 0))
     {

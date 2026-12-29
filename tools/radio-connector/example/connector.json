@@ -1,0 +1,12 @@
+{
+  "name": "Made-up radio",
+  "about": "A radio that exists only in this program, for trying things out and for copying from.",
+  "speaks": [1],
+  "run": ["python3", "-I", "connector.py"],
+  "settings": [
+    {"id": "plugged_in", "name": "The radio is plugged in", "kind": "switch", "default": true}
+  ],
+  "page": {"name": "Made-up radio", "file": "page/index.html"},
+  "internet": [],
+  "licence": "GPL-3.0-or-later"
+}

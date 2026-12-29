@@ -56,6 +56,9 @@ jobs:
       - name: FT8 decoder under the sanitizers (they can't start under capped.sh's limit here)
         if: ${{ !cancelled() }}
         run: tools/ci-step.sh fxdec-san timeout 600 make -s -C firmware run-fxdec-san
+      - name: USB host waits under the address sanitizer (the same limit)
+        if: ${{ !cancelled() }}
+        run: tools/ci-step.sh usbhostwait-san timeout 600 make -s -C firmware run-usbhostwait-san
       - name: firmware hamlib (rigctl against the CAT simulator)
         if: ${{ !cancelled() }}
         run: tools/ci-step.sh firmware-hamlib tools/capped.sh timeout 600 make -s -C firmware hamlib

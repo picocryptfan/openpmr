@@ -25,10 +25,13 @@ bool Board_DitLinePressed(void) { return false; }
 uint32_t Pmr171Ptt_Presses(void) { return 0; }
 uint32_t Pmr171Keys_Physical(void) { return 0; }
 uint8_t pmr171_decoder;
-_Bool Pmr171Hell_ModeOk(void) { return 0; }
+static bool hell_ok;   /* Hell can be sent as the radio is set */
+_Bool Pmr171Hell_ModeOk(void) { return hell_ok; }
 static txp_result_t policy = TXP_OK;
 static uint32_t policy_hz;   /* the frequency the last check saw (dead-keys: dial plus XIT) */
 static int32_t xit_hz;
+static uint8_t own_no;   /* vu-open: Pmr171TxCarrier_OwnNo's answer: 80 where a send's sideband isn't let out */
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz) { (void)hz; return own_no; }
 txp_result_t Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)m; policy_hz = f; return policy; }
 static uint32_t tx_vfo;   /* fix-333-13: split's TX VFO, 0 when off */
 uint32_t Pmr171UiKeys_KeyUpHz(void) { return (tx_vfo ? tx_vfo : df.tune_new) + (uint32_t)xit_hz; }
@@ -234,6 +237,27 @@ int main(void)
             if (fails != f0) printf("  refusal row %u (%s): ended as %d, \"%s\"\n", i, txr_text(why), run.end, note ? note : "");
         }
         ts.txrx_mode = TRX_MODE_RX;
+    }
+    {   /* vu-open: Hell where sideband is the microphone's alone (80): the run ends with those words and no text is handed on, the policy's words
+         * first; CW, RTTY and PSK31 don't ask */
+        const uint8_t was = ts.dmod_mode;
+        for (int m = 0; m < ACL_MODES; m++)
+            for (int lock = 0; lock < 2; lock++) {
+                const unsigned s0 = sends;
+                const bool stops = lock || m == ACL_HELL;
+                Pmr171Acall_Set(0, m); Pmr171Acall_Set(1, 3); Pmr171Acall_Set(2, 5);
+                hell_ok = m == ACL_HELL;
+                ts.dmod_mode = m == ACL_HELL ? DEMOD_USB : m == ACL_CW ? DEMOD_CW : DEMOD_DIGI;
+                ts.txrx_mode = TRX_MODE_RX;
+                own_no = (uint8_t)TXR_VU_MIC; policy = lock ? TXP_REFUSED_TX_LOCK : TXP_OK;
+                Pmr171Acall_Ui(UA_ACL_SEND + 2, 0);
+                CHECK(sends == s0 + (stops ? 0u : 1u) && Pmr171Acall_Running() == !stops);
+                CHECK(!stops || (note != NULL && !strcmp(note, txr_text(lock ? TXR_TX_LOCK : TXR_VU_MIC))));
+                own_no = 0; policy = TXP_OK;
+                if (!stops) Pmr171Acall_Ui(UA_ACL_KEY, 0);
+            }
+        ts.dmod_mode = was; hell_ok = false;
+        Pmr171Acall_Set(0, 0);
     }
     /* ptt-stops-send: the PTT ends the calls while one is on the air and in the wait between two; none follows */
     CHECK(link_text(0x4000u + 686u + 32u, "CQ DE {CALL} K") == 0);

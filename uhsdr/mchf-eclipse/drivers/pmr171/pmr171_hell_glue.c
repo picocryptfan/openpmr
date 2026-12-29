@@ -13,6 +13,8 @@
 #include "radio_management.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_txpolicy_glue.h"
+void Pmr171TxRefuse_Note(uint8_t reason);   /* pmr171_txrefuse_glue.h */
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz);   /* pmr171_txcarrier_glue.c: 80 where the band sends the microphone's sound alone */
 #include "pmr171_keys_glue.h"
 #include "pmr171_acall_glue.h"
 #include "pmr171_crypt_clear.h"
@@ -50,6 +52,17 @@ _Bool Pmr171Hell_ModeOk(void)
 }
 
 /* a send of the radio's own on the air or waiting for its slot: unlike Olivia, Hell can be picked beside them */
+/* the key-up's own answers, asked before a send starts: the TX policy's, and vu-open's 80 (sideband on 2 m and 70 cm is the microphone's
+ * alone), which is said at once */
+static bool hv_tx_no(void)
+{
+    const uint32_t hz = Pmr171UiKeys_KeyUpHz();
+    if (Pmr171TxPolicy_Check(hz, ts.dmod_mode) != TXP_OK) return true;
+    const uint8_t no = Pmr171TxCarrier_OwnNo(hz);
+    if (no) Pmr171TxRefuse_Note(no);
+    return no != 0u;
+}
+
 static bool hv_others(void)
 {
     return Pmr171Ft8_Sending() || Pmr171Js8_Sending() || Pmr171Olivia_Sending() || Pmr171Sstv_Armed();
@@ -117,7 +130,7 @@ int Pmr171Hell_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len)
         }
         return 0;
     }
-    if (!Pmr171Hell_ModeOk() || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
+    if (!Pmr171Hell_ModeOk() || hv_tx_no())
         return OPE_TX_REFUSED;       /* another mode, not USB or LSB, TX lock, TX range */
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on: Hell isn't sealed */
     if (hv_state != HV_IDLE || ((flags & OPROTO_TS_NOW) && busy) || hv_qn + n > HV_ROOM)
@@ -190,7 +203,7 @@ int Pmr171Hell_Poll(uint32_t now, struct oproto_msg *a)
             }
             __set_PRIMASK(pm);
         } else if (hv_state == HV_IDLE && !hv_held) {   /* a Send from receive */
-            if (tx || ts.ptt_req || hv_others() || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
+            if (tx || ts.ptt_req || hv_others() || hv_tx_no())
                 hv_cancel(false);    /* TX came up or was asked since: dropped, never waits to key */
             else if (!hv_audio)
                 hv_move(now);        /* else the last send's silence goes first, below */

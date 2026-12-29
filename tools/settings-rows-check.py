@@ -17,7 +17,7 @@ ALIAS = {
     '"TOT-TIMER"': ['TX timer'], '"Mic/Line Select"': ['TX audio from'], 'CONFIG_PMR171_TUNE_STEP': ['Tuning step'],
     '"Save Out-Of-Band Freq."': ['Keep out-of-band'], '"CW decoder enable"': ['CW decoder'], '"Signal threshold"': ['CW threshold'],
     'none yet': ['CW break-in'], '`ts.fm_sql_threshold`': ['FM squelch'], '"FM Deviation"': ['FM deviation'],
-    '"FreeDV Mode"': ['FreeDV mode'], '"FreeDV Squelch threshold"': ['FreeDV SNR squelch'], '"OLIVIA PAIR"': ['Olivia pair'],
+    '"OLIVIA PAIR"': ['Olivia pair'],
     '"OLIVIA CENTRE"': ['Olivia centre'], '"RTC Hour"': ['Time: hour'], '"RTC Min"': ['Time: minute'], '"RTC Seconds"': ['Time: second'],
     '"PTT via virtual RTS"': ['PTT by USB RTS'], '"TUNER"': ['Antenna tuner'], '"TUNER AUTO"': ['Auto tune at SWR'], '"VSWR-TUNER"': ['Tuner accepts SWR'],
     '"TUNER TIME"': ['Tuner time limit'], '"TUNER STEPS"': ['Tuner readings'], '"Low Voltage Threshold"': ['Low voltage cutoff', 'Low voltage at'],
@@ -93,6 +93,7 @@ INTERNAL = [
     'PMR171_APP_USE_5',
     'PMR171_APP_USE_6',
     'PMR171_APP_USE_7',
+    'PMR171_VU_W',        # vu-watts: 2 m's and 70 cm's own watts, set by the power row and the PWR key while on those bands
     'PMR171_LOW_POWER',   # watts-screen: the row is gone by the owner's word, the id kept for older builds (development/hidden-settings.md)
     # menu-out-fix-2: set by the panel's span and range keys (pmr171_uikeys_glue.c), the main view's layout at start
     # (pmr171_mainview_glue.c), the panel's compressor item (pmr171_menu_glue.c), the mode keys and apps (ts.digital_mode);

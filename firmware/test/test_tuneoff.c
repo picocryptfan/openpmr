@@ -41,11 +41,12 @@ void Pmr171Ptt_Press(void) { }
 static uint8_t limit_4bits(float v) { return v > 15.0f ? 15 : (uint8_t)v; }
 bool is_splitmode(void) { return false; }
 bool RadioManagement_SwitchTxRx_Possible(void) { return true; }
+int Pmr171TxSwitch_VuSweepRefused(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; return 0; }
 int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t m) { (void)lo; (void)hi; (void)m; return 0; }
 static bool is_demod_psk(void) { return false; }
 static bool is_demod_rtty(void) { return false; }
 static bool CatDriver_PTTKeyPressed(void) { return rts; }
-static const struct { bool dtr; } cdcvcp_ctrllines = { true };   /* the port stays open: a closed one is test_fdvtail's */
+static const struct { bool dtr; } cdcvcp_ctrllines = { true };   /* the port stays open: a closed one is test_pttend's */
 static bool mic;
 bool Board_PttDahLinePressed(void) { return mic; }
 bool RadioManagement_IsTxDisabled(void) { return tx_lock; }

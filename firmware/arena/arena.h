@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * The mode arena (roadmap 76): one fixed region of RAM shared by the modes
- * that need a large working set (FT8, FT4, WSPR, FreeDV, SSTV). One owner at
+ * that need a large working set (FT8, FT4, WSPR, SSTV). One owner at
  * a time claims it, lays its working set out inside with arena_take (no
  * allocation), and releases it. A guard word at each end is checked on
  * release and on the next claim, so an overrun by the last owner is caught. */
@@ -13,7 +13,7 @@
 #define ARENA_GUARD_SIZE 8u            /* bytes at each end: the word twice */
 
 enum arena_owner {
-    ARENA_FREE = 0, ARENA_FT8, ARENA_FT4, ARENA_WSPR, ARENA_FREEDV, ARENA_SSTV, ARENA_JS8, ARENA_WEFAX, ARENA_OLIVIA, ARENA_FT2,
+    ARENA_FREE = 0, ARENA_FT8, ARENA_FT4, ARENA_WSPR, ARENA_FREEDV /* reserved: no FreeDV since freedv-out */, ARENA_SSTV, ARENA_JS8, ARENA_WEFAX, ARENA_OLIVIA, ARENA_FT2,
     ARENA_OWNERS
 };
 

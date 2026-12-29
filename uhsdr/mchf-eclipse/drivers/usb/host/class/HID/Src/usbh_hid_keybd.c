@@ -96,7 +96,8 @@ static USBH_StatusTypeDef USBH_HID_KeybdDecode(USBH_HandleTypeDef *phost);
 */
 
 HID_KEYBD_Info_TypeDef     keybd_info;
-uint32_t                   keybd_report_data[2];
+#define KEYBD_REPORT       8                                     /* bytes of a report that are looked at */
+uint32_t                   keybd_report_data[HID_PACKET_MAX / 4];
 
 static const HID_Report_ItemTypedef imp_0_lctrl={
   (uint8_t*)keybd_report_data+0, /*data*/
@@ -335,12 +336,12 @@ USBH_StatusTypeDef USBH_HID_KeybdInit(USBH_HandleTypeDef *phost)
     keybd_report_data[x]=0;
   }
   
-  if(HID_Handle->length > sizeof(keybd_report_data))   /* bytes: ST's word count queued the modifiers alone, the keys came from a later report */
+  if(HID_Handle->length > KEYBD_REPORT)   /* bytes: ST's word count queued the modifiers alone, the keys came from a later report */
   {
-    HID_Handle->length = sizeof(keybd_report_data);
+    HID_Handle->length = KEYBD_REPORT;
   }
   HID_Handle->pData = (uint8_t*)keybd_report_data;
-  hid_fifo_init(&HID_Handle->fifo, phost->device.Data, HID_QUEUE_SIZE * sizeof(keybd_report_data));
+  hid_fifo_init(&HID_Handle->fifo, phost->device.Data, HID_QUEUE_SIZE * KEYBD_REPORT);
   
   return USBH_OK;    
 }

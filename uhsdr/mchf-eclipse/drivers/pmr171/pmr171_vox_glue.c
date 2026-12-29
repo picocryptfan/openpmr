@@ -79,10 +79,6 @@ static bool pc_sound_sent(void)
         return ts.dmod_mode != DEMOD_CW && !is_demod_psk();
     if (TX_SOURCE_SET != TX_AUDIO_DIG || ts.cw_text_entry)   /* the latter: a keyer macro being recorded sends CW */
         return false;
-#ifdef USE_FREEDV
-    if (ts.dvmode && ts.digital_mode == DigitalMode_FreeDV)
-        return true;
-#endif
     return !ts.dvmode && ts.dmod_mode != DEMOD_CW;   /* plain DIGI has no codec: dvmode is off */
 }
 
@@ -174,7 +170,7 @@ void Pmr171Vox_Tick(void)
         .usb_source = pc_sound_sent(),
         .usb_up = UsbdAudio_OutUp() && usb_kept,
         .tx_on = ts.txrx_mode == TRX_MODE_TX || ts.tune,
-        .ending = RadioManagement_TailOn(),
+        .ending = 0,   /* no mode holds TX for the last words of an over (freedv-out) */
         .pending = ts.ptt_req,
         .off_cmd = cmd,
         .off_rx = cmd_rx,
@@ -192,7 +188,7 @@ void Pmr171Vox_Tick(void)
     case VOX_UNKEY:
         RadioManagement_Request_TxOff();
         if (in.enable && in.threshold && vox_locked(&vox) == VOX_OPEN)
-            RadioManagement_Released(1u);        /* freedv-tail: the PC went quiet: a release, over USB. Its other ends lock VOX or turn it off */
+            RadioManagement_Released(1u);        /* the PC went quiet: a release, over USB. Its other ends lock VOX or turn it off */
         break;
     default:
         break;

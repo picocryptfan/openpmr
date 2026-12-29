@@ -64,7 +64,8 @@
 #define HID_REPORT_SIZE                             16    
 #define HID_MAX_USAGE                               10
 #define HID_MAX_NBR_REPORT_FMT                      10 
-#define HID_QUEUE_SIZE                              10    
+#define HID_QUEUE_SIZE                              10
+#define HID_PACKET_MAX                              64   /* bytes: the longest report this port takes at once, and the room for one */
     
 #define  HID_ITEM_LONG                              0xFE
                                                                        

@@ -5,8 +5,6 @@
  *   send OUT.wav psk 31|63|125 TEXT                        drivers/audio/psk.c
  *   send OUT.wav hell TEXT                                 firmware/hell/hell.c (the radio's: pmr171_hell_glue.c puts dots round it)
  *   send OUT.wav sstv 0..3 PICTURE.ppm                     firmware/sstv/sstv.c: Martin M1, Scottie S1, Robot 36, PD120
- *   send OUT.wav fdv 1600|700D SPEECH.raw                  drivers/freedv, then the send's 8 to 48 kHz filter (filters/)
- *   send OUT.wav fdvtest 1600|700D SECONDS                 the same with codec2's test frames in place of speech
  * Not here: what the radio does after the modulator (the TX audio filter, the IQ, the PA). */
 #include <math.h>
 #include <stdio.h>
@@ -17,11 +15,9 @@
 #include "psk.h"
 #include "hell.h"
 #include "sstv.h"
-#include "freedv_api.h"
 
 #define FS 48000
 struct send_ts ts;
-extern const arm_fir_instance_f32 Fir_TxFreeDV_Interpolate;
 void Rtty_Modulator_StartTX(void);
 int16_t Rtty_Modulator_GenSample(void);
 
@@ -58,21 +54,6 @@ static void row(void *u, uint16_t r, uint16_t *o, uint16_t w)
     for (int x = 0; x < w; x++) { const uint8_t *p = px + 3 * (r * W + x); o[x] = sstv_565(p[0], p[1], p[2]); }
 }
 /* the radio's message, sent letter by letter beside the speech */
-static char msg(void *u) { static const char m[] = " CQ DE OPENPMR "; int *i = u; const char c = m[*i]; *i = m[*i + 1] ? *i + 1 : 0; return c; }
-static void nomsg(void *u, char c) { (void)u; (void)c; }
-
-/* TxProcessor_FreeDV's 8 to 48 kHz: a sample, five zeros, the filter; the real part is what a receiver hears */
-static void up6(float x)
-{
-    static float z[64]; const unsigned n = Fir_TxFreeDV_Interpolate.numTaps;
-    for (int k = 0; k < 6; k++) {
-        memmove(z + 1, z, (n - 1) * sizeof *z); z[0] = k ? 0.0f : x;
-        double y = 0;
-        for (unsigned i = 0; i < n; i++) y += (double)(z[i] * Fir_TxFreeDV_Interpolate.pCoeffs[n - 1 - i]);
-        put(y * 6 * 0.5);
-    }
-}
-
 int main(int c, char **v)
 {
     const char *m = c > 3 ? v[2] : "";
@@ -105,21 +86,6 @@ int main(int c, char **v)
         if (!px || fread(px, 3, (size_t)(W * H), p) != (size_t)(W * H)) return 2;
         if (!sstv_tx_init(&t, (uint8_t)atoi(v[3]), FS, 0.5f, 1.0, row, NULL)) return 2;
         while ((n = sstv_tx_render(&t, x, 4096))) for (size_t i = 0; i < n; i++) put((double)x[i] * 32767);
-    } else if (!strncmp(m, "fdv", 3) && c == 5) {
-        static short in[4096]; static COMP out[8192]; static int at;
-        struct freedv *d = freedv_open(strcmp(v[3], "1600") ? FREEDV_MODE_700D : FREEDV_MODE_1600);
-        if (!d) return 2;
-        const int ns = freedv_get_n_speech_samples(d), nm = freedv_get_n_nom_modem_samples(d);
-        const bool test = !strcmp(m, "fdvtest"); FILE *p = test ? NULL : fopen(v[4], "rb"); long left = test ? atol(v[4]) * 8000 : 0;
-        if (!test && !p) { perror(v[4]); return 2; }
-        freedv_set_callback_txt(d, nomsg, msg, &at); freedv_set_tx_bpf(d, 0); freedv_set_test_frames(d, test);
-        for (;;) {
-            memset(in, 0, sizeof in);
-            if (test ? left <= 0 : fread(in, 2, (size_t)ns, p) == 0) break;
-            left -= nm;
-            freedv_comptx(d, out, in);
-            for (int i = 0; i < nm; i++) up6(out[i].real);
-        }
     } else { fprintf(stderr, "send: see the top of send.c\n"); return 2; }
     head();
     return fclose(f) ? 2 : 0;

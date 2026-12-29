@@ -349,34 +349,64 @@ USBH_SpeedTypeDef USBH_LL_GetSpeed(USBH_HandleTypeDef *phost)
 }
 
 /**
-  * @brief  Reset the Host port of the low level driver.
+  * @brief  The Host port's reset, on or off. The HAL's own holds it for 100 ms with the main loop standing still.
   * @param  phost: Host handle
   * @retval USBH status
   */
-USBH_StatusTypeDef USBH_LL_ResetPort(USBH_HandleTypeDef *phost)
+static void USBH_LL_PortReset(USBH_HandleTypeDef *phost, uint32_t on)
 {
-  HAL_StatusTypeDef hal_status = HAL_OK;
-  USBH_StatusTypeDef usb_status = USBH_OK;
+  const uint32_t USBx = (uint32_t)((HCD_HandleTypeDef *)phost->pData)->Instance;   /* USBx_HPRT0 looks for this name */
+  uint32_t hprt0 = USBx_HPRT0;
 
-  hal_status = HAL_HCD_ResetPort(phost->pData);
-  switch (hal_status) {
-    case HAL_OK :
-      usb_status = USBH_OK;
-    break;
-    case HAL_ERROR :
-      usb_status = USBH_FAIL;
-    break;
-    case HAL_BUSY :
-      usb_status = USBH_BUSY;
-    break;
-    case HAL_TIMEOUT :
-      usb_status = USBH_FAIL;
-    break;
-    default :
-      usb_status = USBH_FAIL;
-    break;
+  /* Written as 0, the flags a 1 would clear stay as they are, and the port stays on */
+  hprt0 &= ~(USB_OTG_HPRT_PENA | USB_OTG_HPRT_PCDET | USB_OTG_HPRT_PENCHNG | USB_OTG_HPRT_POCCHNG | USB_OTG_HPRT_PRST);
+  USBx_HPRT0 = hprt0 | on;
+}
+
+/* What the port itself says, whatever its interrupts did */
+static uint32_t USBH_LL_PortBits(USBH_HandleTypeDef *phost)
+{
+  if (phost->pData == NULL)   /* the host isn't started */
+  {
+    return 0;
   }
-  return usb_status;
+  const uint32_t USBx = (uint32_t)((HCD_HandleTypeDef *)phost->pData)->Instance;
+  return USBx_HPRT0;
+}
+
+uint8_t USBH_LL_PortHasDevice(USBH_HandleTypeDef *phost)
+{
+  return (USBH_LL_PortBits(phost) & USB_OTG_HPRT_PCSTS) != 0;
+}
+
+uint8_t USBH_LL_PortIsOn(USBH_HandleTypeDef *phost)
+{
+  return (USBH_LL_PortBits(phost) & USB_OTG_HPRT_PENA) != 0;
+}
+
+void USBH_LL_PortClock(USBH_HandleTypeDef *phost)
+{
+  (void)USB_InitFSLSPClkSel(((HCD_HandleTypeDef *)phost->pData)->Instance, HCFG_48_MHZ);
+}
+
+USBH_StatusTypeDef USBH_LL_ResetPortStart(USBH_HandleTypeDef *phost)
+{
+  /* As the HAL does at a plug: no pull is told from here until the port, once on, turns off. One that lost its device
+     before it was on had no plug of its own to do this */
+  USB_MASK_INTERRUPT(((HCD_HandleTypeDef *)phost->pData)->Instance, USB_OTG_GINTSTS_DISCINT);
+  USBH_LL_PortReset(phost, USB_OTG_HPRT_PRST);
+  return USBH_OK;
+}
+
+USBH_StatusTypeDef USBH_LL_ResetPortEnd(USBH_HandleTypeDef *phost)
+{
+  USBH_LL_PortReset(phost, 0);
+  return USBH_OK;
+}
+
+uint32_t USBH_LL_GetTick(void)
+{
+  return HAL_GetTick();
 }
 
 /**

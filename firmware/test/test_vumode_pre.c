@@ -53,6 +53,8 @@ __attribute__((unused)) static int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo,
 {
     vu_hz = lo; vu_dmod = dmod; return vu_mode && hi >= vu_from && lo <= vu_to ? vu_code : 0;
 }
+static int sweep_shut;     /* vu-70-mend: TXSW_VU_SWEEP_OPEN 0, the band in the span */
+__attribute__((unused)) static int Pmr171TxSwitch_VuSweepRefused(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; return sweep_shut; }
 __attribute__((unused)) static uint32_t RadioManagement_GetTXDialFrequency(void) { return tx_hz; }
 static uint8_t noted;
 static void Pmr171TxRefuse_Note(uint8_t reason) { noted = reason; }
@@ -88,6 +90,13 @@ int main(void)
     CHECK(no != NULL && strcmp(no, txr_text(TXR_SPUR)) == 0 && noted == (uint8_t)TXR_SPUR);
     CHECK(tx_policy(NULL, 145500000u) == 76u && tx_check(NULL) != 0);
     vu_code = 70;
+    /* vu-70-mend: CW open there, the sweep still shut: its own words, and no code, as its others.  While CW is shut, 70 as before */
+    vu_mode = 0; sweep_shut = 1; noted = 0;
+    no = vu_mode_no(144000000u, 148000000u);
+    CHECK(no != NULL && strcmp(no, "No SWR sweep on 2 m and 70 cm") == 0 && noted == 0);
+    vu_mode = 1;
+    CHECK(vu_mode_no(144000000u, 148000000u) == txr_text(TXR_VU_MODE) && noted == (uint8_t)TXR_VU_MODE);
+    sweep_shut = 0;
     vu_from = 148000000u; noted = 0;   /* the top end alone */
     CHECK(vu_mode_no(144000000u, 148000000u) != NULL && noted == (uint8_t)TXR_VU_MODE);
     vu_from = 144000000u; vu_to = 148000000u; noted = 0;   /* fix-333-11: both ends off 2 m, the span across it */

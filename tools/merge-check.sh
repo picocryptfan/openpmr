@@ -8,6 +8,7 @@
 # time per clone: a second run while one is going stops at once. Job agents never run it.
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 [ "$(pwd -P)" = "$root" ] && [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$root" ] || { echo "merge check: start it in $root's top folder with its own tools/merge-check.sh, not from $(pwd -P)" >&2; exit 2; }
+unset PMR171_DEV_PEEK   # its images are never development builds
 . tools/check-record.sh
 py=${OPENPMR_VENV:-$HOME/Work/.venv}/bin/python
 lock=${MERGE_CHECK_LOCK:-$(git rev-parse --path-format=absolute --git-common-dir)/merge-check.lock}

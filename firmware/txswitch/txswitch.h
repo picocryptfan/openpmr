@@ -51,7 +51,7 @@ typedef struct {
                                            (uwTickFreq 1, 0x08131638; HAL_InitTick 0x08020324): 10-11 ms; ours 11 */
     uint8_t    exp2_stock;              /* step 5: 1 writes the stock's exp 2 code (txsw_exp2_stock, V3.7.7 0x0806e09c)
                                            with the pin, on every band (vu-exp2); 0 none */
-    uint8_t    vu_confirm;              /* PMR171_VU_CONFIRM: 1 lets txsw_drive_cal drive VHF/UHF from the
+    uint8_t    vu_confirm;              /* PMR171_VU_CONFIRM: bit 0 (2 m), bit 1 (70 cm) lets txsw_drive_cal drive VHF/UHF from the
                                            calibration; 0 refuses VHF/UHF as not known */
     uint16_t   src_on;                  /* keyup-exp-3: mask of the bit on src_exp the latch sets high before the code
                                            (0x0805cc0c) and again after the strobe high (0x0805cc5c; not when held):
@@ -101,6 +101,8 @@ unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
 unsigned txsw_vu_mode_refused(const txsw_row_t *r, uint32_t hz, uint8_t mode);
 /* fix-333-11: 1 when any V/UHF frequency of r from lo to hi (either order) is refused in mode: the same table over a span */
 unsigned txsw_vu_mode_refused_span(const txsw_row_t *r, uint32_t lo, uint32_t hi, uint8_t mode);
+/* vu-70-mend: 1 when any V/UHF frequency of r from lo to hi is shut for the SWR sweep, whatever modes are open there (TXSW_VU_SWEEP_OPEN) */
+unsigned txsw_vu_sweep_refused(const txsw_row_t *r, uint32_t lo, uint32_t hi);
 /* Steps 4-6, none while anything is missing: the source code, its strobe low, then (except on HF with
  * TXSW_SRC_CW) the wait and the strobe high, as the stock's latch 0x0805cc00; PB1 (HF) or PA9,
  * on HF PA9 too when source has TXSW_SRC_LINE and the row's hf_vu_pin is 1; the stock's exp 2 bits (txsw_exp2_stock); exp 1 bits 8-10 by source & 3

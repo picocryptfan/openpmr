@@ -48,6 +48,7 @@ typedef struct NoiseReduction // declaration
 
 
 NoiseReduction __MCHF_SPECIALMEM 	NR; // definition
+MultiModeBuffer_t __MCHF_SPECIALMEM mmb;    // the buffers between the audio interrupt and the noise reduction
 NoiseReduction2 NR2; // definition
 
 __IO int32_t NR_in_head = 0;
@@ -342,9 +343,8 @@ void AudioNr_HandleNoiseReduction()
 
         // inside here do all the necessary noise reduction stuff!!!!!
         // here are the current input samples:  input_buf->samples
-        // NR_output samples have to be placed here: fdv_iq_buff[NR.current_buffer_idx].samples
+        // NR_output samples have to be placed here: mmb.nr_audio_buff[NR.current_buffer_idx].samples
         // but starting at an offset of NR_FFT_SIZE as we are using the same buffer for in and out
-        // here is the only place where we are referring to fdv_iq... as this is the name of the used freedv buffer
 
         //profileTimedEventStart(ProfileTP8);
 

@@ -20,10 +20,11 @@
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_mainview_glue.h"   /* chan-draw: Pmr171MainView_Covered */
 #include "pmr171_uikeys_glue.h"     /* chan-draw-3: Pmr171UiKeys_TripUp */
+#include "pmr171_txswitch_glue.h"
+#include "txrefuse.h"
 #include "pmr171_crypt_glue.h"
 #include "pmr171_hop_glue.h"
 #include "pmr171_ft8_glue.h"
-#include "pmr171_fdv.h"
 #include "arena.h"
 #include "bank2.h"   /* BANK2_CODE: the receive side of the tick, in the main loop only */
 #include "sstv.h"
@@ -345,6 +346,10 @@ static void dec_open(uint8_t mode, uint32_t rate)
 }
 
 static uint8_t ob[328];                     /* OPROTO_PACKET_MAX */
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+DPK_NO(ob);                                 /* PEEK never reads it: a message after opening */
+#endif
 static uint16_t obn;
 static int opass;
 
@@ -432,12 +437,28 @@ static void sstv_send_close(void)
     __DSB();
 }
 
+uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c: split's TX VFO, XIT */
+void Pmr171TxRefuse_Note(uint8_t reason);   /* pmr171_txrefuse_glue.h */
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz);   /* pmr171_txcarrier_glue.c: 80 where the band sends the microphone's sound alone */
+/* vu-open: 80 where sideband keys for the microphone alone, 0 elsewhere, also where the band's own rule shuts sideband to every sound */
+static uint8_t sstv_mic_only(void)
+{
+    const uint32_t hz = Pmr171UiKeys_KeyUpHz();
+    return Pmr171TxSwitch_VuModeRefused(hz, ts.dmod_mode) ? 0u : Pmr171TxCarrier_OwnNo(hz);
+}
+
 int Pmr171Sstv_Send(int port, uint8_t action, uint8_t mode)
 {
     if (!action) { if (t_live(t_state)) t_state = OPROTO_SSTV_STOPPED; return 0; }
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_SSTV)) return OPE_TX_REFUSED;   /* Crypt on: SSTV isn't sealed */
     if (open_mode != DECRX_SSTV || !S || !ssb_now() || RadioManagement_IsTxDisabled()) return OPE_TX_REFUSED;
     if (t_state == OPROTO_SSTV_SENDING) return OPE_BUSY;
+    const int no = Pmr171TxSwitch_VuModeRefused(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode);   /* as FT8: the band's rule first (76 on 2 m, 70) */
+    const uint8_t own_no = sstv_mic_only();
+    if (no || own_no) {                         /* vu-open: as its key-up would say: not armed */
+        Pmr171TxRefuse_Note(no ? (uint8_t)txr_from_txp((txp_result_t)no) : own_no);
+        return OPE_TX_REFUSED;
+    }
     const struct sstv_mode *md = sstv_mode_get(mode);
     if (!md) return OPE_BAD_VALUE;
     if (!T) T = arena_take(SA, ARENA_SSTV, sizeof *T, 8u);
@@ -511,7 +532,10 @@ void Pmr171Sstv_PttStop(void)
 static void sstv_send_tick(void)
 {
     const bool on = ts.txrx_mode == TRX_MODE_TX;
-    const bool stop = t_gone || !ssb_now() || !T || Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_SSTV);
+    /* vu-open: armed elsewhere and tuned to where sideband is the microphone's alone, it would refuse the operator's voice (80): dropped */
+    const bool drop = t_state == OPROTO_SSTV_ARMED && !on && sstv_mic_only();
+    const bool stop = drop || t_gone || !ssb_now() || !T || Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_SSTV);
+    if (drop) Pmr171UiKeys_Note("SSTV dropped: mic only here");
     const uint8_t s = sstv_send_step(t_state, t_keyed && !t_next, t_done, on, stop, HAL_GetTick() - t_arm_ms);   /* firmware/sstv/sstv_send.h */
     t_state = s;
     if (!on) t_keyed = t_next = 0;
@@ -557,10 +581,6 @@ static BANK2_CODE void dec_rx_tick(void)
     const uint8_t cfg = wefax_cfg();      /* WeFax: a new lpm or IOC opens it again */
     if (open_mode && (want != open_mode || rate != open_rate || (open_mode == DECRX_WEFAX && cfg != w_cfg))) dec_close();
     if (!want) fail_mode = 0;
-#ifdef USE_FREEDV
-    static uint32_t fdv_gave;
-    if (fdv_gave != Pmr171Fdv700_Gave()) { fdv_gave = Pmr171Fdv700_Gave(); fail_mode = 0; }   /* FreeDV 700D gave the arena back */
-#endif
     if (!open_mode && want && rate && !(want == fail_mode && rate == fail_rate && (want != DECRX_WEFAX || cfg == fail_cfg))) dec_open(want, rate);
     if (!open_mode) return;
 

@@ -80,6 +80,7 @@ Counts on the check's lists (8 Dec, main 6b6f10b4): held 11 store fields and 2 f
 - Other UHSDR boards keep UHSDR's levels (`eepromcal_power_steps`, by model id).
 - Not a setting: the store's mark `PMR171_PWRTAB_MARK` (995), which of 10 m's power table points are to be measured again (points from before #318, when FM there took another path). The radio sets it once and clears a point's bit when that point is measured.
 - Not a setting: the store's marker `PMR171_PWR_STEPS` (816), how the store holds the power (0 UHSDR's levels, 1 steps 1-20 from power-steps-2's builds, 2 steps 1-25), read once at start to carry an older store over to steps. STATE's 0.1 W field stays for old clients: `docs/protocol.md` (1.6).
+- No row of its own: `PMR171_VU_W` (503), the power in watts on 2 m (low byte) and 70 cm (high byte), in 0.1 W, 0 where none is set. The Power in watts row and the power keys set it while the radio is on those bands, and HF keeps its own figure (vu-watts).
 
 ## Key panel rows removed (dead-keys, 10 Dec 2026)
 Rows in the key panels (`firmware/uikeys/uikeys.c`) that had nothing behind them; brief `docs/briefs/dead-keys.md`.
@@ -124,3 +125,7 @@ Settings › System's "Freq. calibration" (id 75, UHSDR's frequency calibration,
 
 ## 10 and 17 m bias row, in the bench image only (bias-offset, 25 Dec 2026)
 - "10 and 17 m bias" (off, half, full; key 0x1000 + 64, no store id): Settings › Transmit of `tools/build-uhsdr.sh firmware-pmr171-devbias`, in no other image. It raises the pre-PA bias toward the radio's own 80 m value, for bench rows on a dummy load. Not in a release because the heat and the watts it gives are not read yet (`docs/reports/bias-offset.md`). Off at every start, never saved.
+
+## FreeDV's rows and mode, removed (freedv-out, 28 Dec 2026)
+- "FreeDV mode" (key 0x1000 + 6), "FreeDV squelch" (store id 562) and "FreeDV SNR squelch" (key 0x1000 + 7), with the FreeDV panel on MODE hold and UHSDR's own FreeDV menu rows. FreeDV is out of the firmware (@picocryptfan, 27 Dec 2026: "You can remove freedv as it will never be on the radio"); its stations use RADE, planned for the companion app. The two keys and the store id are never used again.
+- "Mode" choice 9 was FreeDV: it keeps its number, is named "-", is stepped over and is refused when set. A radio left in FreeDV starts in plain LSB or USB, the side it had.

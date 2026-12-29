@@ -38,7 +38,6 @@
 
 #include "uhsdr_hw_i2c.h"
 
-#include "freedv_uhsdr.h"
 // SI570 control
 #include "osc_interface.h"
 #include "codec.h"
@@ -69,7 +68,6 @@
 #include "pmr171_hop_glue.h"
 #include "pmr171_crypt_clear.h"
 #endif
-#include "pmr171_fdv.h"   // freedv-tail: Pmr171Fdv_Ready, asked with or without the USB link
 #include "pmr171_txrefuse_glue.h"
 uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): split's TX VFO, XIT */
 #include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_TxOff
@@ -521,9 +519,7 @@ const pa_info_t mchf_pa =
 const digital_mode_desc_t digimodes[DigitalMode_Num_Modes] =
 {
     { "DIGITAL" , true },
-#ifdef USE_FREEDV
-    { "FreeDV"  , true },
-#endif
+    { "-"       , false },     // DigitalMode_Gone1
     { "RTTY"    , true },
     { "BPSK"    , true },
 };
@@ -1104,11 +1100,7 @@ bool RadioManagement_IsTxAtZeroIF(uint8_t dmod_mode, uint8_t digital_mode)
                 dmod_mode == DEMOD_CW ||
                 (dmod_mode == DEMOD_DIGI &&
                     (
-#ifdef USE_FREEDV
-                            digital_mode == DigitalMode_FreeDV
-#else
                             false
-#endif
                             || is_demod_psk()
 #ifdef USE_RTTY_PROCESSOR
                             || is_demod_rtty()
@@ -1131,7 +1123,7 @@ uint32_t RadioManagement_Dial2TuneFrequency(const uint32_t dial_freq, uint8_t tx
 
     // Offset dial frequency if the RX/TX frequency translation is active and we are not transmitting in mode which
     // does not use frequency translation, this permits to use the generated I or Q channel as audio sidetone
-    // that is right now RTTY, FreeDV, CW, BPSK
+    // that is right now RTTY, CW, BPSK
     if(txrx_mode != TRX_MODE_TX || RadioManagement_IsTxAtZeroIF(ts.dmod_mode, ts.digital_mode) == false)
     {
         tune_freq += AudioDriver_GetTranslateFreq();
@@ -1195,7 +1187,7 @@ int32_t Pmr171UiKeys_XitHz(void);          // pmr171_uikeys_glue.c: R/X's XIT, 0
 static bool radioManagement_rx_lo_stale;   // a tune while transmitting: ts.tune_freq moved on, the receive LO didn't
 #endif
 
-static volatile uint32_t tx_offs; // freedv-tail: TX-offs asked and not yet taken that end TX at once: all but a plain release (RadioManagement_Released)
+static volatile uint32_t tx_offs; // TX-offs asked and not yet taken that end TX at once: all but a plain release (RadioManagement_Released)
 bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8_t txrx_mode)
 {
     // everything else uses main VFO frequency
@@ -1264,7 +1256,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             }
             else
             {
-                RadioManagement_Request_TxOff(); // a stop, never a release: no last words (freedv-tail)
+                RadioManagement_Request_TxOff(); // a stop, never a release
                 tx_offs |= PTTPIN_STOP_REFUSED; // and whoever holds the PTT (HandlePttOnOff)
             }
             if ((off_band || chan_off || spur) && ts.txrx_mode == TRX_MODE_RX && !is_splitmode())
@@ -1620,7 +1612,7 @@ void RadioManagement_Pmr171TxRecheck(void)
     }
     else
     {
-        RadioManagement_Request_TxOff(); // a stop, never a release: no last words (freedv-tail)
+        RadioManagement_Request_TxOff(); // a stop, never a release
         tx_offs |= PTTPIN_STOP_REFUSED; // and whoever holds the PTT (HandlePttOnOff)
     }
 }
@@ -1834,6 +1826,13 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #endif
     if(txrx_mode == TRX_MODE_TX)
     {
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+        if (ts.txrx_mode != TRX_MODE_TX)
+        {
+            // own-source: once a key-up, before its checks and before the codec: both ask for the source (vu-open: 80). A refusal drops it below
+            pmr171_own_src = tune_mode ? 0 : Pmr171Ft8_OwnKeyUp();
+        }
+#endif
         // FIXME: Not very robust code, make sure Validate always returns TUNE_IMPOSSIBLE in case of issues
         tx_ok = RadioManagement_ValidateFrequencyForTX(tune_new) != OSC_TUNE_IMPOSSIBLE;
 #ifdef PMR171_BOARD
@@ -1950,7 +1949,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #ifdef PMR171_CAT
             CatDriver_DropPtt();
 #endif
-            why = vu_no; // 80, 81 or 70
+            why = vu_no; // 80, 81 or 70; vu-watts-3: 83, the Watt protection under what the band needs
         }
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
         else if (Pmr171VuBench_Wait(tune_new)) // the bench image: 30 s between V/UHF key-ups
@@ -2005,25 +2004,13 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             why = TXR_HOP; // the app sees HOP_STATE on too
         }
         else if (ts.dmod_mode == DEMOD_DIGI && Pmr171Crypt_ClearRefuse(
-#ifdef USE_FREEDV
-                    ts.digital_mode == DigitalMode_FreeDV ? PMR171_CRYPT_NO_VOICE :
-#endif
-                    PMR171_CRYPT_NO_DIGI)) // Crypt on: FreeDV, PSK and RTTY aren't sealed; nothing keys
+                    PMR171_CRYPT_NO_DIGI)) // Crypt on: PSK and RTTY aren't sealed; nothing keys
         {
             tx_ok = false;
             ts.ptt_req = false;
             CatDriver_DropPtt();
             why = TXR_CRYPT; // the reason in the strip
         }
-#ifdef USE_FREEDV
-        else if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_FreeDV && !Pmr171Fdv_Ready()) // flash-700d: 700D without its codebooks; nothing keys
-        {
-            tx_ok = false;
-            ts.ptt_req = false;
-            CatDriver_DropPtt();
-            why = Pmr171Fdv700_Why() ? TXR_FDV_SHUT : TXR_BUSY; // shut, or the pass before it opens
-        }
-#endif
 #endif
         if (!tx_ok)
         {
@@ -2084,9 +2071,6 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             // We mute the audio BEFORE we activate the PTT.
             // This is necessary since U3 is switched the instant that we do so,
             // rerouting audio paths and causing all sorts of disruption including CLICKs and squeaks.
-#if defined(PMR171_BOARD) && defined(PMR171_CAT)
-            pmr171_own_src = tune_mode ? 0 : Pmr171Ft8_OwnKeyUp(); // own-source: before anything below asks for the source
-#endif
             Codec_PrepareTx(ts.txrx_mode); // 5ms
 #ifdef PMR171_BOARD
             codec_tx = true;
@@ -2468,7 +2452,7 @@ void RadioManagement_SetDemodMode(uint8_t new_mode)
     if (new_mode == DEMOD_DIGI)
     {
         // pmr171: DigitalMode_None stays: DIGI with no codec, the audio to and from the USB sound card
-        // (UHSDR made it the first codec, FreeDV, so DIGI fell to FreeDV)
+        // (UHSDR made it the first codec)
         RadioManagement_ChangeCodec(ts.digital_mode,1);
     }
     else if (ts.dmod_mode == DEMOD_DIGI)
@@ -2476,7 +2460,7 @@ void RadioManagement_SetDemodMode(uint8_t new_mode)
             RadioManagement_ChangeCodec(ts.digital_mode,0);
             // FIXME:  Maybe we should better handle the
             // mode switching centrally for all modes
-            AudioNr_Prepare(); // prepare AudioNr for use after FreeDV using the same buffer
+            AudioNr_Prepare(); // the noise reduction starts clean
     }
 
 #ifdef PMR171_BOARD
@@ -2870,55 +2854,8 @@ static bool RadioManagement_TypedTxHeld(void)
 }
 #endif
 #ifdef PMR171_BOARD
-/* freedv-tail: a plain release in FreeDV doesn't cut what is still on its way out: two frames coded and a part frame,
- * 320 to 480 ms of speech in 700D. TX stays on while they go out, FDV_TAIL_MAX_MS at most. Everything else that ends TX
- * ends it at once, here too: it is asked for the same way as before, and only a release says it is one. */
+/* Everything that ends TX ends it at once; only a plain release says it is one (RadioManagement_Released). */
 static uint8_t released_by;     // RadioManagement_Released's by, of the last one
-static bool tail_on;            // TX is up only for the over's last words
-#if defined(USE_FREEDV) && !defined(PMR171_RX_ONLY)
-#define FDV_TAIL_MAX_MS() ((uint32_t)FreeDV_Audio_Get_FrameLen() * 3u / 8u + 10u)   // three frames; looked at every 10 ms, so under 0.5 s in 700D
-static uint32_t tail_ms;
-
-static bool RadioManagement_TailMay(void)   // asked each pass: TX lock, the TX range, a mode change
-{
-    return ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_FreeDV && ts.dvmode && ts.tune == false
-            && ts.tx_audio_source != TX_AUDIO_DIGIQ && Pmr171Fdv_Ready() && Pmr171PttStop_Drops() == false
-            && RadioManagement_IsTxDisabled() == false && Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) == TXP_OK;
-}
-
-// true: the unkey asked for (line_up: by a PTT line let go) waits for the last words
-static bool RadioManagement_TailStarts(bool line_up)
-{
-    const uint32_t primask = __get_PRIMASK();
-    __disable_irq(); // a stop from an interrupt is before this, and ends TX now, or after it, and is seen at the next pass
-    const bool plain = ts.tx_stop_req ? tx_offs == 0u : (line_up && line_tx);
-    tail_on = plain && RadioManagement_TailMay();
-    if (tail_on)
-    {
-        if (ts.tx_stop_req == false)
-        {
-            released_by = 0;
-        }
-        ts.tx_stop_req = false;
-        tail_ms = HAL_GetTick();
-        fdv_tail = FDV_TAIL_CODE;
-    }
-    __set_PRIMASK(primask);
-    return tail_on;
-}
-
-// true: the last words are still going out
-static bool RadioManagement_TailRuns(void)
-{
-    const uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-    const bool stop = ts.tx_stop_req && tx_offs != 0u;
-    ts.tx_stop_req = stop;   // a release sent twice changes nothing
-    __set_PRIMASK(primask);
-    return stop == false && ts.ptt_req == false && fdv_tail != FDV_TAIL_SENT
-            && HAL_GetTick() - tail_ms < FDV_TAIL_MAX_MS() && RadioManagement_TailMay();
-}
-#endif
 
 /* Right after a TX-off request, from the same place: it was a plain release, the PTT let go. by: 0 at the radio, or 1 + the
  * link it came on (enum cat_iface). A request with no such call after it ends TX at once. */
@@ -2934,18 +2871,13 @@ void RadioManagement_Released(uint8_t by)
     __set_PRIMASK(primask);
 }
 
-bool RadioManagement_TailOn(void)
-{
-    return tail_on && ts.txrx_mode == TRX_MODE_TX;
-}
-
-// the PTT is let go and TX is still up: the last words go out, or the handler hasn't taken the release yet
+// the PTT is let go and TX is still up: the handler hasn't taken the release yet
 bool RadioManagement_LettingGo(void)
 {
-    return RadioManagement_TailOn() || (ts.txrx_mode == TRX_MODE_TX && ts.tx_stop_req && tx_offs == 0u);
+    return ts.txrx_mode == TRX_MODE_TX && ts.tx_stop_req && tx_offs == 0u;
 }
 
-// a stop that asks for no TX off when nothing sends (ESC, the app's Stop, the take-back key): no last words after it
+// a stop that asks for no TX off when nothing sends (ESC, the app's Stop, the take-back key)
 void RadioManagement_TailStop(void)
 {
     if (RadioManagement_LettingGo())
@@ -2954,7 +2886,7 @@ void RadioManagement_TailStop(void)
     }
 }
 
-// link by (1 + enum cat_iface) went: the last words of an over it had keyed don't go on without it
+// link by (1 + enum cat_iface) went: a release it had asked for is a stop
 void RadioManagement_TailLinkGone(uint8_t by)
 {
     if (RadioManagement_LettingGo() && released_by == by)
@@ -2982,10 +2914,6 @@ void RadioManagement_HandlePttOnOff()
     }
 #endif
 #ifdef PMR171_BOARD
-    if (ts.txrx_mode != TRX_MODE_TX || ts.tune)
-    {
-        tail_on = false; // TX went off some other way
-    }
     // refused-held: the TX check, asked again while keyed, said no (a retune, TX lock, the TX range), in a pass that couldn't
     // switch: every retune is in one. It ends TX before anything below asks who holds the PTT or is asked anew: as in a pass
     // that can switch, with no last words and no closing tone. A PTT still held keys nothing until it is let go
@@ -3123,20 +3051,6 @@ void RadioManagement_HandlePttOnOff()
         __set_PRIMASK(over_primask);
 #endif
 #endif
-#if defined(PMR171_BOARD) && defined(USE_FREEDV) && !defined(PMR171_RX_ONLY)
-        if (tail_on)
-        {
-            if (RadioManagement_TailRuns() == false)
-            {
-                // sent, stopped or too long. A key-up asked for meanwhile stays asked: a new over, at the next pass, through
-                // every check
-                tail_on = false;
-                RadioManagement_SwitchTxRx(TRX_MODE_RX,false);
-                ptt_break_timer = PTT_BREAK_IDLE;
-            }
-            return;
-        }
-#endif
         // we are asked to start TX
         bool refused = false; // cat-ptt-refused: asked on this pass, and it neither keyed nor waits
         if(ts.ptt_req)
@@ -3245,13 +3159,6 @@ void RadioManagement_HandlePttOnOff()
                     const bool line_up = pttpin_release(&ptt_break_timer, Board_PttDahLinePressed(), ptt_clock);
                     if (line_up || ts.tx_stop_req == true)
                     {
-#if defined(USE_FREEDV) && !defined(PMR171_RX_ONLY)
-                        if (RadioManagement_TailStarts(line_up))
-                        {
-                            ptt_break_timer = PTT_BREAK_IDLE;
-                            return; // still TX: the request is taken, a newer one stays
-                        }
-#endif
 #ifndef PMR171_RX_ONLY
                         if (over_end && Pmr171PttStop_Drops() == false)
                         {
@@ -3386,7 +3293,6 @@ bool RadioManagement_IsApplicableDemodMode(uint32_t demod_mode)
 #ifndef PMR171_BOARD   /* sideband-free (#72): on the PMR-171 only the user's pick sets the DIGI side, never this check */
         if((ts.lsb_usb_auto_select) && retval == true)       // is auto-select LSB/USB mode enabled AND mode-skip NOT enabled?
         {
-            // TODO: this is only true for FreeDV, but since we have only FreeDV...
             ts.digi_lsb = RadioManagement_SSB_AutoSideBand(df.tune_new) == DEMOD_LSB;
             // is this a voice mode, subject to "auto" LSB/USB select?
         }
@@ -3884,3 +3790,9 @@ uint64_t RadioManagement_Transverter_GetFreq(const uint32_t dial_freq, const uin
 
     return dial_freq * ts.xverter_mode + offset_offset * offset_multiplier;
 }
+
+#ifdef PMR171_DEV_PEEK
+#include "../pmr171/pmr171_devpeek_glue.h"
+/* PEEK never reads these: the coupling factors, this unit's calibration */
+DPK_NO(swrm);
+#endif

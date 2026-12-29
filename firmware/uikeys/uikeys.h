@@ -55,7 +55,7 @@ enum uk_act {
 enum uk_panel {
     UK_P_NONE = 0, UK_P_BAND, UK_P_CW, UK_P_SPLIT, UK_P_CTCSS, UK_P_AF, UK_P_RF, UK_P_USBA,
     UK_P_RIT, UK_P_SPAN, UK_P_DSP, UK_P_PA, UK_P_MODES,
-    UK_P_M_SSB, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_FDV, UK_P_M_WSPR, UK_P_M_DIGI,   /* each mode's settings: right on its Modes row */
+    UK_P_M_SSB, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_WSPR, UK_P_M_DIGI,   /* each mode's settings: right on its Modes row */
     UK_P_KEYDIR,   /* menus-fix: MENU held on the main screen, what every key does (uk_keydir); no rows of its own */
     UK_PANELS
 };
@@ -149,7 +149,7 @@ uint32_t uk_step_kept(uint32_t hz);
  * value is stored here only and drawn marked. A bound row's range and step are
  * rxpanel's or cwpanel's (test_uikeys holds them equal); the glue loads its value from
  * UHSDR when the panel opens and applies it on each change. */
-enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW, UK_SRC_SPEC, UK_SRC_MENU, UK_SRC_NOTE, UK_SRC_FDV, UK_SRC_PWR, UK_SRC_RXO, UK_SRC_SET };
+enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW, UK_SRC_SPEC, UK_SRC_MENU, UK_SRC_NOTE, UK_SRC_PWR, UK_SRC_RXO, UK_SRC_SET };
 /* UK_SRC_RXO rows (dead-keys): the RIT and XIT offsets in Hz (uk_rx_t), the stock's value x 20 Hz,
  * -60..60 (docs/stock-firmware.md, R/X long; CAT 0x2A and 0x2C). */
 enum uk_rxo_ctl { UK_RXO_RIT = 0, UK_RXO_XIT };
@@ -180,9 +180,6 @@ int32_t uk_pwr_next(int dir);
  * RadioManagement_PowerStepSet and set with RadioManagement_SetPowerStep, the setter the
  * link's STATE_SET uses: every TX rule and protection applies as to a change from the app. */
 enum uk_pwr_ctl { UK_PWR_STEP = 0 };
-/* UK_SRC_FDV rows: UHSDR's FreeDV settings (freedv_conf: the submode, the squelch on or off
- * and its SNR level), read and set through the fork's freedv_uhsdr.c. */
-enum uk_fdv_ctl { UK_FDV_SUB = 0, UK_FDV_SQL, UK_FDV_LVL };
 /* UK_SRC_MENU rows: one of UHSDR's menu items (ctl: a uk_menu_item), stepped through the
  * item's own handler as SET's UHSDR menu and the web app's Settings step it; the radio shows
  * the menu's own text. UK_SRC_NOTE: one line of text, nothing behind it to change. */
@@ -216,8 +213,8 @@ void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n);
  * row. FT8, JS8 and WSPR are USB with config id 523 on (WSPR is 7); RTTY and PSK31 are UHSDR's
  * DIGI with that submode, DIGI is UHSDR's DIGI with none (the audio to and from the USB sound card).
  * A uk_mode is also its bit in the stored mask (id 553, the old press list), so a mode's number
- * never changes and a new mode takes the next free bit: FreeDV is bit 9, WSPR bit 10, DIGI bit 11.
- * The list's order (DIGI and FreeDV after FM, WSPR after FT8) is uk_mode_list, apart from the numbers.
+ * never changes and a new mode takes the next free bit: bit 9 was FreeDV (freedv-out: its number stays taken, is never offered and never set), WSPR bit 10, DIGI bit 11.
+ * The list's order (DIGI after FM, WSPR after FT8) is uk_mode_list, apart from the numbers.
  * The sideband picks (store ids 992-994, sb-poweroff) are packed by these numbers too: add new modes at the end only. */
 enum uk_mode { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_RTTY, UK_MD_PSK,
                UK_MD_FT8, UK_MD_JS8, UK_MD_FDV, UK_MD_WSPR, UK_MD_DIGI,
@@ -226,11 +223,12 @@ enum uk_mode { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_RTTY, U
 _Static_assert(UK_MD_RTTY == 5 && UK_MD_PSK == 6 && UK_MD_FT8 == 7 && UK_MD_DIGI == 11 && UK_MD_WEFAX == 19 && UK_MODES == 20,
                "uk_mode numbers are stored (id 553, the sideband picks 992-994): add new modes at the end only");
 extern const char *const uk_mode_name[UK_MODES];   /* by uk_mode */
-extern const uint8_t uk_mode_list[UK_MODES];       /* the list's row -> uk_mode: the press order */
+#define UK_MODE_ROWS (UK_MODES - 1u)               /* every mode but UK_MD_FDV */
+extern const uint8_t uk_mode_list[UK_MODE_ROWS];     /* the list's row -> uk_mode: the press order */
 unsigned uk_mode_row(unsigned m);                  /* uk_mode -> its row, 0 for one not in the list */
 /* mode-list-hide: the Modes list leaves out each mode whose "on Mode" row is off (CW and Digital on Mode,
  * UHSDR's DEMOD_*_DISABLE bits, as UHSDR's Mode key skips them; am-fm-always: AM always shown, its row hidden). uk_mode_hidden gives their bits (bit m:
- * uk_mode m); Digital is the modes the Mode key sets as UHSDR's DIGI (DIGI, RTTY, PSK31, FreeDV:
+ * uk_mode m); Digital is the modes the Mode key sets as UHSDR's DIGI (DIGI, RTTY, PSK31:
  * pmr171_modekey_glue.c). The glue sets mode_hide before a press; uk_modes_open keeps the mode heard in
  * the list even when hidden. CAT, the link and the app still set any mode. FM on Mode doesn't steer
  * this list (its row is hidden: fm-recall); SAM is not in it (its row is hidden: mode-rows). */
@@ -253,7 +251,7 @@ unsigned uk_mode_of(unsigned base, uint8_t v523);
 int uk_sb_mode(unsigned m);
 /* sideband-free part 3: where mode m keeps its sideband. UK_SB_DMOD: the demod, LSB or USB (the codecs
  * and the decoders on SSB audio: NavTex, DSC on HF, Feld Hell, SSTV, WeFax, mirrored on LSB); UK_SB_DIGI:
- * UHSDR's ts.digi_lsb (RTTY, PSK, and since sb-digi plain DIGI and FreeDV, each its own pick); UK_SB_NONE: no sideband (AM, FM, APRS, and CW, its own mode with no
+ * UHSDR's ts.digi_lsb (RTTY, PSK, and since sb-digi plain DIGI, each its own pick); UK_SB_NONE: no sideband (AM, FM, APRS, and CW, its own mode with no
  * sideband choice: sideband-free round 5). */
 enum { UK_SB_NONE = 0, UK_SB_DMOD, UK_SB_DIGI };
 int uk_sb_kind(unsigned m);
@@ -264,6 +262,14 @@ void uk_sb_note(uint8_t *mem, unsigned m, int lsb);
 #define UK_SB_KEEP_IDS 3u
 void uk_sb_keep(uint16_t *keep, const uint8_t *mem);
 void uk_sb_restore(uint8_t *mem, const uint16_t *keep);
+/* sb-pick (28 Dec 2026): a side set by hand at hz is kept, on every band, only when it isn't the recommended one there
+ * (uk_sb_rec); the recommended side clears the mode's pick. 1 kept, 0 none now.
+ * A pick saved by a build before this rule can be the recommended side itself: uk_sb_old, after uk_sb_restore, gives
+ * those modes (a bit per uk_mode). uk_sb_mark, after uk_sb_keep, marks the others in LSB's pair of the first id, which
+ * no build reads as a side: bit 0 SSTV, bit 1 RTTY, the two modes whose recommended side differs by band. */
+int uk_sb_hand(uint8_t *mem, unsigned m, int lsb, uint32_t hz);
+uint32_t uk_sb_old(const uint8_t *mem, const uint16_t *keep);
+void uk_sb_mark(uint16_t *keep, const uint8_t *mem, uint32_t old);
 int uk_sb_flip(unsigned was, int lsb_now, unsigned m);
 /* sideband-auto (the owner, 21 Dec 2026: "Set the side band automatically for the default or recommended side
  * band for each band and mode"): the one table of the recommended side, keyed by mode (a bit per uk_mode) and

@@ -25,6 +25,7 @@ why=$("$(dirname "$0")/not-test-image.sh" "$bin" 2>&1) || die "refused: $why"
 version=$(python3 -I - "$bin" "$man" <<'PY'
 import hashlib, json, re, sys
 b = open(sys.argv[1], 'rb').read()
+if b'PMR171_DEV_PEEK' in b: sys.exit('refused: FW-NEW.bin is a development build (PEEK reads its RAM)')
 try: m = json.load(open(sys.argv[2]))
 except Exception as e: sys.exit('refused: manifest.json is not JSON: %s' % e)
 for k, t in (('version', str), ('size', int), ('sha256', str), ('model', str), ('variant', str)):

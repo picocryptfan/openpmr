@@ -67,7 +67,7 @@ int main(void)
 #endif
         for (int again = 0; again < 2; again++) {    /* and at a second HELLO of the same start */
             hello(seq++);
-            CHECK(ack_caps2 == (OPROTO_CAP2_DIAG | (new_store ? OPROTO_CAP2_STORE : 0u) | tune));
+            CHECK(ack_caps2 == (OPROTO_CAP2_DIAG | OPROTO_CAP2_HAND | (new_store ? OPROTO_CAP2_STORE : 0u) | tune));
             watts_here = 1;                 /* watts-app */
             CHECK(caps2_now() == (ack_caps2 | OPROTO_CAP2_WATTS) && OPROTO_CAP2_WATTS == 32u);
             watts_here = 0;

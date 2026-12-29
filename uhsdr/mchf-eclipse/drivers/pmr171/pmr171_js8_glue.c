@@ -19,6 +19,7 @@
 #include "uhsdr_board.h"
 #include "ui_configuration.h"   /* PMR171_JS8_INFO_IDS */
 #include "radio_management.h"
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz);   /* pmr171_txcarrier_glue.c: 80 where the band sends the microphone's sound alone */
 uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): the TX dial plus XIT */
 #ifndef PMR171_RX_ONLY
 #include "audio_driver.h"
@@ -602,6 +603,11 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
         Pmr171TxRefuse_Note(txr_from_txp((txp_result_t)vu_no));   /* vu-2m-fix: 76 on 2 m; fix-333-11 (review-333-4 L2): the chain's 70 before a run starts, as FT8 */
         return OPE_TX_REFUSED;
     }
+    const uint8_t own_no = Pmr171TxCarrier_OwnNo(Pmr171UiKeys_KeyUpHz());
+    if (own_no) {                               /* vu-open: 80, sideband there is the microphone's alone */
+        Pmr171TxRefuse_Note(own_no);
+        return OPE_TX_REFUSED;
+    }
     char text[JS8_TEXT_LEN], call[12], grid[5];
     const bool cut = panel && !RUN.autoreply && RUN.run != JS8R_IDLE;
     if (js8_from_utf8(t, n, text, sizeof text) < 0) return OPE_BAD_VALUE;
@@ -634,9 +640,12 @@ const char *Pmr171Js8_PanelSend(uint8_t how, const char *text, uint16_t hz)
     if (RUN.run != JS8R_IDLE || keyed_now()) return "Not while sending";
     if (!ssb_now()) return "Needs USB or LSB";
     /* now, not at the slot; the key-up asks each again */
-    const txp_result_t p = Pmr171TxPolicy_Check(txp_tx_hz(tx_dial(), Pmr171UiKeys_XitHz()), ts.dmod_mode);
+    const uint32_t key_hz = txp_tx_hz(tx_dial(), Pmr171UiKeys_XitHz());
+    const txp_result_t p = Pmr171TxPolicy_Check(key_hz, ts.dmod_mode);
     if (RadioManagement_IsTxDisabled()) return txr_text(p == TXP_REFUSED_TX_LOCK ? TXR_TX_LOCK : TXR_TX_DISABLED);
     if (p != TXP_OK) return txr_text(txr_from_txp(p));
+    const uint8_t own_no = Pmr171TxCarrier_OwnNo(key_hz);
+    if (own_no) return txr_text((txr_reason_t)own_no);
     const txpr_reason_t held = (txpr_reason_t)Pmr171TxProtect_KeyUpAnswer();   /* a trip's hold, a hot PA: nothing marked */
     if (held != TXPR_OK) return txr_text(txr_from_txpr(held));
     panel_txr = pmr171_txr_count;

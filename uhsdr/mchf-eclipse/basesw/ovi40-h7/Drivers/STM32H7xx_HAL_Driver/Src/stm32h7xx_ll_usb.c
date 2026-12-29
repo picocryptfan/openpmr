@@ -1431,6 +1431,7 @@ HAL_StatusTypeDef USB_HC_StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_HCTypeDe
   uint16_t num_packets = 0;
   uint16_t max_hc_pkt_count = 256;
   uint32_t tmpreg = 0;
+  uint32_t size;
     
   if((USBx != USB2_OTG_FS) && (hc->speed == USB_OTG_SPEED_HIGH))
   {
@@ -1461,13 +1462,11 @@ HAL_StatusTypeDef USB_HC_StartXfer(USB_OTG_GlobalTypeDef *USBx, USB_OTG_HCTypeDe
   {
     num_packets = 1;
   }
-  if (hc->ep_is_in)
-  {
-    hc->xfer_len = num_packets * hc->max_packet;
-  }
-  
+  /* The port wants whole packets of what comes in; xfer_len stays what was asked for */
+  size = hc->ep_is_in ? (uint32_t)num_packets * hc->max_packet : hc->xfer_len;
+
   /* Initialize the HCTSIZn register */
-  USBx_HC(hc->ch_num)->HCTSIZ = (((hc->xfer_len) & USB_OTG_HCTSIZ_XFRSIZ)) |\
+  USBx_HC(hc->ch_num)->HCTSIZ = ((size & USB_OTG_HCTSIZ_XFRSIZ)) |\
     ((num_packets << 19) & USB_OTG_HCTSIZ_PKTCNT) |\
       (((hc->data_pid) << 29) & USB_OTG_HCTSIZ_DPID);
   
@@ -1631,6 +1630,21 @@ HAL_StatusTypeDef USB_DoPing(USB_OTG_GlobalTypeDef *USBx , uint8_t ch_num)
   * @param  USBx : Selected device
   * @retval HAL state
   */
+/* usb-a-wait: the two flushes of a stop, 0.5 ms each at most. Each takes eight clocks (RM0433, OTG_GRSTCTL), after the packet
+ * under way: the longest here is 64 bytes at 12 Mb/s or 8 bytes at 1.5 Mb/s, both under 0.2 ms. USB_FlushTxFifo and
+ * USB_FlushRxFifo look 200,000 times, with no limit in time. The looks are counted too, should the clock not run */
+static void USB_StopFlush(USB_OTG_GlobalTypeDef *USBx, uint32_t set, uint32_t flag)
+{
+  const uint32_t from = DWT->CYCCNT;
+  uint32_t count = 0;
+
+  USBx->GRSTCTL = set;
+  while ((USBx->GRSTCTL & flag) == flag && ++count < 200000U
+         && (DWT->CYCCNT - from) < SystemCoreClock / 2000U)
+  {
+  }
+}
+
 HAL_StatusTypeDef USB_StopHost(USB_OTG_GlobalTypeDef *USBx)
 {
   uint8_t i;
@@ -1640,8 +1654,8 @@ HAL_StatusTypeDef USB_StopHost(USB_OTG_GlobalTypeDef *USBx)
   USB_DisableGlobalInt(USBx);
   
     /* Flush FIFO */
-  USB_FlushTxFifo(USBx, 0x10);
-  USB_FlushRxFifo(USBx);
+  USB_StopFlush(USBx, USB_OTG_GRSTCTL_TXFFLSH | (0x10U << 6), USB_OTG_GRSTCTL_TXFFLSH);   /* 0x10: all of them */
+  USB_StopFlush(USBx, USB_OTG_GRSTCTL_RXFFLSH, USB_OTG_GRSTCTL_RXFFLSH);
   
   /* Flush out any leftover queued requests. */
   for (i = 0; i <= 15; i++)

@@ -66,6 +66,8 @@ static int wills;   /* scan-remote-stop: a split the program sets ends a scan; a
 #define PMR171_RK_SPLIT 0x01u
 static void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v) { (void)v; wills += what == PMR171_RK_SPLIT; }
 static void UiAction_ToggleVfoAB(void) { vfo_calls++; }
+static void Pmr171ModeKey_ProgSide(void) { }   /* sb-pick: test_modeset_glue runs the real ones */
+static void Pmr171ModeKey_Prog(int on) { (void)on; }
 static void UiDriver_SetSplitMode(bool on) { (void)on; split_calls++; }
 
 /* the FT-817 driver's case, with SetDemodMode counted (the real one is tested on its own below) */

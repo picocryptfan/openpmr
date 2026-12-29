@@ -408,8 +408,12 @@ int Pmr171Cat_ModeApply(const struct cat_rsel *want, int digi_named)
     ts.digi_lsb = now.digi_lsb;       /* sideband-free: never the auto side; a side CAT or the link names is the user's pick */
     if (!digi_named)
         w.digi_lsb = now.digi_lsb;    /* none named: the side stays the user's */
-    if (!cat_rsel_set(&now, &w, 1))   // am-fm-translation: FM always; SetDemodMode turns the I/Q shift on when it is off
+    const int names = digi_named || w.mode == CAT_RM_LSB || w.mode == CAT_RM_USB;   /* sb-pick: the set names a side */
+    if (!cat_rsel_set(&now, &w, 1)) {   // am-fm-translation: FM always; SetDemodMode turns the I/Q shift on when it is off
+        if (names && now.mode == w.mode)
+            Pmr171ModeKey_ProgSide();   /* the side in use already: held all the same */
         return 0;
+    }
     const uint8_t d = Pmr171Cat_ModeDemod(now.mode);
     const int into_digi = d == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI;
     if (into_digi)
@@ -419,6 +423,10 @@ int Pmr171Cat_ModeApply(const struct cat_rsel *want, int digi_named)
     if (into_digi && !digi_named)
         Pmr171ModeKey_DigiStart();   /* sb-digi: plain DIGI's own pick, USB until one, never a side another mode left */
     RadioManagement_SetDemodMode(d);
+    if (names)
+        Pmr171ModeKey_ProgSide();   /* sb-pick: remembered by the user's rule, at the dial it was set at, and held */
+    else
+        (void)Pmr171ModeKey_Now();
     return 1;
 }
 
@@ -498,7 +506,7 @@ static void glue_set_mode(uint8_t a_mode, uint8_t b_mode)
     Pmr171Cat_ModeNow(ts.dmod_mode, &s);
     if (cat_rsel_from_cat(on_b ? b_mode : a_mode, &s) && Pmr171Cat_ModeTaken(&s))
         (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE);   /* scan-remote-stop: a refused mode ends no scan */
-    const uint8_t was = ts.dmod_mode, oth_was = other_vfo()->decod_mode;
+    const uint8_t oth_was = other_vfo()->decod_mode;
     Pmr171Cat_ModeNow(other_vfo()->decod_mode, &s);
     if (cat_rsel_from_cat(on_b ? a_mode : b_mode, &s))
         other_vfo()->decod_mode = Pmr171Cat_ModeDemod(s.mode);
@@ -506,12 +514,14 @@ static void glue_set_mode(uint8_t a_mode, uint8_t b_mode)
     Pmr171Cat_ModeNow(ts.dmod_mode, &s);   /* cat-modes: the link's rule (cat_mode_applies), AM included */
     if (!cat_rsel_from_cat(on_b ? b_mode : a_mode, &s))
         return;
+    /* Hamlib sends both VFOs' modes: only the other one's new is no set of this one's */
+    if (ts.dmod_mode == Pmr171Cat_ModeDemod(s.mode) && other_vfo()->decod_mode != oth_was)
+        return;
     if (Pmr171Cat_ModeApply(&s, 0)) {
         sandbox_note();
         UiDriver_UpdateDisplayAfterParamChange();
     }
-    /* Hamlib sends both VFOs' modes: only the other one's new is no set of this one's */
-    if (ts.dmod_mode == Pmr171Cat_ModeDemod(s.mode) && (ts.dmod_mode != was || other_vfo()->decod_mode == oth_was)) {
+    if (ts.dmod_mode == Pmr171Cat_ModeDemod(s.mode)) {
         cat_kept = ts.dmod_mode + 1u;
         cat_kept_band = ts.band->band_mode;
         cat_kept_hz = df.tune_new;   /* after the mode: CW's shift moves the dial */
@@ -538,7 +548,7 @@ static void glue_set_ptt(bool tx)
     }
 }
 
-/* freedv-tail: the program's own PTT command. Its off is a plain release; glue_set_ptt's other callers end TX at once
+/* the program's own PTT command. Its off is a plain release; glue_set_ptt's other callers end TX at once
  * (a lost link, a closed port, no command in 10 s) */
 static void glue_ptt_cmd(bool tx)
 {
@@ -555,7 +565,9 @@ static void glue_select_vfo(bool want_b)
     if (want_b != is_vfo_b()) {
         b_told = b_set = b_held = 0;   /* fix-374-2: the other VFO is another one now */
         cat_kept = 0;
+        Pmr171ModeKey_Prog(1);    /* sb-pick: a side the program set stays */
         UiAction_ToggleVfoAB();
+        Pmr171ModeKey_Prog(0);
     }
 }
 
@@ -864,7 +876,7 @@ static int glue_vfo_ab_busy(uint8_t d0)
 
 /* cat-fill-2: 0x0C d0 0, after the echo: the next main-loop pass saves the store and powers off as the
  * power key's 3 s hold does (UiDriver_PowerDownCleanup(true), Board_HandlePowerDown); RX only, as the key;
- * freedv-tail: asked after the PTT was let go, it waits for RX */
+ * asked after the PTT was let go, it waits for RX */
 static void glue_power_off(void)
 {
     if (ts.txrx_mode == TRX_MODE_RX || RadioManagement_LettingGo())
@@ -1102,7 +1114,9 @@ static void glue_set_band(uint8_t b)
         return;
     (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_BAND);
     const uint32_t was = df.tune_new;
+    Pmr171ModeKey_Prog(1);    /* sb-pick: a side the program set stays */
     UiDriver_SelectBandMemory(get_active_vfo(), b == 0 ? BAND_MODE_160 : (uint8_t)(b - 1));
+    Pmr171ModeKey_Prog(0);
     Pmr171ChanUi_FreqMoved(was, df.tune_new);   /* review-251b R2: the CAT band select */
     Pmr171ChanUi_RemoteApply();
 }
@@ -1667,3 +1681,9 @@ int Pmr171Cat_EeWrite(uint16_t slot, uint16_t value, int cat_ptt)
     }
     return r;
 }
+
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+/* PEEK never reads these: USB's bytes, a KEY_SET's when its start was lost; calibration values an app wrote */
+DPK_NO(rx_buf); DPK_NO(ctx); DPK_NO(pmr171_cal_ram); DPK_NO(pmr171_cal_hold);
+#endif

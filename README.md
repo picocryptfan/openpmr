@@ -133,7 +133,7 @@ Written and tested on a computer, never tried on the radio. [docs/coverage.md](d
 
 ## In the works
 
-The Settings app is still moving UHSDR's menu into it, and custom TX regions are to be built. After that, in rough order: Bluetooth and phone control, the LAN, more data modes (FreeDV, Olivia, FreeDATA), and an Android app. The aim is a radio you can run fully from a phone or laptop with no other software. [docs/coverage.md](docs/coverage.md) is that list, 77 rows, with what is planned and what is not (Winlink and VARA aren't planned, for example).
+The Settings app is still moving UHSDR's menu into it, and custom TX regions are to be built. After that, in rough order: Bluetooth and phone control, the LAN, more data modes (FreeDATA), FreeDV in the companion app, and an Android app. The aim is a radio you can run fully from a phone or laptop with no other software. [docs/coverage.md](docs/coverage.md) is that list, 77 rows, with what is planned and what is not (Winlink and VARA aren't planned, for example).
 
 ## What comes first
 
@@ -180,7 +180,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 
 ## Known bugs
 
-The full list for test.16 is [docs/known-issues.md](docs/known-issues.md): 45 items, each with what to do and, where there is one, the pull request that fixes it. The list below is older and was checked against test.13; where the two disagree, known-issues.md is the newer.
+The full list is [docs/known-issues.md](docs/known-issues.md), grouped by what you meet, each with what to do. The list below is older and was checked against test.13; where the two disagree, known-issues.md is the newer.
 
 - AM from test.15: weak on 6 m and on other board variants than 2, and not heard on a receiver. Steps 1 to 5 give very little on most bands. <!-- TX -->
 - Going back from test.15 to test.14 starts every setting at its default. From test.16, going back to either keeps your settings, with a few transmit settings on their safe choice ([known issues](docs/known-issues.md), 33). Your channels stay. Make a backup in the app first. <!-- TX -->

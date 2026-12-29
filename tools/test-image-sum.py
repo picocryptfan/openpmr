@@ -100,7 +100,7 @@ def every_target(mk):
     sh = text("tools/build-uhsdr.sh")
     boot = re.search(r'^BOOTFLAGS="([^"]*)"', sh, re.M)[1]
     jobs = {}
-    for target, flags, label in re.findall(r'\bone (bootloader|firmware) +"([^"]*)"(?: +(firmware-[\w-]+))?', sh):
+    for target, flags, label in re.findall(r'\bone (bootloader|firmware) +"([^"]*)"(?: +"?(firmware-[\w-]+)(?:\$peek")?)?', sh):   # $peek: the development image's own name
         flags = re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", flags.replace("$BOOTFLAGS", boot))
         jobs[label or target] = ("H7", target, re.sub(r"\$\{\w+:\+[^}]*\}", "", flags))
     usage = set(re.search(r"^case \$what in\n  ([\w|-]+)\) ;;", sh, re.M)[1].split("|")) - {"both"}

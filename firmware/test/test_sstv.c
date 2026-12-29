@@ -222,6 +222,73 @@ static void test_parity(void)
     }
 }
 
+/* an opening alone, hz off, noise under it by snr_db in 3 kHz; code: the VIS byte sent. Then 1 s of 1500 Hz */
+static void opening(uint8_t byte, float off, float snr_db)
+{
+    const float sigma = snr_db > 90.0f ? 0.0f : AMP * powf(10.0f, -snr_db / 20.0f);
+    float hz[14] = { 1900, 1200, 1900, 1200 }, ms[14] = { 300, 10, 300, 30 }, ph = 0.0f;
+    for (int i = 0; i < 8; i++) { hz[4 + i] = (byte >> i) & 1u ? 1100.0f : 1300.0f; ms[4 + i] = 30.0f; }
+    hz[12] = 1200.0f; ms[12] = 30.0f; hz[13] = 1500.0f; ms[13] = 1000.0f;
+    quiet(0.3f, sigma);
+    for (int i = 0; i < 14; i++) {
+        const int n = (int)(ms[i] * FS / 1000.0f + 0.5f);
+        for (int j = 0; j < n; j++) {
+            ph += (hz[i] + off) / FS;
+            if (ph >= 1.0f) ph -= 1.0f;
+            blk[j % 1000] = AMP * sinf(6.2831853f * ph);
+            if (j % 1000 == 999 || j == n - 1) feed(blk, (size_t)(j % 1000 + 1), sigma);
+        }
+    }
+}
+
+/* sstv-miss: an opening in the noise a picture is still read in, and with the dial off; none out of noise, nor of a
+ * code nobody sends. Each least is a little under what was measured (28 Dec 2026: 10 at 3 dB, 20 in the others) */
+static void test_opening(void)
+{
+    static const struct { float off, snr; int least; } T[] = {
+        { 0, 99, 20 }, { 0, 10, 20 }, { 0, 6, 19 }, { 60, 10, 20 }, { -60, 10, 20 }, { 90, 15, 20 }, { 0, 3, 7 },
+    };
+    for (size_t t = 0; t < sizeof T / sizeof T[0]; t++) {
+        int got = 0;
+        for (int i = 0; i < 20; i++) {
+            sstv_rx_init(&rx, FS, row_cb, NULL);
+            opening(sstv_vis_byte(SSTV_S1), T[t].off, T[t].snr);
+            got += rx.mode == SSTV_S1;
+        }
+        printf("opening %+3.0f Hz, noise %2.0f dB under: %d of 20 taken\n", T[t].off, T[t].snr, got);
+        CHECK(got >= T[t].least, "opening %+.0f Hz %.0f dB: %d of 20", T[t].off, T[t].snr, got);
+    }
+    sstv_rx_init(&rx, FS, row_cb, NULL);
+    for (uint32_t b = 0; b < 128u; b++) {
+        const uint8_t byte = (uint8_t)(b | (uint32_t)(__builtin_popcount(b) & 1) << 7);
+        if (sstv_mode_by_vis((uint8_t)b) == SSTV_NONE) opening(byte, 0.0f, 10.0f);
+        CHECK(rx.mode == SSTV_NONE, "code %u taken", (unsigned)b);
+    }
+    quiet(600.0f, 0.3f);
+    CHECK(rx.mode == SSTV_NONE && rx.aborted == 0 && rx.pictures == 0 && rx.vis_bad == 0, "a start out of noise");
+}
+
+/* a picture cut off after its 40th line, a second of noise, the next one: every row of it, no wait for 20 lost lines */
+static void test_cut_off(void)
+{
+    uint8_t mo = SSTV_S1;
+    const float sigma = AMP * 0.1f;
+    sstv_rx_init(&rx, FS, NULL, NULL);
+    sstv_tx_init(&tx, mo, FS, AMP, 1.0, src, &mo);
+    for (int i = 0; i < 53; i++) feed(blk, sstv_tx_render(&tx, blk, 4096), sigma);
+    CHECK(rx.mode == mo && rx.p > 35, "the first picture at line %u", rx.p);
+    quiet(1.0f, sigma);
+    CHECK(rx.mode == mo, "the first picture given up already");
+    rx.cb = row_cb; rows_got = 0;
+    sstv_tx_init(&tx, mo, FS, AMP, 1.0, src, &mo);
+    size_t k;
+    while ((k = sstv_tx_render(&tx, blk, 4096)) > 0) feed(blk, k, sigma);
+    quiet(1.0f, sigma);
+    printf("after a cut-off picture: %u rows, %u whole, %u lost\n", (unsigned)rows_got, (unsigned)rx.pictures, (unsigned)rx.aborted);
+    CHECK(rx.pictures == 1 && rx.aborted == 1 && rows_got >= 256 && rows_got <= 260, "the next picture: rows %u whole %u lost %u",
+          (unsigned)rows_got, (unsigned)rx.pictures, (unsigned)rx.aborted);
+}
+
 /* the send's ring: the window, parts in order, a late row repeated and counted, and the encoder through it */
 static struct sstv_ring ring;
 static void put_row(uint16_t row, uint16_t w)
@@ -298,6 +365,8 @@ int main(void)
     test_pixels();
     test_total();
     test_parity();
+    test_opening();
+    test_cut_off();
     test_roundtrip();
     test_ring();
     test_send_step();

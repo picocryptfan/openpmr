@@ -557,12 +557,6 @@ void AudioDriver_RxProcessorConvolution(AudioSample_t * const src, AudioSample_t
 
         bool dvmode_signal = false;
 
-#ifdef USE_FREEDV
-        if (ts.dvmode == true && ts.digital_mode == DigitalMode_FreeDV)
-        {
-            dvmode_signal = AudioDriver_RxProcessorDigital(src, adb.a_buffer[1], blockSize);
-        }
-#endif
 
 	// Convolution Filtering DD4WH 2018_08_18
 
@@ -611,7 +605,7 @@ void AudioDriver_RxProcessorConvolution(AudioSample_t * const src, AudioSample_t
 
                 for (int k = 0; k < blockSizeDecim; k++) //transfer our noisy audio to our NR-input buffer
                 {
-                	// use new buffers for I & Q, because we cannot use FreeDV buffers
+                	// use new buffers for I & Q, not the noise reduction's
                 	cob.i_buffer_convolution[Sample_fill_in_pt][trans_count_in] = adb.i_buffer[k];
                 	cob.q_buffer_convolution[Sample_fill_in_pt][trans_count_in] = adb.q_buffer[k];
 

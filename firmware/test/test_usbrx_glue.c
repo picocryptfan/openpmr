@@ -86,7 +86,7 @@ static int tx_offs, tx_ons, notes;           /* notes: code 73 */
 static uint32_t off_ms;                     /* when the last PTT off was acted on */
 static void RadioManagement_Request_TxOff(void) { tx_offs++; off_ms = tick; }
 __attribute__((unused)) static void RadioManagement_Request_TxOffCmd(void) { RadioManagement_Request_TxOff(); }   /* #353's, once merged */
-static void RadioManagement_TailLinkGone(uint8_t by) { (void)by; }   /* test_fdvtail */
+static void RadioManagement_TailLinkGone(uint8_t by) { (void)by; }   /* test_pttend */
 static void Pmr171Update_LinkGone(int port) { (void)port; }   /* test_usbq, test_fwupdate_glue */
 static bool RadioManagement_IsTxDisabled(void) { return false; }
 static void Pmr171Ptt_LinkPress(void) {}   /* #368: a send to stop is test_pttstop_glue's */

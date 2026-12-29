@@ -39,6 +39,7 @@ void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital);   /* 
 int  Pmr171ChanUi_CopyAB(void);   /* recall-keyed-15: 1: A=B waits for channel mode's RESTORE, or is refused */
 int  Pmr171ChanUi_AbBusy(void);   /* recall-keyed-17: 1: a swap or A=B would be refused now (CAT 0x1B: no reply) */
 int  Pmr171ChanUi_SwapAB(void);   /* recall-keyed-14: 1: the A/B swap waits for channel mode's RESTORE, or is refused */
+int  Pmr171ChanUi_Applied(void);   /* vu-watts-2: a channel is applied: a power set now is the channel's */
 int  Pmr171ChanUi_Waiting(void);   /* fix-358-2: a request waiting for its apply, a scan alone not: RESTART's save would miss it */
 int  Pmr171ChanUi_KeyUpWait(void);   /* recall-keyed-8: a scan, or a request waiting for its apply: the key-up waits */
 #define PMR171_CHANUI_ALL 0xFFFFu    /* Pmr171ChanUi_ChanTouched: every channel (a region's set) */

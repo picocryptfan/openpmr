@@ -112,6 +112,14 @@ int Pmr171TxProtect_KeyUpAnswer(void) { return (int)txpr_keyup(Pmr171TxProtect_S
 int Pmr171TxProtect_RestorePending(void) { return step.stepped; }
 
 int Pmr171TxProtect_LevelHeld(void) { return level_cap; }
+/* vu-watts-3: what LevelHeld's level is for: the long-sending budget alone, or the PA's heat; TXPR_OK without one */
+int Pmr171TxProtect_HeldFor(void)
+{
+    const txpr_t *p = Pmr171TxProtect_State();
+    if (level_cap == 0u)
+        return (int)TXPR_OK;
+    return (int)(p->b != NULL && p->duty_cap && !p->hot_idle && !p->hot_keyed && p->b->duty_cap_step <= p->t_cap ? TXPR_PA_DUTY : TXPR_HIGH_TEMP);
+}
 uint8_t Pmr171TxProtect_DutyAhead(uint32_t ms) { return txpr_duty_ahead(Pmr171TxProtect_State(), ms); }
 
 /* fix-374-2: the unkeyed tick's own restore, now: before a set by the computer in the 10 ms after an unkey, so the set

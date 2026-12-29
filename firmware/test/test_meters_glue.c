@@ -100,6 +100,8 @@ float Pmr171TxCarrier_FmLowW(void) { return fm_low_w; }
 static int left;   /* vu-join: V/UHF carrier off never heard */
 static int vu_low;
 int Pmr171TxCarrier_VuLow(void) { return vu_low; }
+static int vu_if;    /* vu-70-side: 70 cm by the IF path */
+int Pmr171TxCarrier_VuIf(uint32_t hz) { (void)hz; return vu_if; }
 int Pmr171TxCarrier_LeftTick(uint32_t now) { (void)now; return left; }
 float Pmr171EepromCal_CarrierW(uint32_t hz) { (void)hz; return table_w; }
 static uint32_t win_reads, win_v;      /* window-guard: each keyed supply read, never one in receive */
@@ -652,6 +654,17 @@ static void t_long_note(void)
     pmr171_tot_timer = TXPR_TOT_10MIN;
     unsigned n = long_run(TXPR_POWER_STEPS - 20u, 20, 0, TXPR_LONG_TX_TEXT);
     CHECK(n >= 14990u && n <= 15010u && set_level == TXPR_POWER_STEPS - 10u, "step 20: the note at tick %u, level %u", n, set_level);
+    {   /* vu-watts-3: what the level is held for, for a key-up V/UHF refuses under it */
+        const uint8_t cap = level_cap;
+        CHECK(cap != 0u && Pmr171TxProtect_HeldFor() == (int)TXPR_PA_DUTY, "held for the long send: %u, %d", cap, Pmr171TxProtect_HeldFor());
+        prot.hot_idle = 1;
+        CHECK(Pmr171TxProtect_HeldFor() == (int)TXPR_HIGH_TEMP, "hot as well: the heat");
+        prot.hot_idle = 0, prot.duty_cap = 0;
+        CHECK(Pmr171TxProtect_HeldFor() == (int)TXPR_HIGH_TEMP, "the heat's own steps");
+        prot.duty_cap = 1, level_cap = 0;
+        CHECK(Pmr171TxProtect_HeldFor() == (int)TXPR_OK, "not held");
+        level_cap = cap;
+    }
     CHECK(long_run(TXPR_POWER_STEPS - 11u, 11, 0, TXPR_LONG_TX_TEXT) == n, "step 11: the note with the cap");
     CHECK(long_run(TXPR_POWER_STEPS - 10u, 10, 0, NULL) == 0, "step 10: nothing is lowered, no note");
     CHECK(long_run(TXPR_POWER_STEPS - 5u, 5, 1, TXPR_LONG_TX_TEXT) == n, "in watts: the note, whatever the step kept beside them");
@@ -711,8 +724,9 @@ static void t_vu_settle(void)
     const uint32_t was = dial_hz;
     const uint8_t mode = ts.txrx_mode;
     board.a = 2, board_known = 1, pmr171_rfpath_model = METERS_PMR171;
-    for (unsigned c = 0; c < 2; c++) {
+    for (unsigned c = 0; c < 3; c++) {      /* vu-70-mend: and 70 cm by the IF path, which waits as 2 m does */
         dial_hz = c ? 446000000u : 146520000u;
+        vu_if = c == 2;
         ts.txrx_mode = TRX_MODE_RX;
         set_pwr(60, 62);
         (void)updates(2 * METERS_PWR_SAMPLES);
@@ -726,16 +740,28 @@ static void t_vu_settle(void)
             now_ms += 2u;
             if (!Pmr171Meters_UpdatePowerAndVSWR()) continue;
             if (watt_early) early++; else late++;
-            wrong += watt_early != (c == 0 && now_ms - t0 < 250u + 2u * METERS_PWR_SAMPLES);
+            wrong += watt_early != (c != 1 && now_ms - t0 < 250u + 2u * METERS_PWR_SAMPLES);
             wrong += watt_early && (Pmr171Meters_SwrLive() || pmr171_txlast.swr_x100 != 0u || swrm.vswr != 1.0f);
             if (!watt_early) wrong += !Pmr171Meters_SwrLive() || pmr171_txlast.swr_x100 < 200u;
         }
-        CHECK(late > 0u && wrong <= 1u && (c ? early == 0u : early > 0u), "%u Hz: %u early, %u late, %u wrong", (unsigned)dial_hz, early, late, wrong);
+        CHECK(late > 0u && wrong <= 1u && (c == 1 ? early == 0u : early > 0u), "%u Hz: %u early, %u late, %u wrong", (unsigned)dial_hz, early, late, wrong);
         meters_txlast_key(&pmr171_txlast, false, now_ms, dial_hz, 25);
         ts.txrx_mode = TRX_MODE_RX;
         set_pwr(60, 62);
         (void)updates(2 * METERS_PWR_SAMPLES);
     }
+    /* vu-70-mend: the row is the path's, wherever on 70 cm; both ways of a turn, so neither row stays from the last key-up */
+    static const uint32_t in70[] = { 430010000u, 440000000u, 446000000u, 449990000u };
+    for (unsigned c = 0; c < 12u; c++) {
+        dial_hz = in70[c % 4u], vu_if = c / 4u == 1u;
+        ts.txrx_mode = TRX_MODE_TX;
+        (void)updates(2 * METERS_PWR_SAMPLES);
+        const meters_vu_t *want = vu_if ? meters_vu_if(METERS_PMR171, 2u, dial_hz) : meters_vu_band(METERS_PMR171, 2u, dial_hz);
+        CHECK(want != NULL && Pmr171Meters_State()->vu_row == want && meters_vu_if(METERS_PMR171, 2u, dial_hz) != meters_vu_band(METERS_PMR171, 2u, dial_hz), "%u Hz, the IF path %d: its own row", (unsigned)dial_hz, vu_if);
+        ts.txrx_mode = TRX_MODE_RX;
+        (void)updates(2 * METERS_PWR_SAMPLES);
+    }
+    vu_if = 0;
     /* the drive rule waits the same: on 2 m the high reads never reach it, the first settled result does; elsewhere every one */
     static const uint32_t at[] = { 144000000u, 146520000u, 148000000u, 430000000u, 446000000u, 28500000u, 50100000u };
     for (unsigned c = 0; c < sizeof at / sizeof at[0]; c++) {
@@ -767,6 +793,33 @@ static void t_vu_settle(void)
         set_pwr(60, 62);
         (void)updates(2 * METERS_PWR_SAMPLES);
     }
+    /* vu-last-mends: a 2 m key-up shorter than one result, then HF: that key-up's early reads aren't the HF one's.  In receive a few reads, or none */
+    for (unsigned rx = 0; rx < 3u; rx++) {
+        ts.txrx_mode = TRX_MODE_RX;
+        set_pwr(60, 62);
+        (void)updates(2 * METERS_PWR_SAMPLES);
+        dial_hz = 146520000u, ts.txrx_mode = TRX_MODE_TX;
+        Pmr171TxProtect_DriveOn();
+        CHECK(updates(METERS_PWR_SAMPLES / 2) == 0u, "no result yet");
+        ts.txrx_mode = TRX_MODE_RX;
+        if (rx == 2u) {     /* and receive's own first result */
+            unsigned r = 0;
+            while (r++ < 4u * METERS_PWR_SAMPLES && !Pmr171Meters_UpdatePowerAndVSWR()) { }
+            CHECK(r < 4u * METERS_PWR_SAMPLES && !watt_early, "receive's result early");
+            continue;
+        }
+        if (rx) CHECK(updates(3) == 0u, "nor in receive");
+        now_ms += 30u;
+        dial_hz = 14200000u, ts.txrx_mode = TRX_MODE_TX;
+        Pmr171TxProtect_DriveOn();
+        set_pwr(400, 62), drive_n = 0, watt_early = 1;
+        unsigned n = 0;
+        while (n++ < 4u * METERS_PWR_SAMPLES && !Pmr171Meters_UpdatePowerAndVSWR()) now_ms += 2u;
+        CHECK(n < 4u * METERS_PWR_SAMPLES && !watt_early && !Pmr171Meters_State()->vu_early && drive_n == 1u, "case %u: HF's first result counts: early %d, %u to the drive rule", rx, (int)watt_early, drive_n);
+    }
+    ts.txrx_mode = TRX_MODE_RX;
+    set_pwr(60, 62);
+    (void)updates(2 * METERS_PWR_SAMPLES);
     left = 2;           /* an unkey the BK4819 never heard, given up: said, and said again */
     unsigned said = 0;
     for (unsigned i = 0; i < 300u; i++) {

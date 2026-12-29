@@ -47,7 +47,7 @@
   }
   async function tune(e) {
     if (!control()) { say('Take control of the radio first.'); return; }
-    try { await session.setState({ rx_hz: e.hz }); await setMenu(e.lpm, e.ioc); station = e.station; $('wefax-lpm').value = e.lpm; $('wefax-ioc').value = e.ioc;
+    try { await session.setState({ rx_hz: e.hz, by: O.By.KEY }); await setMenu(e.lpm, e.ioc); station = e.station; $('wefax-lpm').value = e.lpm; $('wefax-ioc').value = e.ioc;
       say('Tuned to ' + e.station + ', ' + (e.hz / 1000).toFixed(1) + ' kHz.'); }
     catch (err) { say('Not tuned: ' + (err.message || err)); }
   }

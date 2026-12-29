@@ -26,7 +26,6 @@
 #include "audio_management.h" // only for AudioManagement_CalcALCDecay
 #include "rtty.h"
 #include "psk.h"
-#include "freedv_uhsdr.h"
 #include "freq_shift.h"
 #include "cw_gen.h"
 
@@ -89,17 +88,12 @@ static arm_biquad_casd_df1_inst_f32 fm_lpf =
 
         .pState = (float32_t [4 * FM_LPF_STAGES]) { 0 }
 };
-#ifdef USE_FREEDV
-static bool        fdv_buffer_filled = false;      // FreeDV: enough frames wait for a start
-volatile uint8_t   fdv_tail;                       // FreeDV: the over's end (freedv_uhsdr.h)
-static uint8_t     fdv_rest;                       // blocks of silence sent behind its last sample
-#endif
 static void TxProcessor_LimiterClear(void);
 
 /**
  * @brief Nothing of the over before, nor of what was received, is left where sound waits on its way out: the USB
- * buffer, the voice and Hilbert filters, the EQ, our compressor's gain, FM's pre-emphasis and low-pass, and FreeDV's
- * frames. A release comes in mid-sound, and what stayed went out at the next key-up (docs/reports/voice-limiter.md): the
+ * buffer, the voice and Hilbert filters, the EQ, our compressor's gain, FM's pre-emphasis and low-pass.
+ * A release comes in mid-sound, and what stayed went out at the next key-up (docs/reports/voice-limiter.md): the
  * Hilbert filter alone sent about 2.5 ms of it, at full level, in every voice mode (@aramder, #421)
  */
 static void TxProcessor_SoundClear(void)
@@ -115,15 +109,6 @@ static void TxProcessor_SoundClear(void)
 #endif
     fm_hpf_prev_a = fm_hpf_prev_b = 0;
     memset(fm_lpf.pState, 0, 4 * FM_LPF_STAGES * sizeof(float32_t));
-#ifdef USE_FREEDV
-    fdv_buffer_filled = false;
-    fdv_tail = FDV_TAIL_OFF;
-    fdv_rest = 0;
-    RingBuffer_ClearGetTail(&fdv_iq_rb);        // in RX the received I and Q
-    RingBuffer_ClearPutHead(&fdv_audio_rb);     // in RX the decoded speech
-    memset(Fir_TxFreeDV_Interpolate_I.pState, 0, Fir_TxFreeDV_Interpolate_I.numTaps * sizeof(float32_t));
-    memset(Fir_TxFreeDV_Interpolate_Q.pState, 0, Fir_TxFreeDV_Interpolate_Q.numTaps * sizeof(float32_t));
-#endif
 }
 
 /**
@@ -370,7 +355,7 @@ static void TxProcessor_CwInputForDigitalModes(audio_block_t* a_blocks, uint16_t
 
 // digiq: the most a sample's envelope may be, 1 the step's drive. The computer's own I and Q: that drive, no more. All
 // else: speech in SSB peaks at up to 1.58 (the Hilbert filter's envelope), and cutting it lower widens it
-// (test_digsend). FreeDV's rare peaks, to about 2.3, are cut to it. At the 0.55 drive ceiling 1.6 is 0.88 of the DAC's full scale
+// (test_digsend). At the 0.55 drive ceiling 1.6 is 0.88 of the DAC's full scale
 #define TX_PEAK_MAX_USB_IQ  1.0f
 #define TX_PEAK_MAX         1.6f
 
@@ -952,136 +937,6 @@ static bool TxProcessor_FM(audio_block_t* a_blocks,  iq_buffer_t* iq_buf_p, uint
     return true;
 }
 
-#ifdef USE_FREEDV
-
-/**
- * Runs FreeDV modulation on audio input signal. This signal is correctly shifted away from center frequency by the receive frequency shift both by absolute value and direction
- *
- * @param a_block       audio input buffer (not changed)
- * @param iq_buf        iq output buffer
- * @param blockSize     size of iq / audio buffers
- * @return true unless buffer underrun from the FreeDV generation occurs
- */
-static bool TxProcessor_FreeDV (audio_block_t a_block, iq_buffer_t* iq_buf_p, int16_t blockSize)
-{
-    // Freedv DL2FW
-    static int16_t modulus_Decimate = 0;
-    static int16_t modulus_Interpolate = 0;
-
-    const int32_t factor_Decimate = IQ_SAMPLE_RATE/8000; // 6x @ 48ksps
-    const int32_t factor_Interpolate = AUDIO_SAMPLE_RATE/8000; // 6x @ 48ksps
-
-    bool retval = false;
-
-    // depending on the side band setting we switch the iq buffers accordingly to achieve the right sideband
-#ifdef PMR171_BOARD
-    const bool is_lsb = RadioManagement_LSBActive(ts.dmod_mode) != (Pmr171TxCarrier_InvertSb() != 0);  // fdv-mend: as SSB, RTTY and PSK
-#else
-    bool is_lsb = RadioManagement_LSBActive(ts.dmod_mode);
-#endif
-    float32_t* i_buffer = is_lsb ? iq_buf_p->i_buffer : iq_buf_p->q_buffer;
-    float32_t* q_buffer = is_lsb ? iq_buf_p->q_buffer : iq_buf_p->i_buffer;
-
-
-    // we assume the 48khz voice signal in a_buffer has been preprocessed by a decimation filter
-    // BEFORE we decimate !
-    // for decimation-by-6 the stopband frequency is 48/6*2 = 4kHz
-
-    // DOWNSAMPLING
-    for (int k = 0; k < blockSize; k++)
-    {
-        if (modulus_Decimate == 0 && fdv_tail == FDV_TAIL_OFF)  //every 6th sample has to be catched -> downsampling by 6; none after the release
-        {
-            int16_t sample = ((int32_t)a_block[k])/4;
-            RingBuffer_PutSamples(&fdv_audio_rb,&sample,1);
-        }
-
-        // increment and wrap
-        modulus_Decimate++;
-        if (modulus_Decimate == factor_Decimate)
-        {
-            modulus_Decimate = 0;
-        }
-    }
-
-
-    // we wait for at least two frames being processed until we start transmitting
-    // we could switch to frame plus 1 block to minimize delay
-    const bool over_ends = fdv_tail >= FDV_TAIL_SEND;       // nothing more comes from the coder: what waits goes out, then silence
-    int32_t waiting = RingBuffer_GetData(&fdv_iq_rb);
-    if (fdv_buffer_filled == false && waiting > FreeDV_Iq_Get_FrameLen())
-    {
-        fdv_buffer_filled = true;
-    }
-    if (fdv_tail == FDV_TAIL_SEND && waiting == 0 && ++fdv_rest >= FDV_TAIL_REST)
-    {
-        fdv_tail = FDV_TAIL_SENT;
-    }
-
-    if (over_ends || (fdv_buffer_filled == true && waiting >= (modulus_Interpolate == 1?5:6)))
-    {
-        // Best thing here would be to use the arm_fir_decimate function! Why?
-        // --> we need phase linear filters, because we have to filter I & Q and preserve their phase relationship
-        // IIR filters are power saving, but they do not care about phase, so useless at this point
-        // FIR filters are phase linear, but need processor power
-        // so we now use the decimation function that upsamples like the code below, BUT at the same time filters
-        // (and the routine knows that it does not have to multiply with 0 while filtering: if we do upsampling and subsequent
-        // filtering, the filter does not know that and multiplies with zero 5 out of six times --> very inefficient)
-        // BUT: we cannot use the ARM function, because decimation factor (6) has to be an integer divide of
-        // block size (which is 32 in our case --> 32 / 6 = non-integer!)
-
-        // UPSAMPLING [by hand]
-        for (int j = 0; j < blockSize; j++) //  now we are doing upsampling by 6
-        {
-            if (modulus_Interpolate == 0) // put in sample pair
-            {
-                fdv_iq_rb_item_t sample = { 0, 0 };
-                if (waiting > 0)
-                {
-                    RingBuffer_GetSamples(&fdv_iq_rb, &sample, 1);
-                    waiting--;
-                }
-                i_buffer[j] = sample.real;
-                q_buffer[j] = sample.imag;
-            }
-            else // in 5 of 6 cases just stuff in zeros = zero-padding / zero-stuffing
-            {
-                i_buffer[j] = 0;
-                q_buffer[j] = 0;
-            }
-
-            // increment and wrap
-            modulus_Interpolate++;
-            if (modulus_Interpolate == factor_Interpolate)
-            {
-                modulus_Interpolate = 0;
-            }
-        }
-
-        // Add interpolation filter here to suppress alias frequencies
-        // we are upsampling from 8kHz to 48kHz, so we have to suppress all frequencies below 4kHz
-        // our FreeDV signal is centred at 1500Hz ??? and is 1250Hz broad,
-        // so a lowpass filter with cutoff frequency 2400Hz should be fine!
-
-        // INTERPOLATION FILTER [after the interpolation has taken place]
-        // the samples are now in adb.iq.i_buffer and adb.iq.q_buffer, so lets filter them
-        if ( ads.tx_filter_adjusting == 0 )
-        {
-            // disable TX filtering during adjustment
-            arm_fir_f32(&Fir_TxFreeDV_Interpolate_I, i_buffer, i_buffer,blockSize);
-            arm_fir_f32(&Fir_TxFreeDV_Interpolate_Q, q_buffer, q_buffer, blockSize);
-            retval = true; // yes, we have a signal
-        }
-    }
-    else
-    {
-        profileEvent(FreeDVTXUnderrun);
-        fdv_buffer_filled = false;
-    }
-
-    return retval;
-}
-#endif
 
 
 #if defined(OBSOLETE_AM_SIDEBAND_CODE)
@@ -1397,14 +1252,6 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
     {
         switch(ts.digital_mode)
         {
-#ifdef USE_FREEDV
-        case DigitalMode_FreeDV:
-            TxProcessor_PrepareVoice(adb.a_buffer[0], src, blockSize, SSB_ALC_GAIN_CORRECTION, true);
-            signal_active = TxProcessor_FreeDV(adb.a_buffer[0], &adb.iq_buf, blockSize);
-            iq_gain_comp = FREEDV_GAIN_COMP;
-            limited = true;
-            break;
-#endif
         case DigitalMode_RTTY:
             signal_active = TxProcessor_Rtty(adb.a_buffer[0], &adb.iq_buf, blockSize);
             TxProcessor_CwInputForDigitalModes(adb.a_buffer, blockSize);
@@ -1519,7 +1366,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
         }
     }
 
-    // voice-limiter: voice, USB sound, FreeDV and AM, once they have their final shape. Muted, limited is false: nothing waits in it
+    // voice-limiter: voice, USB sound and AM, once they have their final shape. Muted, limited is false: nothing waits in it
     if (limited && !tune)
     {
         const float32_t set = tx_voice_ceiling;

@@ -11,6 +11,8 @@
 #include "rfpath.h"
 #include GLUE_SRC
 volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
+static uint8_t own_send;   /* one of the radio's own digital sends has asked for TX */
+static uint8_t Pmr171Ft8_OwnKeyUp(void) { return own_send; }
 #include "txpolicy.h"
 #include "txprotect.h"
 #define PMR171_BOARD 1
@@ -41,9 +43,19 @@ uint32_t HAL_GetTick(void) { return 0u; }   /* vu-2m-drive */
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)reg; (void)val; (void)len; return 0; }
 int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed) { (void)reg; (void)v; (void)keyed; return 0; }
 uint8_t Pmr171TxSwitch_Model(void) { return 6; }   /* fix-318: the PMR-171 */
+#ifndef VU_WAYS   /* test_vu_ways.c has the real ones */
 int Pmr171TxSwitch_VuKeyed(uint32_t hz) { (void)hz; return 0; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }
+#endif
+uint16_t Pmr171EepromCal_VuDw(uint32_t hz) { (void)hz; return 0u; }     /* vu-watts: V/UHF only */
+uint8_t RadioManagement_PowerCap(void) { return 0u; }
+int Pmr171TxProtect_LevelHeld(void) { return 0; }
+uint8_t Pmr171TxProtect_WattLimit(uint32_t hz) { (void)hz; return 0; }     /* vu-watts-3: no V/UHF key-up here */
+int Pmr171TxProtect_HeldFor(void) { return 0; }
+bool RadioManagement_Tuning(void) { return false; }
+#ifndef VU_WAYS
 float Pmr171TxSwitch_VuLeastW(uint32_t hz) { (void)hz; return 0.0f; }   /* vu-join: V/UHF only, as the next */
+#endif
 void Pmr171TxSwitch_PinsLow(void) { }
 void Pmr171AmLin_Power(void) { }
 int Pmr171TxSwitch_HfKeyed(uint32_t hz) { return hz < 60000000u; }
@@ -70,16 +82,33 @@ static uint32_t Pmr171Tune_Clamp(uint32_t hz) { return hz; }
 #define OSC_TUNE_IMPOSSIBLE 0
 static int RadioManagement_ValidateFrequencyForTX(uint32_t hz) { (void)hz; return 1; }
 static bool RadioManagement_IsTxDisabled(void) { return tx_disabled; }
+#ifndef VU_WAYS
 static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m) { (void)hz; (void)m; return TXP_OK; }
 static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return TXP_OK; }
+#else
+static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m);
+static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m);
+#endif
 static int Pmr171TxProtect_KeyUp(void) { return TXPR_OK; }
+#ifndef VU_WAYS
 static int Pmr171TxSwitch_VuRefused(uint32_t hz) { (void)hz; return 0; }
+#else
+static int Pmr171TxSwitch_VuRefused(uint32_t hz);
+#endif
 /* #333's checks in the same text: none of them refuses or holds here */
+#ifndef VU_WAYS
 static int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { (void)hz; (void)dmod; return 0; }
+#else
+static int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod);
+#endif
 static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode, uint32_t hz) { (void)tune_mode; (void)hz; return false; }
 static bool radioManagement_SwitchTxRx_running;
 static uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }
+#ifndef VU_WAYS
 static int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }
+#else
+static int Pmr171EepromCal_CouplingHeld(uint32_t hz);
+#endif
 static int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171Hop_TxRefuse(void) { return 0; }
 static int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; return 0; }
@@ -110,12 +139,11 @@ static bool RadioManagement_FmRefuse(void) { return false; }
 static void Pmr171PttStop_TuneKeyUp(bool on) { (void)on; }
 static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return NULL; }
 static bool RadioManagement_SetPowerLevel(const BandInfo *b, uint8_t lvl) { (void)b; ts.power_level = lvl; return true; }
-#define PA_LEVEL_TUNE_KEEP_CURRENT 99
 #define DEMOD_SAM 6
 #include RMTUNE
 
 /* the requests and the main loop's pass */
-static volatile uint32_t tx_offs;   /* radio_management.c's count (freedv-tail) */
+static volatile uint32_t tx_offs;   /* radio_management.c's count */
 static bool tx_refused, kbd_tx;
 static volatile bool line_tx;
 static volatile uint8_t tx_by;
@@ -171,6 +199,7 @@ static int key_by(void (*ask)(void), uint32_t hz)
     return r;
 }
 
+#ifndef VU_WAYS
 int Pmr171Aprs_Sound(void) { return 0; }
 int Pmr171Keyer_Sound(void) { return 0; }
 int main(void)
@@ -242,3 +271,4 @@ int main(void)
     printf("test_spur: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }
+#endif

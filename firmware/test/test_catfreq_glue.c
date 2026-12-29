@@ -18,6 +18,7 @@ static int Pmr171PttStop_OnAir(void) { return ts.txrx_mode == TRX_MODE_TX || car
 static struct { uint32_t tune_new; } df;
 typedef struct { uint32_t dial_value; uint8_t decod_mode; } VfoReg;
 static VfoReg other;
+static void Pmr171ModeKey_Prog(int on) { (void)on; }   /* sb-pick: test_modeset_glue runs the real one */
 static int on_b, tune_calls, notes, oth_after_tune;
 static uint32_t tuned_hz;
 static bool is_vfo_b(void) { return on_b; }

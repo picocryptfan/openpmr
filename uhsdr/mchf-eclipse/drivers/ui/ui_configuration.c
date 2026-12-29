@@ -69,9 +69,6 @@ extern uint8_t pmr171_mv_disp;   /* pmr171_mainview_glue.c: the main view's layo
 #include "pmr171_vox_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_olivia_glue.h"
-#ifdef USE_FREEDV
-#include "freedv_uhsdr.h"
-#endif
 #include "pmr171_aprs_glue.h"
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
 #include "pmr171_crypt_glue.h"
@@ -95,6 +92,7 @@ uint8_t pmr171_cw_practice; // EEPROM_PMR171_CW_PRACTICE: the CW_SET panel's TRA
 uint8_t pmr171_usb_sdr = PMR171_USB_SDR_AUDIO; // EEPROM_PMR171_USB_SDR: what the USB audio stream carries in receive
 uint8_t pmr171_swr_step; // EEPROM_PMR171_SWR_STEP: the one-time VSWR-THRESHOLD step done
 uint8_t pmr171_pwr_steps; // EEPROM_PMR171_PWR_STEPS: the store holds the power as steps (power-steps-2)
+uint16_t pmr171_vu_w; // vu-watts: EEPROM_PMR171_VU_W
 uint16_t pmr171_pwr_store; // EEPROM_PMR171_PWR_W as stored (watts-power)
 uint16_t pmr171_pwr_w; // the power setting in watts from it, 0.1 W, 0 steps (pwr-watts)
 uint8_t pmr171_pwr_built; // from it: 1 watts set by this build (watts-power)
@@ -431,9 +429,6 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_SCAN_TIME, &pmr171_scan_time, 5, 1, 30},
     { ConfigEntry_UInt16, EEPROM_PMR171_SCAN_PRIO, &pmr171_scan_prio, 0, 0, 1000},
     { ConfigEntry_UInt8, EEPROM_PMR171_SCREEN_LAYOUT, &pmr171_mv_disp, 1, 0, 4}   /* 2/5 by default (layouts-3) */,
-#ifdef USE_FREEDV
-    { ConfigEntry_UInt8, EEPROM_PMR171_FDV_SQL, &freedv_conf.squelch_snr_thresh, FDV_SQUELCH_OFF, 0, FDV_SQUELCH_MAX},   /* off, as before */
-#endif
     { ConfigEntry_UInt8, EEPROM_PMR171_NR_TYPE, &pmr171_nr_type, 0, 0, 1},   /* the spectral NR, as UHSDR and the stock */
     { ConfigEntry_UInt32_16, EEPROM_PMR171_LMS_GAIN, &leakyLMS.two_mu_int, PMR171_LMS_GAIN_DEFAULT, 1, PMR171_LMS_GAIN_MAX},
     { ConfigEntry_UInt16, EEPROM_PMR171_NB_TC, &pmr171_nb_tc_ms, PMR171_NB_TC_DEFAULT, 0, PMR171_NB_TC_MAX},
@@ -761,6 +756,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_WC_LAST + 0, &wc_last[0], 0, 0, 0xffff},   /* world-read: the built-in channel in use */
     { ConfigEntry_UInt16, EEPROM_PMR171_WC_LAST + 1, &wc_last[1], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_WC_LAST + 2, &wc_last[2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_VU_W, &pmr171_vu_w, 0, 0, PMR171_VU_W_STORE_MAX},   /* vu-watts */
     { ConfigEntry_UInt8, EEPROM_PMR171_JS8_ALL, &pmr171_js8_all, 1, 0, 1},   /* js8-all-speeds */
     { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 0, &pmr171_js8_info[0], 0, 0, 0xffff},   /* js8-keypad: JS8's INFO text */
     { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 1, &pmr171_js8_info[1], 0, 0, 0xffff},
@@ -2195,3 +2191,9 @@ uint16_t UiConfiguration_SaveEepromValues(void)
     }
     return retval;
 }
+
+#ifdef PMR171_DEV_PEEK
+#include "../pmr171/pmr171_devpeek_glue.h"
+/* PEEK never reads these: the stored calibration: the trims and the power table */
+DPK_NO(pmr171_cal_bands); DPK_NO(pmr171_pwrtab);
+#endif

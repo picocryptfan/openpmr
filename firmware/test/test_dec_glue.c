@@ -8,6 +8,7 @@
 #include "decrx.h"
 #include "oproto.h"
 #include "arena.h"
+#include "txrefuse.h"
 
 static struct decrx_ring R;
 static struct decrx D;
@@ -67,6 +68,15 @@ uint8_t Pmr171Sstv_TxAudio(void);
 uint32_t Pmr171Sstv_TxFill(float *out, uint32_t n);
 _Bool Pmr171Sstv_OwnKeyUp(void);
 void Pmr171Sstv_TxMsg(struct oproto_msg *m);
+static uint8_t own_no, noted;   /* vu-open: 80 where sideband is the microphone's alone */
+static uint32_t dial = 146520000u;
+static int vu_no;               /* what the band's own rule says of sideband there: 0, or a txp_result_t */
+static const char *said;        /* the screen's line */
+uint32_t Pmr171UiKeys_KeyUpHz(void) { return dial; }
+int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { return hz >= 144000000u && dmod == ts.dmod_mode ? vu_no : 0; }
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz) { return hz >= 144000000u ? own_no : 0u; }
+void Pmr171TxRefuse_Note(uint8_t reason) { noted = reason; }
+void Pmr171UiKeys_Note(const char *s) { said = s; }
 #include DECSSTV
 
 static int fails, checks;
@@ -109,6 +119,38 @@ static void sstv_waits(void)
     CHECK(arena_init(&a, mem, sizeof mem) == ARENA_OK && arena_claim(&a, ARENA_SSTV) == ARENA_OK);
     SA = &a; S = mem; open_mode = DECRX_SSTV; room = 1;
     pass_sstv(TRX_MODE_RX, 0);
+    own_no = 80;
+    CHECK(Pmr171Sstv_Send(0, 1, 0) == OPE_TX_REFUSED && noted == 80 && !Pmr171Sstv_OwnKeyUp());    /* not armed, and it says why */
+    for (int b = 0; b < 4; b++) {              /* the band shut to sideband: its own words, 76 on 2 m and 70 on 70 cm, whatever OwnNo has */
+        dial = b & 1 ? 446000000u : 146520000u;
+        ts.dmod_mode = b & 2 ? DEMOD_LSB : DEMOD_USB;
+        vu_no = b & 1 ? TXP_REFUSED_VU_MODE : TXP_REFUSED_SPUR;
+        noted = 0;
+        CHECK(Pmr171Sstv_Send(0, 1, 0) == OPE_TX_REFUSED && noted == (b & 1 ? TXR_VU_MODE : TXR_SPUR) && !Pmr171Sstv_OwnKeyUp());
+    }
+    CHECK(txr_wire(TXR_VU_MODE) == 70 && txr_wire(TXR_SPUR) == 76);
+    ts.dmod_mode = DEMOD_USB; vu_no = 0;
+    for (int b = 0; b < 2; b++) {              /* armed on HF, then tuned to where sideband is the microphone's alone: dropped, and it says so */
+        dial = 14230000u; said = NULL; noted = 0;
+        CHECK(Pmr171Sstv_Send(0, 1, 0) == 0);
+        pass_sstv(TRX_MODE_RX, 0);
+        CHECK(Pmr171Sstv_OwnKeyUp() && said == NULL);
+        dial = b ? 446000000u : 146520000u;
+        vu_no = b ? TXP_REFUSED_VU_MODE : TXP_REFUSED_SPUR;
+        pass_sstv(TRX_MODE_RX, 0);
+        CHECK(Pmr171Sstv_OwnKeyUp() && said == NULL);              /* the band shut to every sound: the microphone is refused too, so it stays */
+        vu_no = 0;
+        ts.txrx_mode = TRX_MODE_TX;
+        sstv_send_tick();
+        CHECK(Pmr171Sstv_OwnKeyUp() && said == NULL);              /* never while keyed */
+        pass_sstv(TRX_MODE_RX, 0);
+        CHECK(t_state == OPROTO_SSTV_STOPPED && !Pmr171Sstv_OwnKeyUp() && Pmr171Sstv_TxAudio() == 0u && noted == 0);
+        CHECK(said != NULL && !strcmp(said, "SSTV dropped: mic only here") && strlen(said) <= TXR_TEXT_MAX);
+        said = NULL;
+        pass_sstv(TRX_MODE_RX, 0);
+        CHECK(said == NULL);                                       /* once */
+    }
+    own_no = 0;
     CHECK(Pmr171Sstv_Send(0, 1, 0) == 0 && Pmr171Sstv_OwnKeyUp() && Pmr171Sstv_TxAudio() == 2u);    /* armed in receive: the next key-up's */
     pass_sstv(TRX_MODE_TX, 3);
     CHECK(t_state == OPROTO_SSTV_SENDING);

@@ -12,8 +12,6 @@ const L = require('../link.js');
 const I = require('../fwimage.js');
 const S = require('../serial-update.js');
 const R = require('../relink.js');
-const F = require('../dfu-flow.js');
-const D = require('../dfu.js');
 
 const T = O.T, SECTOR = I.SECTOR, SIZE = I.APP_END - I.APP_BASE;
 const hash = b => new Uint8Array(crypto.createHash('sha256').update(b).digest());
@@ -208,13 +206,12 @@ const NEW = image(2 * SECTOR + 5000, 7);
 async function backedUp(o) { const r = rig(o); await r.open(); await r.upd.backup(); return r; }
 const written = r => r.radio.flash.subarray(0, NEW.length);
 
-test('the path: the radio\'s writer with bit 28, else the ROM updater; dfu.js still gives the moved functions', async () => {
+test('the path: the radio\'s writer with bit 28, else a USB stick', async () => {
   const a = rig(), b = rig({ caps: 0 });
   await a.open(); await b.open();
   assert.equal(S.pathFor(a.session()), 'serial');
-  assert.equal(S.pathFor(b.session()), 'rom');
-  assert.equal(S.pathFor(null), 'rom');
-  for (const k of ['checkImage', 'backupVerdict', 'planBackups', 'pruneBackups', 'memoryStore', 'openStore', 'backupName']) assert.equal(D[k], I[k], k);
+  assert.equal(S.pathFor(b.session()), 'stick');
+  assert.equal(S.pathFor(null), 'stick');
 });
 
 test('store-v3-2: HELLO_ACK bit 30 names the CHS2 store; without it the older layout; no words with no radio', async () => {
@@ -257,29 +254,12 @@ test('backup with bit 28 when the running app says no sector is held: all 9 read
   assert.ok(Math.max(...r.radio.reads) >= 8 * SECTOR, 'sector 9 read too');
 });
 
-test('backup without bit 28: FLASH_READ answered, so no ROM updater; all 9 sectors read', async () => {
+test('backup without bit 28: all 9 sectors read', async () => {
   const r = rig({ caps: 0 });
   await r.open();
-  assert.equal(await S.canRead(r.session()), true);
   const rec = await r.upd.backup();
   assert.ok(Buffer.compare(rec.bytes, r.radio.flash) === 0, 'the same bytes');
   assert.ok(Math.max(...r.radio.reads) >= 8 * SECTOR);
-  const old = rig({ caps: 0, noRead: true });
-  await old.open();
-  assert.equal(await S.canRead(old.session()), false);
-});
-
-test('the ROM flow uses the backup taken over the link, with no backup through the updater', async () => {
-  const r = rig({ caps: 0 });
-  await r.open();
-  const rec = await r.upd.backup();
-  class Dfu { async open() { return this; } useKeptBackup(b) { this.backup = b; } markUnfinished() {} }
-  const flow = new F.Flow(Object.assign({}, D, { Dfu }), { store: r.store });
-  flow.linkBackup = rec;
-  const c = await flow.connect({});
-  assert.equal(c.linked, rec);
-  assert.equal(flow.dfu.backup, rec.bytes);
-  assert.equal(F.stepOf({ dfu: { backup: flow.dfu.backup } }), 'write');
 });
 
 test('write over USB: the confirm, a window of 16, chunks in order, vectors last, the restart checked, the mark cleared', async () => {
@@ -391,9 +371,9 @@ test('a new firmware without UPDATE_GET: the writer\'s own check stands', async 
   assert.equal(await r.store.getMark(), null);
 });
 
-// "Write the stock firmware" pressed, its handler cut from dfu-ui.js: what the question is asked with and what is written
+// "Write the stock firmware" pressed, its handler cut from update-ui.js: what the question is asked with and what is written
 test('the stock button: the tick as it stands goes into the question and the write; a no writes nothing', async () => {
-  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../dfu-ui.js'), 'utf8');
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../update-ui.js'), 'utf8');
   const cut = src.match(/\$\('upd-stock-write'\)\.addEventListener\('click', (async \(\) => \{[\s\S]*?\n  \})\);/);
   assert.ok(cut, 'the handler is found');
   for (const erase of [false, true]) for (const yes of [true, false]) {
@@ -422,7 +402,7 @@ test('the stock question says which version to take, and claims nothing about wh
   assert.doesNotMatch(S.stockAsk(small, false, true) + page, /OpenPMR finds them/);
 });
 
-// The page as app.js and dfu-ui.js run it in the app, over its own bridge (no navigator.serial): the radio found again
+// The page as app.js and update-ui.js run it in the app, over its own bridge (no navigator.serial): the radio found again
 // by its USB ids and serial number (another radio of the same model on the bus), HELLO, then app.js's start-up requests.
 function appRig(o) {
   const radio = new FakeRadio(Object.assign({ busy: true, goneMs: 1500, eraseMs: 2500, newRelease: 'OpenPMR 1.1' }, o)), store = I.memoryStore();
@@ -633,7 +613,7 @@ test('a stale stock mark: OpenPMR back on the radio by stick, Continue drops the
   free();
 });
 
-test('every write path asks the stock list: the generic serial write and the ROM flow refuse a listed stock file; the stock path has its own gate', async () => {
+test('every write path asks the stock list: the ordinary write refuses a listed stock file; the stock path has its own gate', async () => {
   const r = await backedUp({ known: STOCK_KNOWN });
   await assert.rejects(r.upd.write(NEW, null, { release: 'x' }), /the test stock, the stock firmware/);
   const other = await backedUp({ known: [Object.assign({}, STOCK_KNOWN[0], { model: 9 })] });
@@ -642,9 +622,6 @@ test('every write path asks the stock list: the generic serial write and the ROM
   const none = await backedUp({});
   await assert.rejects(none.upd.write(NEW, null, { stock: true, model: 1 }), /knows as a stock release/);
   for (const x of [r, other, none]) { assert.equal(x.radio.begins, 0); assert.equal(await x.store.getMark(), null); }
-  const flow = new F.Flow(D, { store: I.memoryStore(), known: STOCK_KNOWN });
-  flow.dfu = { backup: { id: 1 }, write: async () => { throw new Error('written'); } };
-  await assert.rejects(flow.write(NEW, null), /the test stock, the stock firmware/);
 });
 
 // boot-rescue: three starts that didn't finish, and the radio opened its writer by itself: idle, nothing begun, flash whole
@@ -803,23 +780,75 @@ test('layout-11-2: the backup reads sectors 1-11 from a radio with bit 31, 1-9 f
   assert.equal(ro[ro.length - 1].bytes.length, 9 * SECTOR);
 });
 
-// ---- the page itself (dfu-ui.js) over a stand-in document: what it offers and what its buttons do ----
+// ---- the page itself (update-ui.js) over a stand-in document: what it offers and what its buttons do ----
 function pageRig(r) {
   const els = new Map(), text = e => typeof e === 'string' ? e : (e.textContent || '') + e.kids.map(text).join('');
   const el = () => ({ kids: [], children: [], dataset: {}, handlers: {}, hidden: false, disabled: false, textContent: '', value: '',
     append(...k) { this.kids.push(...k); }, replaceChildren(...k) { this.kids = k; this.textContent = ''; }, setAttribute() {}, removeAttribute() {},
     addEventListener(t, f) { this.handlers[t] = f; }, click() { return this.handlers.click && this.handlers.click({ preventDefault() {} }); } });
   const $ = id => { if (!els.has(id)) els.set(id, el()); return els.get(id); };
-  const D = require('../dfu.js');
-  const win = { PmrDfu: Object.assign({}, D, { openStore: async () => r.store }), PmrFlow: require('../dfu-flow.js'), PmrSerial: S, PmrImage: I,
+  const win = { PmrSerial: S, PmrImage: Object.assign({}, I, { openStore: async () => r.store }),
     PmrStock: require('../stockimage.js'), Oproto: O, pmrAsk: Object.assign(async () => true, { same: () => true }),
     PmrRelink: { updateSession: () => r.session(), updateReconnect: () => r.opts.reconnect, hold() {}, comeBack: async () => true } };
-  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../dfu-ui.js'), 'utf8');
-  new Function('window', 'document', 'navigator', 'location', src)(win, { getElementById: $, createElement: el }, {}, { protocol: 'file:' });
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../update-ui.js'), 'utf8');
+  new Function('window', 'document', 'location', src)(win, { getElementById: $, createElement: el }, { protocol: 'file:' });
   const until = async (f, what) => { for (let i = 0; i < 2000; i++) { if (f()) return; await new Promise(k => setTimeout(k, 10)); } assert.fail('waited for ' + what + ': ' + $('upd-why').textContent); };
   const pick = (name, b) => $('dfu-file').handlers.change({ target: { files: [{ name, arrayBuffer: async () => b.slice().buffer }], value: '' } });
   return { $, win, until, pick, text: id => text($(id)) };
 }
+// what the page offers before a step: shut with the reason and the stick's steps, or open for a radio with its own writer
+const offers = p => ({ shut: p.$('dfu-start').disabled, why: p.$('dfu-start-why').textContent, stick: !p.$('upd-stick').hidden });
+function startRig(r) { const p = pageRig(r); p.$('upd-flow').hidden = true; return p; }   // as index.html starts it
+test('the update page: no radio, a radio with its own writer, one too old for it, and the demo', async () => {
+  const r = rig(), p = startRig(r);
+  await p.until(() => /Connect the radio/.test(offers(p).why), 'the page');
+  assert.ok(offers(p).shut && offers(p).stick);
+  assert.match(offers(p).why, /^Connect the radio first \(press Connect radio\)\. A radio on the stock firmware can't connect to this app: use a USB stick, with the steps below\.$/);
+  p.$('dfu-start').click();
+  assert.ok(p.$('upd-flow').hidden, 'nothing opens with no radio');
+  await r.open(); p.win.pmrViews.connected(r.session());
+  assert.deepEqual(offers(p), { shut: false, why: '', stick: false });
+  p.$('dfu-start').click();
+  await p.until(() => /^Backed up/.test(p.$('upd-why').textContent), 'the backup');
+  assert.ok(!p.$('upd-flow').hidden && !p.$('upd-write').hidden && !offers(p).stick);
+  p.win.pmrViews.closed();
+  assert.ok(!offers(p).stick, 'the link gone during the steps: they stay, without the stick beside them');
+  p.$('upd-close').click();
+  assert.ok(offers(p).shut && offers(p).stick, 'closed with no radio: the stick again');
+  const o = rig({ caps: 0 }), q = startRig(o);
+  await q.until(() => offers(q).stick, 'the page');
+  await o.open(); q.win.pmrViews.connected(o.session());
+  assert.ok(offers(q).shut && offers(q).stick);
+  assert.match(offers(q).why, /too old to be updated over the cable\. Use a USB stick this time: the steps are below\./);
+  q.$('dfu-start').click();
+  assert.ok(q.$('upd-flow').hidden && o.radio.reads.length === 0 && o.radio.begins === 0, 'nothing asked of it');
+  o.session().t.label = 'demo radio'; q.win.pmrViews.connected(o.session());
+  assert.match(offers(q).why, /^This is the demo radio, so there is nothing to update\./);
+});
+test('the update page: an update an older app began another way and never finished is said, then no longer in the way', async () => {
+  const r = rig(), p = startRig(r);
+  await r.store.setMark({ time: 1, serial: 'A', backup: 42 });
+  await p.until(() => offers(p).stick, 'the page');
+  assert.match(offers(p).why, /^An update started .* didn't finish, so the radio may not start\. If it doesn't, use a USB stick: .* under Details\. If it does, connect the radio first/);
+  assert.ok(p.$('dfu-details').open);
+  await r.open(); p.win.pmrViews.connected(r.session());
+  assert.equal(offers(p).shut, false);
+  assert.equal((await r.store.getMark()).backup, 42, 'kept until the update is asked for');
+  p.$('dfu-start').click();
+  await p.until(() => /^Backed up/.test(p.$('upd-why').textContent), 'the backup');
+  assert.equal(await r.store.getMark(), null);
+});
+test('nothing in the page, the desktop app or its start scripts names the chip\'s own updater', () => {
+  const fs = require('node:fs'), path = require('node:path'), root = path.join(__dirname, '../..'), found = [];
+  for (const dir of ['web', 'app/src', 'tools/tester', 'docs/manual']) for (const f of fs.readdirSync(path.join(root, dir))) {
+    if (!/\.(js|html|css|rs|sh|bat|ps1|rules|md)$/.test(f) || f === 'js8-words.js') continue;   // that one: a word list
+    fs.readFileSync(path.join(root, dir, f), 'utf8').split('\n').forEach((l, i) => {
+      if (/\bDFU\b|DfuSe|WebUSB|navigator\.usb|WinUSB|df11|ROM('s)? updater|chip's own|dfu(-ui|-flow)?\.js/.test(l)) found.push(dir + '/' + f + ':' + (i + 1));
+    });
+  }
+  assert.deepEqual(found, []);
+});
+
 test('review 2, 5: a big update cut off before sector 10 was erased: refused by the updater, then the page takes a smaller file', async () => {
   const big = image(9 * SECTOR + 4096, 3);
   const refuse = (r, fr, f) => { if (fr.type !== T.UPDATE_BEGIN || f.size <= 9 * SECTOR) return true;
@@ -839,7 +868,7 @@ test('review 2, 5: a big update cut off before sector 10 was erased: refused by 
   await p.pick('big.bin', big);
   assert.ok($('upd-write').disabled && /refused this firmware: choose another/.test($('upd-off').textContent), 'not the same file again');
   await p.pick('small.bin', NEW);
-  assert.ok(!$('upd-write').disabled && !$('upd-write').hidden && !$('upd-flow').hidden && $('dfu-flow').hidden, 'a smaller one goes, on the same page');
+  assert.ok(!$('upd-write').disabled && !$('upd-write').hidden && !$('upd-flow').hidden, 'a smaller one goes, on the same page');
   // a page opened again says the same
   const again = pageRig(r);
   await again.until(() => /refused the update that was waiting.*choose a smaller release/.test(again.$('upd-why').textContent), 'the way on after a reload');

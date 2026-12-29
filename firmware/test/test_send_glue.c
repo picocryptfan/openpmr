@@ -144,6 +144,8 @@ static int vu_mode;                       /* fix-333-9: the chain's V/UHF rule (
 static uint32_t vu_hz;
 static uint8_t vu_dmod, noted;
 int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { vu_hz = hz; vu_dmod = dmod; return vu_mode; }
+static uint8_t own_no;   /* vu-open: Pmr171TxCarrier_OwnNo's answer: 80 where a send's sideband isn't let out */
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz) { (void)hz; return own_no; }
 void Pmr171TxRefuse_Note(uint8_t reason) { noted = reason; }
 uint32_t Pmr171UiKeys_KeyUpHz(void) { return 145175000u; }   /* fix-333-13: the TX dial plus XIT 1 kHz */
 #endif
@@ -874,7 +876,11 @@ static void test_vu_mode(void)
     CHECK(ft8_cq() == OPE_TX_REFUSED && noted == (uint8_t)TXR_SPUR && ft8_run() == 0, "2 m: FT8 CQ refused for the stray signals (%u)", noted);
     pass(31000);
     CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "V/UHF off FM: nothing keys");
-    vu_mode = 0; noted = 0;
+    vu_mode = 0; noted = 0; own_no = (uint8_t)TXR_VU_MIC;
+    CHECK(ft8_cq() == OPE_TX_REFUSED && noted == (uint8_t)TXR_VU_MIC && ft8_run() == 0, "sideband the microphone's alone: FT8 CQ refused with its words (%u)", noted);
+    pass(31000);
+    CHECK(requests == r0, "and nothing keys");
+    own_no = 0; noted = 0;
     CHECK(ft8_cq() == 0 && noted == 0, "the rule allows (HF): FT8 CQ taken");
     (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
     pass(10);
@@ -896,8 +902,12 @@ static void test_vu_mode_js8(void)
     CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == OPE_TX_REFUSED && noted == (uint8_t)TXR_SPUR && RUN.run == JS8R_IDLE,
           "2 m: a JS8 send refused for the stray signals (%u)", noted);
     pass(16000);
+    vu_mode = 0; noted = 0; own_no = (uint8_t)TXR_VU_MIC;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == OPE_TX_REFUSED && noted == (uint8_t)TXR_VU_MIC && RUN.run == JS8R_IDLE,
+          "sideband the microphone's alone: a JS8 send refused with its words (%u)", noted);
+    pass(16000);
     CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "V/UHF off FM: JS8 keys nothing");
-    vu_mode = 0; noted = 0;
+    own_no = 0; noted = 0;
 }
 
 static void test_crypt(void)
@@ -1219,6 +1229,7 @@ static void test_panel_js8(void)
     policy = TXP_REFUSED_TX_LOCK; NOT(txr_text(TXR_TX_LOCK)); policy = TXP_OK; ts.tx_disable = 0;
     key_answer = TXPR_VSWR_HIGH; NOT(txr_text(txr_from_txpr(TXPR_VSWR_HIGH))); key_answer = 0;   /* a trip's hold: told at the press */
     policy = TXP_REFUSED_HW_BOUND; NOT(txr_text(txr_from_txp(TXP_REFUSED_HW_BOUND))); policy = TXP_OK;
+    own_no = (uint8_t)TXR_VU_MIC; NOT(txr_text(TXR_VU_MIC)); own_no = 0;     /* vu-open: sideband there is the microphone's alone */
     crypt_on = 1; NOT("Crypt"); crypt_on = 0;
     ts.dmod_mode = DEMOD_CW; NOT("USB or LSB"); ts.dmod_mode = DEMOD_USB;
     ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX;
@@ -1754,6 +1765,7 @@ static void test_js8_speeds(void)
 #include "midnight.h"
 #ifndef PMR171_RX_ONLY
 static void test_wspr_send(void);
+static void test_wspr_vu(void);
 #endif
 _Bool Pmr171Sstv_Armed(void) { return 0; }    /* window-guard */
 int main(int argc, char **argv)
@@ -1762,6 +1774,7 @@ int main(int argc, char **argv)
     if (argc == 2 && !strcmp(argv[1], "--wspr")) {   /* a run of its own: the link sets the clock, which test_midnight must not have had */
         test_wspr_send();
         test_stops_at_switch();
+        test_wspr_vu();
         printf("test_send_glue --wspr: %d checks, %d failed\n", checks, fails);
         return fails != 0;
     }
@@ -1773,10 +1786,6 @@ int main(int argc, char **argv)
     ts.dmod_mode = DEMOD_USB;
     ts.tx_audio_source = TX_AUDIO_DIG;
     const uint8_t station[] = "VE1ABC FN74";
-#ifdef USE_FREEDV
-    void test_fdv(void);
-    test_fdv();
-#endif
 #ifdef PMR171_RX_ONLY
     CHECK(!(OP_CAPS & OPROTO_CAP_JS8_TX) && !(OP_CAPS & (1u << 14)), "receive-only caps: no bits 14, 18");
     CHECK(Pmr171Ft8_SetStation(station, sizeof station - 1) == OPE_RX_ONLY, "no station to send with");
@@ -1846,37 +1855,6 @@ int main(int argc, char **argv)
 /* WSPR (id 523's mode 7) is the real pmr171_wspr_glue.c, for midnight.h */
 uint32_t SystemCoreClock = 400000000u;
 
-#ifdef USE_FREEDV
-/* flash-700d: FreeDV 700D's turn at the arena (pmr171_fdv700.c's rules; test_fdv700.c has the real one) */
-static int fdv_want;
-static uint32_t fdv_gave;
-void Pmr171Fdv700_Tick(struct arena *a)
-{
-    if (fdv_want && a->owner == ARENA_FREE) (void)arena_claim(a, ARENA_FREEDV);
-    if (!fdv_want && a->owner == ARENA_FREEDV) { (void)arena_release(a, ARENA_FREEDV); fdv_gave++; }
-}
-uint32_t Pmr171Fdv700_Gave(void) { return fdv_gave; }
-void test_fdv(void)
-{
-    static const struct { uint8_t mode, owner; } m[] = { { 1, ARENA_FT8 }, { 2, ARENA_FT4 }, { 3, ARENA_JS8 } };
-    for (unsigned i = 0; i < 3; i++) {
-        pmr171_ft8_mode = 0; fdv_want = 1; pass(20);
-        const struct arena *const a = Pmr171Ft8_Arena();
-        CHECK(a && a->owner == ARENA_FREEDV, "700D on, nothing else: it has the arena");
-        pmr171_ft8_mode = m[i].mode; pass(50);
-        CHECK(a->owner == ARENA_FREEDV, "mode %d over 700D: refused", m[i].mode);
-        fdv_want = 0; pass(10);
-        CHECK(a->owner == m[i].owner, "700D left: mode %d opens the same pass", m[i].mode);
-        fdv_want = 1; pass(50);
-        CHECK(a->owner == m[i].owner, "700D over mode %d: refused", m[i].mode);
-        pmr171_ft8_mode = 0; pass(20);
-        CHECK(a->owner == ARENA_FREEDV, "mode %d off: 700D opens by itself", m[i].mode);
-        pmr171_ft8_mode = m[i].mode; fdv_want = 0; pass(10);   /* the mode key from FreeDV: both in one pass */
-        CHECK(a->owner == m[i].owner, "the mode key to mode %d", m[i].mode);
-    }
-    pmr171_ft8_mode = 0; pass(10);
-}
-#endif
 
 /* Olivia (pmr171_olivia_glue.c): not opened or sent in these tests */
 #include "pmr171_olivia_glue.h"

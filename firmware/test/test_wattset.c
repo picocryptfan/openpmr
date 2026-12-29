@@ -312,6 +312,11 @@ static void words(void)
     TXT(MOST, 148, 0, "15W MAX"); TXT(MOST, 17, 0, "1.7W MAX"); TXT(ABOUT, 33, 0, "~3W"); TXT(ABOUT, 4, 0, "~0.4W"); TXT(ABOUT, 20, 0, "~2W");
     TXT(SET_NEAR, 50, 0, "about 5W"); TXT(SET_NEAR, 55, 0, "about 5.5W"); TXT(SET_NEAR, 50, 100, "about 5W (10)"); TXT(MOST_NEAR, 148, 0, "about 15W MAX");
     CHECK(wattset_shown(WATTSET_SHOW_SET_NEAR, 55) == 55u && wattset_shown(WATTSET_SHOW_MOST_NEAR, 148) == 150u);
+    {   /* vu-watts-2: a range */
+        char r[20];
+        CHECK(strcmp(wattset_text(WATTSET_SHOW_RANGE, 50, 30, r, sizeof r), "3 to 5W") == 0 && strcmp(wattset_text(WATTSET_SHOW_RANGE, 50, 25, r, sizeof r), "2.5 to 5W") == 0);
+        CHECK((unsigned)WATTSET_SHOW_RANGE == 7u && wattset_show_at(WATTSET_SHOW_RANGE, 0) == WATTSET_SHOW_RANGE);     /* 3 bits */
+    }
     for (int k = WATTSET_SHOW_STEP; k <= WATTSET_SHOW_NOTX; k++) {
         const wattset_show_t n = wattset_show_at((wattset_show_t)k, 0);
         CHECK(wattset_show_at((wattset_show_t)k, 1) == (wattset_show_t)k && (unsigned)n < 8u);

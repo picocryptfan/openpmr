@@ -25,7 +25,7 @@ ROMTAB_ALL(X)
 
 #include "pmr171_romtab_data.h"
 
-extern const uint32_t i_rx_FREEDV_700D_coeffs[ROMTAB_TAPS], i_rx_new_coeffs[ROMTAB_TAPS_HI];
+extern const uint32_t i_rx_new_coeffs[ROMTAB_TAPS_HI];
 
 #define TOP 0x80000000u
 
@@ -61,9 +61,6 @@ static void build(void)
 #define X(name, n) { name, n, 1 },
         ROMTAB_ODD(X)
 #undef X
-#define X(name, n) { name, 1, 0 }, { name + 1, n - 1, 0 },
-        ROMTAB_MIRROR1(X)
-#undef X
 #define X(name, n) { name, n, 0 },
         ROMTAB_MIRROR_B2(X)
 #undef X
@@ -77,7 +74,6 @@ static void build(void)
         }
     }
 
-    reversed(q_rx_FREEDV_700D_coeffs, i_rx_FREEDV_700D_coeffs, ROMTAB_TAPS);
     reversed(q_rx_new_coeffs, i_rx_new_coeffs, ROMTAB_TAPS_HI);
 
     twiddle(twiddleCoef_512, 512);

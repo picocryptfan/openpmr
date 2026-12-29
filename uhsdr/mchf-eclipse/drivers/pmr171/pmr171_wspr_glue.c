@@ -14,6 +14,7 @@
 #include "pmr171_txrefuse_glue.h"
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txpolicy_glue.h"
+uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz);   /* pmr171_txcarrier_glue.c: 80 where the band sends the microphone's sound alone */
 #include "pmr171_meters_glue.h"
 #include "pmr171_eepromcal_glue.h"
 #endif
@@ -286,7 +287,9 @@ static const char *not_now(struct wspr_bmsg *m)
         return say;
     }
     const txp_result_t p = Pmr171TxPolicy_Check(hz, ts.dmod_mode);
-    return p == TXP_OK ? NULL : txr_text(p == TXP_REFUSED_TX_LOCK ? TXR_TX_LOCK : txr_from_txp(p));
+    if (p != TXP_OK) return txr_text(p == TXP_REFUSED_TX_LOCK ? TXR_TX_LOCK : txr_from_txp(p));
+    const uint8_t own_no = Pmr171TxCarrier_OwnNo(hz);   /* vu-open: 80, sideband there is the microphone's alone */
+    return own_no ? txr_text((txr_reason_t)own_no) : NULL;
 }
 
 static uint16_t pick_tone(uint32_t rnd)

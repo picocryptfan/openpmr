@@ -520,6 +520,53 @@ static void fall_now(void)
 }
 /* no TX request left for the PTT handler, and no CAT path holding a key-up */
 static bool never_keyed(void) { return !ptt_req && !cat_driver.cat_ptt_active && !cat_ptt_active; }
+/* stlink-free (review M4): a link session opened on a port in CAT use, as a second program beside Hamlib would
+ * (tools/swd/usbshare.py refuses it for this). The HELLO claims the port: the CAT's PTT off after it goes to the link,
+ * which drops it, and each CAT packet starts the session's 5 s again. The idle close unkeys no CAT key-up. A BYE first
+ * gives the port back. */
+static void cat_beside_link(uint32_t t0, const char *at)
+{
+    static const uint8_t txs[] = { 0, 0, 0, 0, 0xF7 };
+    uint32_t t = t0;
+    for (int with_bye = 0; with_bye < 2; with_bye++) {
+        fresh();
+        cat_fell = ft817_fell = false;
+        drv = true;
+        Pmr171Cat_UsbLines(3);
+        CHECK(usb(ptt_on, 5, t += 10) == 0, "%s beside: the PTT on goes straight to the CAT", at);
+        ft817_service();
+        CHECK(cat_driver.cat_ptt_active, "%s beside: keyed", at);
+        (void)usb(hello, hn, t += 100);
+        usb_pass(t += 1);
+        ft817_service();
+        CHECK(hellos == 1 && cat_driver.cat_ptt_active, "%s beside: a HELLO leaves the CAT key-up on", at);
+        if (with_bye) {
+            (void)usb(bye, bn, t += 1);
+            (void)usb(ptt_off, 5, t += 1);
+            usb_pass(t += 1);
+            ft817_service();
+            CHECK(!cat_driver.cat_ptt_active && tx_offs == 1, "%s beside: a BYE first, then the PTT off acts", at);
+            continue;
+        }
+        CHECK(usb(ptt_off, 5, t += 100) == 1, "%s beside: the PTT off queues as the link's", at);
+        usb_pass(t += 1);
+        ft817_service();
+        CHECK(cat_driver.cat_ptt_active && tx_offs == 0 && ft_op_n == 1, "%s beside: the CAT's PTT off is lost", at);
+        for (int i = 0; i < 20; i++) {
+            (void)usb(i & 1 ? ptt_off : txs, 5, t += 1000);
+            usb_pass(t += 1);
+            ft817_service();
+        }
+        CHECK(cat_driver.cat_ptt_active && closes == 0 && ft_op_n == 1, "%s beside: CAT packets keep the session open, all lost", at);
+        usb_pass(t += 5000);
+        ft817_service();
+        CHECK(cat_driver.cat_ptt_active && closes == 1 && tx_offs == 0, "%s beside: the 5 s end leaves the CAT key-up on", at);
+        CHECK(usb(ptt_off, 5, t += 10) == 0, "%s beside: then the CAT has the port again", at);
+        ft817_service();
+        CHECK(!cat_driver.cat_ptt_active && tx_offs == 1, "%s beside: and the next PTT off acts", at);
+    }
+}
+
 /* fix-328-4 (review-328-3 L2): the idle rule's grace through the queue. Hamlib's FT-817 driver reads
  * the TX status right after its PTT on: that read doesn't start the quiet time; a byte 60 s in does.
  * The rule before the grace (d5cd3fee^) armed on the read and fails the first check. */
@@ -738,6 +785,8 @@ int main(void)
     fall_5b(0xFFFFFFF0u, "t~2^32");
     fall_settle(1000u, "t=1000");
     fall_settle(0xFFFFFFF0u, "t~2^32");
+    cat_beside_link(1000u, "t=1000");
+    cat_beside_link(0xFFFFFFF0u, "t~2^32");
     idle_grace(1000u, "t=1000");
     idle_grace(0xFFFFFFF0u, "t~2^32");
     idle_gap(1000u, "t=1000");

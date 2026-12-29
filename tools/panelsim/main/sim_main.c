@@ -121,7 +121,7 @@ static int level(GPIO_TypeDef* port, uint32_t pin) { return (port->ODR & pin) !=
  * delay is a tag and four (tick), so the walk steps by each record's own length */
 static void modes_hide_check(size_t from)
 {
-    static const uint8_t gone[] = { UK_MD_CW, UK_MD_DIGI, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK };
+    static const uint8_t gone[] = { UK_MD_CW, UK_MD_DIGI, UK_MD_RTTY, UK_MD_PSK };
     static const uint8_t want[] = { UK_MD_USB, UK_MD_FM, UK_MD_FT8 };
     unsigned seen_want = 0;
     char t[64];
@@ -268,7 +268,7 @@ extern uint32_t sim_utc_ms;
 extern int sim_wspr_tx;     /* scene.c: the beacon of wsprpan, wsprno, wsprtx and wsproff, 1 to 4 */
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
 #define SETWALK_PARTS 10u   /* fix-338-2: setwalk1 to setwalk10, the settings walk's rows in parts of at most 18.0 of the record's 24 MB (MiB), measured (check.py reads this line) */
-static const char* const UI_SCENES[] = { "wlpage", "wlpageeu", "wlpageend", "wlmarine", "wlunsure", "wldata", "wllong", "wlchan", "wllongch", "wlmenu", "wlcopy", "wlthere", "wlfull", "wllistcopy", "wlscan", "setsysold", "setsysoldd", "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "wsprpan", "wsprno", "wsprtx", "wsproff", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "acallhell", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "sulinkstock", "sulinkstockref", "sulinkstockerase", "sulinkstockfile", "sulinkstockgo", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
+static const char* const UI_SCENES[] = { "wlpage", "wlpageeu", "wlpageend", "wlmarine", "wlunsure", "wldata", "wllong", "wlchan", "wllongch", "wlmenu", "wlcopy", "wlthere", "wlfull", "wllistcopy", "wlscan", "setsysold", "setsysoldd", "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "wsprpan", "wsprno", "wsprtx", "wsproff", "modes", "modesdigi", "modeshide", "digipage", "digimain", "declist", "decrtty", "decpsk", "decam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "acallhell", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "sulinkstock", "sulinkstockref", "sulinkstockerase", "sulinkstockfile", "sulinkstockgo", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
                                            "rsopen", "rsrow", "rsask", "rsask2", "rsask3", "rsask4", "rsask5", "rsno", "rsyes", "rsout", "rsnote", "rstxoff",
                                            "rsleft", "rslong", "rsenc", "rslink", "rsrestore" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
@@ -291,7 +291,6 @@ static void steps(int n);
 /* "set" also writes each moved row through the setter the page and the link use (settings-move-review
  * finding 1): the value reads back, and UHSDR's side effect happens, counted by the stubs (stubs.c) */
 extern int16_t pmr171_eq_tx[3];
-extern int sim_n_fdv;
 extern int sim_n_hop, sim_n_keys, sim_hop_refuse;   /* settings-g7-10: stubs.c */
 extern uint32_t pmr171_hop_start;
 extern int sim_n_txcomp, sim_n_beep, sim_n_beep_prep, sim_n_lineout, sim_n_chain, sim_n_micmode, sim_n_encdisp, sim_n_agc, sim_n_edges, sim_n_edges_cw;
@@ -308,7 +307,7 @@ static void set_write_check(void)
         ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN, ST_R_CW_PADDLE_REV, ST_R_CW_DELAY,
         ST_R_CW_DECODER, ST_R_FM_SQL, ST_R_FM_DEV, ST_R_FM_TONE_TX, ST_R_FM_TONE_RX, ST_R_FM_BURST,
         ST_R_CW_THRESH, ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7: the value alone, no side effect */
-        ST_R_CW_PRACTICE, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL,
+        ST_R_CW_PRACTICE,
         ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS, ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT,
         ST_R_TUNE_HOLD, ST_R_TUNER_SEARCH, ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_LOWV_ON, ST_R_LOWV_AT,
         ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_APRS_INT, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS, ST_R_USB_CONTROL,
@@ -318,7 +317,6 @@ static void set_write_check(void)
     {
         const unsigned r = moved[k];
         const int32_t was = Pmr171UiApps_RowGet(r);
-        const int fdv = sim_n_fdv;
         const int chain = sim_n_chain, prep = sim_n_beep_prep, beep = sim_n_beep, lo = sim_n_lineout, tc = sim_n_txcomp, agc = sim_n_agc, edg = sim_n_edges;
         for (int e = 0; e < 2; e++)
         {
@@ -335,7 +333,6 @@ static void set_write_check(void)
         if (sim_n_lineout - lo != (r == ST_R_LINEOUT || r == ST_R_HVOL ? 2 : 0)) sw_fail(r, "Codec_VolumeLineOut: not once a write");
         if (sim_n_agc - agc != (r == ST_R_AGC || r == ST_R_AGC_THRESH ? 2 : 0)) sw_fail(r, "AudioDriver_AgcWdsp_Set: not once a write");
         if (sim_n_edges - edg != ((r >= ST_R_EDGE_SSB_LO && r <= ST_R_EDGE_CW_HI) || (r == ST_R_CW_PITCH && ts.dmod_mode == DEMOD_CW) ? 2 : 0)) sw_fail(r, "Pmr171Afx_SetEdges: not once a write");
-        if (sim_n_fdv - fdv != (r >= ST_R_FDV_MODE && r <= ST_R_FDV_LVL ? 2 : 0)) sw_fail(r, "Pmr171Fdv_PanelSet: not once a write");
         Pmr171UiApps_RowSet(r, was);
     }
     /* settings-move-5: the edges' CW argument follows the mode, once in USB and once in CW; band pull writes its own variable */
@@ -748,7 +745,7 @@ static void sim_sweep_ends(const char* s)
     sws_cfg_t c;
     sws_cfg_default(&c, 14000000u, 14350000u);
     c.rise_max = 2;
-    const sws_port_t p = { sim_sw_check, sim_sw_select, NULL };
+    const sws_port_t p = { sim_sw_check, sim_sw_select, NULL, sim_sw_split };
     if (sws_start(w, &c, &p) != SWS_OK)
         return;
     _Bool keyed = 0;
@@ -766,7 +763,6 @@ static void sim_sweep_ends(const char* s)
     }
     steps(5);
 }
-extern int sim_fdv;   /* stubs.c: the FreeDV scenes' state */
 extern uint8_t sim_js8_run;
 extern const char *sim_js8_refuse;
 /* js8-keypad: a message written and sent on the radio, by its keys: the Q2DEF row picked, then what the scene names */
@@ -968,7 +964,7 @@ static void side_mark(const char* s)
     const int f = !strcmp(s, "ft8side144");   /* two scenes: one record holds no more */
     static const struct { uint8_t m; const char *name, *item, *keyed; } c[] = {
         { UK_MD_FT8, "FT8", NULL, "TX" }, { UK_MD_FT4, "FT4", NULL, "TX" }, { UK_MD_JS8, "JS8", NULL, "2/3" }, { UK_MD_WSPR, "WSPR", NULL, NULL },
-        { UK_MD_RTTY, "RTTY", "VFO A", "TX" }, { UK_MD_PSK, "PSK125", "VFO A", "TX" }, { UK_MD_FDV, "FreeDV", "no sync", "TX" }, { UK_MD_DIGI, "DIG", "VFO A", "TX" },
+        { UK_MD_RTTY, "RTTY", "VFO A", "TX" }, { UK_MD_PSK, "PSK125", "VFO A", "TX" }, { UK_MD_DIGI, "DIG", "VFO A", "TX" },
         { UK_MD_CW, "CW", NULL, "TX" } };
     extern RTC_TimeTypeDef sim_rtc; extern int sim_n_rtcset;
     int k = 0;
@@ -977,13 +973,12 @@ static void side_mark(const char* s)
     pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a };
     pmr171_tuner_on = 1;
     psk_ctrl_config.speed_idx = PSK_SPEED_125;
-    sim_fdv = 1;   /* "no sync", the longest */
     steps(150);   /* the clock read once */
     for (size_t i = 0; i < sizeof c / sizeof c[0]; i++)
     {
         const uint32_t hz = f ? 144174000u : 14074000u;
         char why[80], md[16], fq[16];
-        const uint8_t dig = c[i].m == UK_MD_RTTY || c[i].m == UK_MD_PSK || c[i].m == UK_MD_FDV || c[i].m == UK_MD_DIGI;
+        const uint8_t dig = c[i].m == UK_MD_RTTY || c[i].m == UK_MD_PSK || c[i].m == UK_MD_DIGI;
         (void)Pmr171ModeKey_Set(UK_MD_AM);   /* out of the last one, so no pick of a side */
         steps(20);
         df.tune_new = hz;
@@ -1013,7 +1008,6 @@ static void side_mark(const char* s)
             if (c[i].keyed)
             {
                 sim_js8_tx = c[i].m == UK_MD_JS8;
-                if (c[i].m == UK_MD_FDV) sim_fdv = 2;
                 ts.txrx_mode = TRX_MODE_TX;   /* the screens' own redraw alone: the main loop would run the TX switch */
                 Pmr171MainView_Refresh();
                 for (int n = 0; n < 40; n++) { sim_ms += 10; Pmr171UiModes_Poll(true); }
@@ -1021,7 +1015,7 @@ static void side_mark(const char* s)
                 if (!printed(tx, c[i].keyed) || (c[i].m != UK_MD_CW && !printed(tx, md))) { side_texts(tx); mode_fail(s, why); }
             }
             ts.txrx_mode = TRX_MODE_RX;
-            sim_js8_tx = 0; sim_fdv = 1;
+            sim_js8_tx = 0;
             put(REC_SCENE, 0);
             Pmr171MainView_Refresh();
             steps(20);
@@ -1030,7 +1024,7 @@ static void side_mark(const char* s)
     }
 }
 
-static int sf_check;   /* screen-fixes scenes: UHSDR's decoder line, FreeDV status and snap marks must not show */
+static int sf_check;   /* screen-fixes scenes: UHSDR's decoder line and snap marks must not show */
 /* update-confirm: the firmware update's question, asked by the link (fulink*) or by SET's row
  * (fuapps*): fulink and fuapps run a second of the loop with it up (compared with the *ref scenes,
  * drawn and not run). The link's (fulink, sulink) is the notice: it goes ahead by itself after
@@ -1511,17 +1505,17 @@ static void ui_scene(const char* s)
         for (const char* c = t; *c; c++) { Pmr171UiModes_Char(*c); if ((c - t) % 60 == 59) steps(2); }
         steps(100);
     }
-    else if (!strcmp(s, "fdvlist") || !strcmp(s, "fdvrtty") || !strcmp(s, "fdvpsk") || !strcmp(s, "fdvam"))
-    {   /* screen-fixes: FreeDV's decoded text, as the digital buffer hands it on, then the Modes list or another mode */
+    else if (!strcmp(s, "declist") || !strcmp(s, "decrtty") || !strcmp(s, "decpsk") || !strcmp(s, "decam"))
+    {   /* screen-fixes: a decoder's text, as the digital buffer hands it on, then the Modes list or another mode (from RTTY; decrtty from PSK) */
         const char* t = "CQ CQ DE Q7STU Q7STU K ";
         for (const char* c = t; *c; c++) UiDriver_TextMsgPutChar(*c);
         steps(100);
-        if (!strcmp(s, "fdvlist"))   /* the Modes list covers the main view on purpose (the S-meter text too): the covered-text check starts again here, so a draw over the list still fails */
+        if (!strcmp(s, "declist"))   /* the Modes list covers the main view on purpose (the S-meter text too): the covered-text check starts again here, so a draw over the list still fails */
         { put(REC_SCENE, 0); Pmr171UiKeys_Event(false, KEY_MODE); steps(50); }
         else
         {
-            const int am = !strcmp(s, "fdvam");
-            if (!am) ts.digital_mode = !strcmp(s, "fdvrtty") ? DigitalMode_RTTY : DigitalMode_BPSK;
+            const int am = !strcmp(s, "decam");
+            if (!am) ts.digital_mode = !strcmp(s, "decrtty") ? DigitalMode_RTTY : DigitalMode_BPSK;
             RadioManagement_SetDemodMode(am ? DEMOD_AM : DEMOD_DIGI);
             UiDriver_UpdateDemodSpecificDisplayAfterParamChange();
             steps(100);
@@ -1529,12 +1523,6 @@ static void ui_scene(const char* s)
         for (const char* c = t; *c; c++) UiDriver_TextMsgPutChar(*c);   /* noise the decoder still turns into text */
         steps(300);
         sf_check = 1;
-    }
-    else if (!strncmp(s, "fdv", 3))   /* the text channel: three senders, the last one's message shown */
-    {
-        const char* t = "CQ CQ DE Q7STU\rQ2DEF IN TEST CITY\rQ4JKL ANYONE ON 14.236? QSY 7.177 AFTER 11:00 73\r";
-        for (const char* c = t; *c; c++) { Pmr171UiModes_Char(*c); if ((c - t) % 30 == 29) steps(2); }
-        steps(100);
     }
     else if (!strcmp(s, "linked"))
     {
@@ -2011,7 +1999,7 @@ static void ui_scene(const char* s)
         Pmr171MainView_TxPower(12.5f);
         steps(30);
     }
-    else if (strncmp(s, "ft8", 3) && strncmp(s, "js8", 3) && strncmp(s, "fdv", 3) && strncmp(s, "wspr", 4) && strncmp(s, "pick", 4))
+    else if (strncmp(s, "ft8", 3) && strncmp(s, "js8", 3) && strncmp(s, "dec", 3) && strncmp(s, "wspr", 4) && strncmp(s, "pick", 4))
     {
         Pmr171UiKeys_Event(false, KEY_MENU);   /* MENU on the main screen: the apps grid */
         steps(50);
@@ -2101,8 +2089,8 @@ static void ui_scene(const char* s)
             if (!strcmp(s, "setdisp")) { Pmr171UiApps_Key(UK_NUM, false, 1); Pmr171UiApps_Key(UK_TURN, false, 11); }   /* Display, its last row */
             if (!strcmp(s, "setsound")) { Pmr171UiApps_Key(UK_NUM, false, 2); Pmr171UiApps_Key(UK_TURN, false, 6); }   /* Sound, the EQ rows */
             if (!strcmp(s, "setfm")) { Pmr171UiApps_Key(UK_TURN, false, sim_group("Broadcast FM")); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* apps-fix: fmapp moved the row from Sound to its own group */
-            if (!strcmp(s, "setbeacon")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 28); }   /* Modes, the CW beacon (js8-all-speeds: All JS8 speeds above it; js8-keypad: JS8 INFO text above it; usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row; cw-fix hid CW offset (TX)) */
-            if (!strcmp(s, "setkoch")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 31); }   /* Modes, the Koch trainer (js8-all-speeds: All JS8 speeds above it; js8-keypad: JS8 INFO text above it; usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row; cw-fix hid CW offset (TX)) */
+            if (!strcmp(s, "setbeacon")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 25); }   /* Modes, the CW beacon (js8-all-speeds: All JS8 speeds above it; js8-keypad: JS8 INFO text above it; usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row; cw-fix hid CW offset (TX)) */
+            if (!strcmp(s, "setkoch")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 28); }   /* Modes, the Koch trainer (js8-all-speeds: All JS8 speeds above it; js8-keypad: JS8 INFO text above it; usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row; cw-fix hid CW offset (TX)) */
             {   /* menu-out-fix-3: a set scene passes only when its selected row is the row it means, not on its drawing alone */
                 static const struct { const char *scene, *label; } want[] = {
                     { "setfm", "Broadcast FM" }, { "setbeacon", "CW beacon" }, { "setkoch", "Koch trainer" } };
@@ -2345,20 +2333,19 @@ int main(int argc, char** argv)
 
     /* the scene's frequency and mode, stored in the band memory and selected as a
      * band key does (UiDriver_SelectBandMemory), then shown as after a tuning step */
-    const int fdv = ui && !strncmp(ui, "fdv", 3), digi = ui && (!strcmp(ui, "modesdigi") || !strncmp(ui, "digi", 4));
-    sim_fdv = !fdv ? 0 : !strcmp(ui, "fdvns") ? 1 : !strcmp(ui, "fdvtx") ? 2 : 0;
+    const int dec = ui && !strncmp(ui, "dec", 3), digi = ui && (!strcmp(ui, "modesdigi") || !strncmp(ui, "digi", 4));
     const int cwdec = !strcmp(scene, "cwdec");   /* the main screen in CW, the decoder on (legacy-layouts) */
     const int cw = cwdec || (ui && !strncmp(ui, "text", 4)), ft8 = ui && (!strncmp(ui, "ft8", 3) || !strncmp(ui, "js8", 3) || !strncmp(ui, "wspr", 4));
     if (ft8) { pmr171_ft8_mode = !strncmp(ui, "wspr", 4) ? 7 : strncmp(ui, "js8", 3) ? 1 : 3; }   /* js8, js8tx: JS8 Normal; wspr: WSPR */
     if (ui && !strcmp(ui, "wsprfull")) { sim_wspr_slot = 1; sim_utc_ms -= 120000u; }   /* the older slot first */
     sim_js8_tx = !ui ? 0 : !strcmp(ui, "js8tx") ? 1 : !strcmp(ui, "js8auto") ? 2 : 0;
     sim_js8_off = ui && !strcmp(ui, "js8off") ? "TX off: SWR too high" : NULL;   /* txr_text(TXR_VSWR_HIGH) */
-    const uint32_t freq = lsbtr ? 7108000 : lsb ? 7074000 : fm ? 29600000 : cw ? 7030000 : ft8 ? (pmr171_ft8_mode == 7 ? 10138700 : pmr171_ft8_mode >= 3 ? 14078000 : 14074000) : fdv ? 14236000 : (ui && !strcmp(ui, "vswr2m")) ? 144200000 : 14200000;
+    const uint32_t freq = lsbtr ? 7108000 : lsb ? 7074000 : fm ? 29600000 : cw ? 7030000 : ft8 ? (pmr171_ft8_mode == 7 ? 10138700 : pmr171_ft8_mode >= 3 ? 14078000 : 14074000) : dec ? 14236000 : (ui && !strcmp(ui, "vswr2m")) ? 144200000 : 14200000;
     const BandInfo* band = RadioManagement_GetBand(freq);
     const vfo_name_t v = get_active_vfo();
     vfo[v].band[band->band_mode].dial_value = freq;
-    vfo[v].band[band->band_mode].decod_mode = lsb ? DEMOD_LSB : fm ? DEMOD_FM : cw ? DEMOD_CW : (fdv || digi) ? DEMOD_DIGI : DEMOD_USB;
-    if (fdv) ts.digital_mode = DigitalMode_FreeDV;
+    vfo[v].band[band->band_mode].decod_mode = lsb ? DEMOD_LSB : fm ? DEMOD_FM : cw ? DEMOD_CW : (dec || digi) ? DEMOD_DIGI : DEMOD_USB;
+    if (dec) ts.digital_mode = !strcmp(ui, "decrtty") ? DigitalMode_BPSK : DigitalMode_RTTY;
     if (cwdec) { ts.cw_decoder_enable = true; sf_check = 1; }   /* no old text line, snap marks or speed box */
     if (digi) ts.digital_mode = DigitalMode_None;   /* DIGI: the demodulator on, no digital mode */
     if (split)      /* VFO B 5 kHz up, split on */
@@ -2606,7 +2593,7 @@ int main(int argc, char** argv)
     }
     const LcdLayout* L = ts.Layout;
     fprintf(man, "freq %lu mode %d volts %.1f display 0x%04X\n", df.tune_new, ts.dmod_mode, (double)sim_adc_volts, (unsigned)mchf_display.DeviceCode);
-    if (sf_check)   /* yellow: UHSDR's text line and FreeDV status; green and yellow: its snap box and marker */
+    if (sf_check)   /* yellow: UHSDR's text line; green and yellow: its snap box and marker */
     {
         fprintf(man, "none %d %d 150 40 FFE0\n", (int)L->TextMsgLine.x, (int)L->TextMsgLine.y);
         fprintf(man, "none 0 120 64 60 FFE0 07E0\n");

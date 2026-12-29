@@ -40,13 +40,17 @@ static bool RadioManagement_IsTxDisabled(void) { return false; }
 static const int mchf_power_levelsInfo, step_levels;
 static const int *levels = &mchf_power_levelsInfo;
 static const int *RadioManagement_PowerLevels(void) { return levels; }
-static uint16_t pmr171_pwr_w;                           /* watts-power */
+static uint16_t pmr171_pwr_w;
+static uint16_t Pmr171EepromCal_PwrSetDw(uint32_t hz) { return hz >= 118000000u ? 25u : pmr171_pwr_w; }     /* vu-watts: 2 m and 70 cm hold their own */
+                             /* watts-power */
 static uint8_t RadioManagement_PowerStepSet(void) { return 0; }
 static uint8_t RadioManagement_PowerStepUse(uint8_t s) { return s; }
 static uint8_t RadioManagement_PowerStepTopIn(int fm) { (void)fm; return 0; }
 static int ab_wait;
 static int Pmr171ChanUi_AbBusy(void) { return ab_wait; }   /* a scan, or a request not yet applied */
-static bool RadioManagement_TailOn(void) { return false; }   /* freedv-tail: no last words wait here */
+#define RadioManagement_LettingGo() false   /* app-hand: no release waits here: test_pttend */
+#define CatDriver_CatPttActive() false
+#define Board_PttDahLinePressed() false
 static bool Pmr171PttStop_ProgramWaits(void) { return false; }   /* no carrier and no program's send waits here */
 static int carrier;
 static bool Pmr171PttStop_Carrier(void) { return carrier != 0; }   /* TUNE, a tune, the sweep: on the air */
@@ -184,6 +188,7 @@ int main(void)
     fill_state(&ws); CHECK(ws.power_dw == 50);          /* UHSDR's levels: theirs */
     levels = &step_levels;
     fill_state(&ws); CHECK(ws.power_dw == 73);
+    { const uint32_t was = df.tune_new; df.tune_new = 146520000u; fill_state(&ws); CHECK(ws.power_dw == 25); df.tune_new = was; }    /* vu-watts: the band's own there */
     pmr171_pwr_w = 0;
     fill_state(&ws); CHECK(ws.power_dw == 0);
     levels = &mchf_power_levelsInfo;

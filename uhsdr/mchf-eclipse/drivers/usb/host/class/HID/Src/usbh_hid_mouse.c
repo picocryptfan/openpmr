@@ -84,7 +84,8 @@ static USBH_StatusTypeDef USBH_HID_MouseDecode(USBH_HandleTypeDef *phost);
   * @{
   */
 HID_MOUSE_Info_TypeDef    mouse_info;
-uint32_t                  mouse_report_data[1];
+#define MOUSE_REPORT      4                                     /* bytes of a report that are looked at */
+uint32_t                  mouse_report_data[HID_PACKET_MAX / 4];
 
 /* Structures defining how to access items in a HID mouse report */
 /* Access button 1 state. */
@@ -185,12 +186,12 @@ USBH_StatusTypeDef USBH_HID_MouseInit(USBH_HandleTypeDef *phost)
   
   mouse_report_data[0]=0;
   
-  if(HID_Handle->length > sizeof(mouse_report_data))
+  if(HID_Handle->length > MOUSE_REPORT)
   {
-    HID_Handle->length = sizeof(mouse_report_data);
+    HID_Handle->length = MOUSE_REPORT;
   }
   HID_Handle->pData = (uint8_t *)mouse_report_data;
-  hid_fifo_init(&HID_Handle->fifo, phost->device.Data, HID_QUEUE_SIZE * sizeof(mouse_report_data));
+  hid_fifo_init(&HID_Handle->fifo, phost->device.Data, HID_QUEUE_SIZE * MOUSE_REPORT);
 
   return USBH_OK;  
 }

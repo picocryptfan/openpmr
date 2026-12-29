@@ -197,10 +197,7 @@ static volatile bool line_tx;                              /* as RadioManagement
 #define RadioManagement_Request_TxOn() ((void)(ts.ptt_req = true))
 #define KY_OWN_TXON
 #endif
-#pragma push_macro("USE_FREEDV")   /* no mode here is FreeDV: its last words are test_fdvtail's */
-#undef USE_FREEDV
 #include KY_HANDLER
-#pragma pop_macro("USE_FREEDV")
 #undef RadioManagement_TxStale
 #ifdef KY_OWN_TXON
 #undef RadioManagement_Request_TxOn

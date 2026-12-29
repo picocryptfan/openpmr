@@ -240,9 +240,27 @@
     }
     const get = (r, n) => { const i = col(n); return i >= 0 && i < r.cells.length ? r.cells[i].trim() : ''; };
     return rows.slice(1).map(r => {
-      try { return { line: r.line, chan: check(chirp ? fromChirp(r, get, info) : fromOurs(r, get), info, state) }; }
+      try {
+        const chan = check(chirp ? fromChirp(r, get, info) : fromOurs(r, get), info, state);
+        const noPower = chirp && parseFloat(get(r, 'Power')) > 0 && chan.watts_dw === undefined && chan.power === undefined;   // a power the radio has no way to hold
+        return Object.assign({ line: r.line, chan }, noPower ? { noPower } : {});
+      }
       catch (e) { return { line: r.line, error: e.message }; }
     });
+  }
+  // import-notkept: what a file's channels carry that CHAN_INFO says this radio doesn't keep, in one line for the import; '' when
+  // nothing is lost. rows: [{ chan, noPower }], as parseCsv and the repeater list make them.
+  function notKept(rows, info) {
+    if (!info || info.fields === undefined) return '';
+    const kept = k => !!(info.fields & (1 << O.TAG_OF[k])), n = f => rows.filter(f).length;
+    const dcs = n(({ chan: c }) => (c.tx_dcs && !kept('tx_dcs')) || (c.rx_dcs && !kept('rx_dcs')));
+    const power = n(r => r.noPower || (r.chan.power !== undefined && !kept('power') && !r.chan.power_step && !r.chan.watts_dw));
+    const step = n(({ chan: c }) => c.step_hz && !kept('step_hz'));
+    const list = [[dcs, 'the DCS code'], [power, 'the power'], [step, 'the tuning step']].filter(x => x[0]).map(([k, t]) => t + ' (' + k + ' channel' + (k === 1 ? '' : 's') + ')');
+    if (!list.length) return '';
+    return 'This radio can’t keep some of what the file holds, so writing leaves it out: ' + list.join(', ') + '.'
+      + (dcs ? ' A repeater that needs a DCS code won’t open for you.' : '')
+      + (power && steps(info) ? ' Those channels use the VFO’s power unless you set one in the Power column.' : '');
   }
   const num = t => t === '' ? undefined : Number(t);
   function fromOurs(r, get) {
@@ -404,7 +422,7 @@
     return plan;
   }
   const api = { readAll, readRange, writeOne, writeChanged, changed, bulkSet, move, insert, copy, clear, band, filter, sortBy, exportCsv,
-    parseCsv, exportChirp, watts, powerValue, setPower, backup, restorePlan, changeText, crc32, inUse, COLUMNS, CHIRP_COLUMNS, dcs, dcsOf,
+    parseCsv, exportChirp, watts, powerValue, setPower, backup, restorePlan, changeText, notKept, crc32, inUse, COLUMNS, CHIRP_COLUMNS, dcs, dcsOf,
     steps, powerOptions, bulkPower, bulkPowerLabel, stepRange };
   root.OprotoChan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
