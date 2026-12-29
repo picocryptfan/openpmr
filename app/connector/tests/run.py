@@ -1527,6 +1527,7 @@ def page_rules(a):
             if whole:
                 for item in STARTS + (16553, 16874, 17057, 16822, 17201):     # they went on: off again, for the next row too
                     p.ask(R.SET_VALUE, S.pack("<Hi", item, 0))
+                r.ok(soon(lambda: not c.state()["sending"]) and not r.radio.keyed, "the last PTT on, never repeated, ended by itself")
                 tunes(r, p, 7_075_000, 1)
                 yes = c.ask(type="send", press=1, on=True)
                 r.ok(yes["type"] == "done" and r.radio.keyed, f"Dashboard's own Hold to talk still sends: {yes.get('why')}")
