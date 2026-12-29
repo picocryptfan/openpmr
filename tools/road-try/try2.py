@@ -538,7 +538,8 @@ class Run:
                 if self.pairs and not last:
                     self.say(f"The other end's note came {now:.0f} s after the start.", flush=True)
                     last = True
-            if self.pairs and all([self.step(p, now) for p in self.pairs]):
+            if self.pairs and all([self.step(p, now) for p in self.pairs]) and (
+                    any(p.line for p in self.pairs) or now > self.note_at + 15):  # without a line, the other end must still read our note
                 break
         return self.report()
 
