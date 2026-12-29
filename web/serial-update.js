@@ -10,6 +10,7 @@
   const Stock = () => root.PmrStock || require('./stockimage.js');   // loaded after this file in the page
   const T = O.T;
   const SIZE = I.APP_END - I.APP_BASE, SECTOR = I.SECTOR, ALL = 0x3FE;   // sectors 1-9, a bit each
+  const PIECE = 30000;   // bytes of an image in one word to Dashboard's connector: 40,000 characters
   const CHUNK = 992, WINDOW = { usb: 16, bluetooth: 4 }, TRIES = 5, UPDATER = 'updater';
   const ST = { IDLE: 0, CONFIRM: 1, REFUSED: 2, ERASING: 3, RECEIVING: 4, CHECKING: 5, VECTORS: 6, DONE: 7, FAILED: 8, WAITING: 9 };
   const WRITER = new Set([ST.ERASING, ST.RECEIVING, ST.CHECKING, ST.VECTORS, ST.DONE, ST.FAILED, ST.WAITING]);
@@ -113,6 +114,7 @@
     if (root.crypto && root.crypto.subtle) return root.crypto.subtle;
     return require('node:crypto').webcrypto.subtle;
   }
+  const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
   async function sha256(b) { return new Uint8Array(await subtle().digest('SHA-256', b)); }
   const same = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -307,11 +309,77 @@
       }
       this.job = { image, sha, size: image.length, model: opts.model, variant: opts.variant, release: opts.release, stock: !!opts.stock,
         erase: !!(opts.stock && opts.erase) };
+      if (this.o.door && this.o.door()) return this.byConnector(progress, radio);
       this.mark = Object.assign({ time: this.now(), backup: stuck ? this.mark.backup : this.backupId, path: 'serial' }, this.job);
       await this.o.store.setMark(this.mark);
       this.ended = false;
       await this.begin(await this.link(), progress);
       return this.drive(progress);
+    }
+    // ---- inside Dashboard the connector writes, not the page (app/connector/src/firmware.rs) ----
+    // The page hands it the image, a finger starts it, and it says how far it is. It keeps its own note and carries on by
+    // itself, so no mark is kept here. The start needs a finger of the last second: the image goes over before (prepare).
+    word(ms) {
+      if (this.said.length) return Promise.resolve(this.said.shift());
+      return Promise.race([new Promise(r => { this.wake = r; }), this.o.sleep(ms)]).then(() => this.said.shift() || null);
+    }
+    async hearing(work) {
+      const door = this.o.door();
+      if (!door) throw new UpdateError('Dashboard can\'t write the radio\'s firmware now. Nothing was written.', 'refused');
+      this.said = [];
+      door.listen(m => { this.said.push(m); if (this.wake) this.wake(); });
+      try { return await work(door); } finally { door.listen(null); }
+    }
+    async give(door, j, model) {
+      const key = [hex(j.sha), j.stock, j.erase, model].join();
+      if (this.given === key) return;
+      this.given = '';
+      const say = async (m, is) => {
+        door.send(m);
+        for (;;) {
+          const a = await this.word(10000);
+          if (a && a.update && a.update.end) throw new UpdateError(a.update.why, a.update.end);
+          if (!a) throw new UpdateError('Dashboard didn\'t take the firmware. Nothing was written. Try again.', 'refused');
+          if (is(a)) return;
+        }
+      };
+      await say({ image: { size: j.size, sha256: hex(j.sha), model, release: j.release || '', stock: j.stock, erase: j.erase } }, a => a.image);
+      for (let n = 0; n * PIECE < j.size; n++) {
+        const data = btoa(String.fromCharCode.apply(null, j.image.subarray(n * PIECE, (n + 1) * PIECE)));
+        await say({ piece: n, data }, a => a.piece === n);
+      }
+      this.given = key;
+    }
+    // the image handed over ahead of the tap; what is wrong with it is said at the tap
+    async prepare(img, opts) {
+      const s = this.o.session(), c = I.checkImage(img, undefined);
+      if (!this.o.door || !this.o.door() || !c.ok || !s || !s.radio) return;
+      const j = { image: c.padded, sha: await sha256(c.padded), size: c.padded.length, release: (opts || {}).release, stock: false, erase: false };
+      await this.hearing(door => this.give(door, j, s.radio.model)).catch(() => {});
+    }
+    async byConnector(progress, radio) {
+      const j = this.job, model = j.stock ? j.model : radio ? radio.model : undefined;
+      return this.hearing(async door => {
+        await this.give(door, j, model);
+        door.send({ write: hex(j.sha) });
+        try { return await this.told(progress); } catch (e) {
+          this.given = '';                                   // it may have let go of the image: over again, for the next tap
+          if (e.kind === 'refused') await this.give(door, j, model).catch(() => {});
+          throw e;
+        }
+      });
+    }
+    // an update that the connector carries on with, heard by a page that was opened meanwhile; first: its word that told so
+    follow(progress, first) { return this.hearing(() => { this.said.unshift(first); return this.told(progress); }); }
+    async told(progress) {
+      for (;;) {
+        const a = await this.word(this.o.linkCapMs), u = a && a.update;
+        if (!a) throw new UpdateError('Dashboard says nothing more about the update. ' + WAITING, 'waiting');
+        if (!u) continue;
+        if (u.end === 'done') { this.given = ''; return { release: (this.job && this.job.release) || (/^The radio runs (.*)\.$/.exec(u.why) || [])[1], matches: true, stock: !!(this.job && this.job.stock) }; }
+        if (u.end) throw new UpdateError(u.why, u.end);
+        if (progress) progress({ step: u.step, done: u.done, total: u.total, why: u.why });
+      }
     }
     // "Continue the update": the same image, at the radio's next offset when its writer holds it, else (it failed, or holds none) begun again
     async resume(progress) {
