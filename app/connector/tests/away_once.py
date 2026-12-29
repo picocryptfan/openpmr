@@ -129,7 +129,12 @@ def real(program, connector, far, log, device):
     ok(n == 1 and "VOX is on" in said, "refused with VOX on")
     rows[16890][0] = 0
     time.sleep(6)
-    home = AtHome(program, folder, f"{log}/home-real", "--again", "--real", radio.port)
+    t0 = time.monotonic()
+    n, said = no(*script, "--again", "--hours", "0.005")  # the script itself would wait 30 s more
+    ok(n == 0 and "ends by itself" in said and 17 < time.monotonic() - t0 < 28, f"the program itself ends after the time it was given, 18 s: {time.monotonic() - t0:.1f}")
+    time.sleep(6)
+    home = AtHome(program, folder, f"{log}/home-real", "--again", "--real", radio.port, "--hours", "0")
+    ok(bool(home.says("until it is stopped", 5)), "0 hours: until it is stopped")
     ok(bool(home.says("A REAL RADIO", 5)), "with TX lock on it begins")
     d = Tablet(connector, device, "")
     back = d.there(120)

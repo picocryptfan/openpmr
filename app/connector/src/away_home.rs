@@ -3,9 +3,9 @@
 // started by ../tests/away_test.py, which plays that radio, and is in no program that anybody is given: it needs the
 // feature `away-test` (../../link/src/far/once.rs).
 //
-//   openpmr-away-home PORT FOLDER MINUTES [--round] [--search] [--again [--real]]
+//   openpmr-away-home PORT FOLDER MINUTES [--round] [--search] [--again [--real]] [--hours=N]
 //
-// It prints the one-time text, and then a line for each thing that happens. It ends after MINUTES, or when its standard
+// It prints the one-time text, and then a line for each thing that happens. It ends after MINUTES, or after N hours (0: not by itself), or when its standard
 // input closes, or when the radio goes; a real one also when its TX lock isn't read as on. No address is ever printed.
 use openpmr_link::far::many::ASKED;
 use openpmr_link::far::once::{Fate, MARK};
@@ -39,11 +39,12 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (words, places): (Vec<&String>, Vec<&String>) = args.iter().partition(|a| a.starts_with("--"));
     let has = |w: &str| words.iter().any(|x| *x == w);
-    let [port, folder, minutes] = places[..] else { return Err("PORT FOLDER MINUTES [--round] [--search] [--again [--real]]".into()) };
+    let [port, folder, minutes] = places[..] else { return Err("PORT FOLDER MINUTES [--round] [--search] [--again [--real]] [--hours=N]".into()) };
     let (dir, minutes) = (PathBuf::from(folder), minutes.parse::<f64>().map_err(|_| "MINUTES is a number")?);
     say(&format!("{MARK}. Times are UTC."));
     let r = Remotes::default();
-    let length = real::may(&dir, minutes, has("--real"), has("--again"), if has("--real") { r.status(&dir)?.devices.len() } else { 0 })?;
+    let hours = words.iter().find_map(|w| w.strip_prefix("--hours=")).map(|h| h.parse::<f64>().map_err(|_| "--hours is a number")).transpose()?;
+    let length = real::may(&dir, minutes, hours, has("--real"), has("--again"), if has("--real") { r.status(&dir)?.devices.len() } else { 0 })?;
 
     let held = if has("--real") { Some(Real::open(port)?) } else { None };
     let pretended = if held.is_none() { Some(road::cable(port, 115_200, true, false)?) } else { None };
@@ -81,7 +82,7 @@ fn run() -> Result<(), String> {
     }
     r.go_round(&dir, has("--round"))?;
     say(&format!("options: round a VPN {}, search for the device's port {}", if has("--round") { "ON" } else { "off" }, if has("--search") { "ON" } else { "off" }));
-    let end = Instant::now() + length;
+    let end = length.map(|l| Instant::now() + l);
     let over = Arc::new(AtomicBool::new(false));
     {
         let over = over.clone();
@@ -101,7 +102,10 @@ fn run() -> Result<(), String> {
         println!("{}", o.text.write());
         once = Some(o);
     }
-    say(&format!("ends by itself at {} UTC", hour(unix() + (minutes * 60.0) as i64)));
+    say(&match length {
+        Some(l) => format!("ends by itself at {} UTC, in {:.1} hours", hour(unix() + l.as_secs() as i64), l.as_secs_f64() / 3600.0),
+        None => "doesn't end by itself: it runs until it is stopped".into(),
+    });
 
     let (mut placed, mut calls, mut called, mut fate, mut hz) = (false, 0, None, None, None);
     let mut round = None;
@@ -109,7 +113,7 @@ fn run() -> Result<(), String> {
     names.extend(st.devices.iter().map(|d| (d.rec.key_hash.clone(), (false, None))));
     let (mut told, mut looked) = (Instant::now(), Instant::now());
     let mut wrong = None;
-    while Instant::now() < end && !over.load(Ordering::Relaxed) {
+    while end.map_or(true, |e| Instant::now() < e) && !over.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(100));
         let gone = radio.end.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|f| format!("the radio is gone. {}", f.why));
         wrong = gone.or_else(|| held.as_ref().and_then(|h| h.watch().err()));

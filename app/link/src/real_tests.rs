@@ -160,11 +160,18 @@ fn nothing_that_sends_or_stores_reaches_a_real_radio() {
 #[test]
 fn a_run_begins_only_as_agreed() {
     let d = crate::far::tests::Dir::new();
-    let go = |minutes, real, again, devices| may(&d.0, minutes, real, again, devices);
+    let go = |minutes, real, again, devices| may(&d.0, minutes, None, real, again, devices);
+    let hours = |h, real, again, devices| may(&d.0, 45.0, Some(h), real, again, devices);
     assert!(go(45.0, false, false, 0).unwrap_err().contains("away_test.py"), "the app's own folder, say");
     std::fs::write(d.0.join(MADE), "").unwrap();
-    assert_eq!(go(45.0, false, false, 0), Ok(Duration::from_secs(45 * 60)));
-    assert_eq!(go(360.0, true, true, 1), Ok(LONGEST));
+    assert_eq!(go(45.0, false, false, 0), Ok(Some(Duration::from_secs(45 * 60))));
+    assert_eq!(go(360.0, true, true, 1), Ok(Some(LONGEST)));
+    assert_eq!(hours(24.0, true, true, 1), Ok(Some(Duration::from_secs(24 * 3600))));
+    assert_eq!(hours(0.0, true, true, 1), Ok(None), "until it is stopped, and only when that was asked for");
+    for h in [-1.0, f64::NAN, f64::INFINITY, 9000.0] {
+        assert!(hours(h, true, true, 1).is_err(), "{h}");
+    }
+    assert!(hours(0.0, true, false, 1).is_err() && hours(0.0, true, true, 2).is_err(), "it opens nothing else");
     for m in [360.1, 0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert!(go(m, false, false, 0).is_err(), "{m}");
     }

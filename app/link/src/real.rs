@@ -15,20 +15,24 @@ use std::time::{Duration, Instant};
 pub const TX_LOCK: u16 = 16553;
 /// In this file's folder only, by away_test.py: the app's own folder never has it.
 pub const MADE: &str = "away-test-folder";
-/// No run is longer, a pretended radio's neither.
+/// No run is longer unless `--hours` says so, a pretended radio's neither.
 pub const LONGEST: Duration = Duration::from_secs(6 * 3600);
 /// How often the lock is read, and how old its last reading may be.
 const ASK: Duration = Duration::from_secs(2);
 const OLD: Duration = Duration::from_secs(5);
 
-/// Whether a run may begin at all. `devices`: how many are on the list, for a real radio.
-pub fn may(dir: &Path, minutes: f64, real: bool, again: bool, devices: usize) -> Result<Duration, String> {
+/// Whether a run may begin at all, and how long it lasts: None until it is stopped, which only `--hours 0` gives.
+/// `devices`: how many are on the list, for a real radio.
+pub fn may(dir: &Path, minutes: f64, hours: Option<f64>, real: bool, again: bool, devices: usize) -> Result<Option<Duration>, String> {
     // In the app's own folder the device would stay on the app's list, and the app would let it in.
     if !dir.join(MADE).is_file() {
         return Err("FOLDER is none that away_test.py has made".into());
     }
     if !(minutes > 0.0 && minutes * 60.0 <= LONGEST.as_secs_f64()) {
-        return Err("MINUTES is more than 0 and 360 at the most".into());
+        return Err("MINUTES is more than 0 and 360 at the most. For longer there is --hours".into());
+    }
+    if hours.is_some_and(|h| !(0.0..=8760.0).contains(&h)) {
+        return Err("--hours is from 0, which is until it is stopped, to 8760".into());
     }
     // Whoever sees a text first can pair with it. So a text is only ever used on the pretended radio.
     if real && !again {
@@ -37,7 +41,7 @@ pub fn may(dir: &Path, minutes: f64, real: bool, again: bool, devices: usize) ->
     if real && devices != 1 {
         return Err(format!("--real only with exactly one device on the list, and there are {devices}"));
     }
-    Ok(Duration::from_secs_f64(minutes * 60.0))
+    Ok(Some(hours.unwrap_or(minutes / 60.0)).filter(|h| *h > 0.0).map(|h| Duration::from_secs_f64(h * 3600.0)))
 }
 
 /// Whether these bytes, one whole frame from the hub, may go to the real radio: what a paired device may send, and the

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The computer at home in the first test from away: a pretended radio and the home's end, without a window.
 
-    away_test.py PROGRAM [--minutes 45] [--round] [--search] [--again [--real PORT]] [--folder FOLDER]
+    away_test.py PROGRAM [--minutes 45 | --hours N] [--round] [--search] [--again [--real PORT]] [--folder FOLDER]
 
 PROGRAM is openpmr-away-home, a debug build with the feature `away-test`; no other program has any of this
 (../../link/src/far/once.rs). Without --real it never has a real radio. It prints a text that pairs one device, once, within a quarter
@@ -15,7 +15,7 @@ of an hour, and then a line for each thing that happens; the times are UTC.
           It is refused unless the radio's TX lock is on and its CW beacon, APRS beacon, KISS TNC, VOX and PTT by USB RTS
           are off; the run ends when the lock isn't read as on any more. The device may listen and tune, never send.
 
-It ends after --minutes (360 at the most), when the radio goes, on Ctrl-C, or when it is told to (SIGTERM). A run without --again first forgets the device of the run before.
+It ends after --minutes (360 at the most) or --hours (0: not by itself), when the radio goes, on Ctrl-C, or when it is told to (SIGTERM). A run without --again first forgets the device of the run before.
 Nothing is written outside FOLDER, which only you can read.
 """
 import argparse
@@ -37,6 +37,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("program")
     p.add_argument("--minutes", type=float, default=45)
+    p.add_argument("--hours", type=float, help="in place of --minutes; 0: until it is stopped")
     p.add_argument("--round", action="store_true")
     p.add_argument("--search", action="store_true")
     p.add_argument("--again", action="store_true")
@@ -62,11 +63,13 @@ def main():
         threading.Thread(target=radio.run, daemon=True).start()
     words = [w for w, on in (("--round", a.round), ("--search", a.search), ("--again", a.again), ("--real", a.real)) if on]
     # a group of its own, so that Ctrl-C reaches this program alone, which then lets the other say its last word
+    words += [f"--hours={a.hours}"] if a.hours is not None else []
     home = subprocess.Popen([a.program, radio.port if radio else a.real, str(a.folder), str(a.minutes), *words], stdin=subprocess.PIPE, start_new_session=True)
     for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(s, lambda *_: home.stdin.close())
     try:
-        code = home.wait(a.minutes * 60 + 30)
+        most = a.minutes * 60 if a.hours is None else a.hours * 3600
+        code = home.wait(most + 30 if most else None)
     except subprocess.TimeoutExpired:
         home.kill()
         code = home.wait()
