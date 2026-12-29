@@ -391,6 +391,36 @@ Same image and addresses as rows 30 to 41, 64d772279. For all three rows:
     - At 147.990 three times the IF is 1.86 MHz from the dial: write it down only if it stands clear of the carrier's skirt.
     - Pass: no line over +4.8 dBm at any of the four.
 
+## The image for 2 m FM at low power, and what it changes in the checks (29 Dec 2026)
+Branch `vu-bench-10` with `master` merged in. The rows themselves go in the group. **Not to be flashed before a TX review has read it**; its commit, sha256 and addresses come after that, and every address may have moved.
+
+**Row 11a tested nothing.** Up to 64d772279 the image held `pa_level` to the unit's own level without a word, and on 2 m that is 0. So row 11a's seven key-ups were one and the same, and word 52 showed the byte asked for. Rows 3 and 42 are sound: 70 cm's own level is 3, and they asked for no more.
+
+What is new:
+- **`pa_level` 1 to 7 goes out as asked on 2 m, with `gain` 00 and the BK4819's own FM.** Any other level over the unit's own, on either band and either path, refuses the key-up with **84** ("level needs gain 0, 2 m"). Nothing is held back unseen.
+- **Word 57 of `pmr171_txlast`: read 58 words.** The low half is 0x36 as the BK4819 took it, the high half how many times it was written in the key-up. `EEEEEEEE` means never. A row about a level, `gain` or the bias byte goes by word 57, not by word 52.
+- **The other modes key on 144.200 and 446.000 too,** to the hertz, beside 146.520. On 70 cm any `run` works on 446.000 alone, with `iq` and `iq2` at 2246 at most.
+- **Two bits of `run` for 2 m by the BK4819's own FM,** `gain` 00 or 01, `iq2` off: 2, a key-up of 3 s, and 32, Watt protection at 15 W in place of 6. A lower limit set by the user still holds. Off at every start, taken for one key-up at a time, refused with 42 anywhere else.
+
+**The check with no RF that has to change: `run` set and one press on 446.000 now keys.** It was refused there up to 64d772279. Do it on 445.900. The checks with `gain` 08, `path` 2 and `pmr171_vub_osc` 8 are refused with 42 as before.
+
+**The 15 W stop is slow, so the analyzer is still the stop.** Watt protection goes by means. In the host's test 14.5 W runs its 3 s, 16 W ends after 1.2 s, 18.7 W after 1.05 s, 28 W within 0.75 s.
+
+The other knobs, looked at for the same fault (asked for one thing, wrote another, and the record showed the first):
+
+| Knob | What happens to a number it can't take | Does the record show it |
+|---|---|---|
+| `gain` | the BK4819's own FM: over the unit's own 2 it changes nothing. Row 10 used 0 and 1, which are written | word 57 |
+| `ch1_shift` | over 7 counts as 2; nothing on 70 cm | word 8, read back from the DAC |
+| `ch2_pct` | over 100: refused | word 8 |
+| bias byte | written as asked | word 57 |
+| `iq` | over the most: refused. The unit's I/Q balance may lower it | word 54, the highest really used |
+| `iq2` | over the most: refused | word 1 of `pmr171_vub_rec`, 0 if it wasn't taken |
+| `run`, power step | what doesn't fit is refused | word 55 |
+| `pmr171_vub_osc` | any other number is refused | word 56 shows the number asked for, not a read-back. The lines on the analyzer show the side it went to |
+
+No other row rests on a number that was held back.
+
 ## Later, once the reflected side is measured and the firmware has been reviewed again
 15. Watts and counts by step, from step 1 up, stopping at 6 W.
 16. The SWR trip and the TX timer, each made to act. Row 13's pad with the trip at 2 is the plan for the first.

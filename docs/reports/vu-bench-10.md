@@ -68,3 +68,5 @@ Bench only, on Aram's radio, never a release and never merged into `master` (`do
 
 ## Next
 The TX review of fd6510b7d and dd0b9e33f and of rows 30 to 35. Then the build, which runs the link, the layout check and `tools/test-vubench-refused.sh`: none of them has run. Then the sheet's commit, sha256 and addresses. The full host suite has not run.
+
+**29 Dec 2026, vu-bench-11.** `master` merged in (bfa51515f), then the parts for 2 m FM at low power and two tones at 144.200 and 446.000 (822c9efc4), and the 15 W stop made quicker. The sheet has what changed and which row rested on a held-back number (11a). 39 broken copies, one guard undone in each: all failed their test, one of them by a crash of the test. With the bench switch off, 67 of 70 changed objects are byte for byte those of `master` 5615ee904, and the other 3 differ only in the build time, the commit id and a number in a name the compiler makes up. Next: the build, then a TX review of bfa51515f to the image, then the rows.
