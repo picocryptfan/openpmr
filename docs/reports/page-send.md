@@ -43,14 +43,14 @@ See "State" below for what has run. New rows in `run.py`: `page_taps` (nine kind
 `state` has `hz` alone. A field for where a press goes out (say `sends_on`, in Hz, only when it isn't `hz`) would let its Radio page show it. `n.tx` in `main.rs` holds it already.
 
 ## State
-- Connector built from `fa8686871`; the commits after it change tests and this report alone. On that program: `page_rules` 22 right (its row as mended in `267bfadc0`), `page_taps` 132, `page_held` 45, 0 failed.
-- On the program of `d18c8ec74`, before the last change to `main.rs` (a key-up the radio ended is noted): the link's tests 229 passed, 0 failed, 4 ignored; `page_whole` 20 right, `page_stops` 9 right, 0 failed.
+- Connector built from `fa8686871`; the commits after it change tests and this report alone. On that program: `page_rules` 22 right (its row as mended in `267bfadc0`), `page_taps` 132, `page_held` 45, `page_whole` 20, 0 failed.
+- On the program of `d18c8ec74`, before the last change to `main.rs` (a key-up the radio ended is noted): the link's tests 229 passed, 0 failed, 4 ignored; `page_stops` 9 right, 0 failed.
 - Web tests, one file at a time, before the merge of `page-mend`: `dash-held` 7, `dash-page` 9, `dash-files` 5, `nav` 5, `red-key` 4, `text-dash` 5, `wspr-dash` 16, `ft8-dash` 5, `js8-dash` 16, `pictures-dash` 3, `cw-dash` 10, `settings-files` 14 passed, 0 failed.
-- **Not run: the broken copies of the stops.** Eight are ready, one a stop (`~/.cache/tmp/page-send/broken.py`); the run was stopped at 23:31 UTC for the run on the radio. Until they are noticed, nothing shows that the rows would catch a stop that is missing.
+- **Broken copies of the stops**, each built from the sources of `fa8686871` and run, 8 of 8 noticed. By `page_held`: the finger's lift, repeats after an end, the page's red key on Dashboard's key-up, another page of Dashboard's. By `page_taps`: silence, a page that is gone, the tuner in a Stop, a key of the front panel. No copy was made for the keyboard's 1 s, the 10 s between two sends, giving control back, or the end of the program.
 - Not run: the rest of `run.py`, the firmware writer's rows after the merge, `webview.py`, the layout check, all web tests together. Not tried: Dashboard, a radio.
 
 ## Next
 1. The bar "left on" (`#left-on`, `showLeft`, `leftOn`, `forDash`) can't show on the cable any more: take it out with its tests, and the row of `webview.py` that waits for it (VOX left on holds a change back), which now fails.
-2. Once `heavy-hold.txt` says "released": `cd ~/.cache/tmp/page-send && setsid -w nohup bash all.sh > all5.log 2>&1 < /dev/null` (builds, four rows, the eight broken copies). Then all of `run.py`, `webview.py`, the layout check at Dashboard's sizes.
+2. Once `heavy-hold.txt` says "released": `cd ~/.cache/tmp/page-send && setsid -w nohup bash all.sh > all5.log 2>&1 < /dev/null` (builds the last commit, four rows, the eight broken copies again), and `page_stops`. Then all of `run.py`, `webview.py`, the layout check at Dashboard's sizes.
 3. The Update page and "Back to the stock firmware" inside Dashboard, only with `PageTransport.writes` (`page-update.md`, Next 3): not listed yet.
 4. The keys and the update should say why in one line where they stand; now their pages aren't listed, as before.
