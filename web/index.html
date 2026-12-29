@@ -1126,7 +1126,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   .in-dash body[data-view="operate/receive"] #app #strip #sb-rx { display: flex; } #sb-rx::before { content: "Receive"; }
   #app #strip .sheet-btns #sb-rx[aria-expanded=true] { background: var(--fill); color: var(--on-fill); } #app #strip .sheet-btns #sb-rx[aria-expanded=true]::before { color: inherit; }
   .in-dash #app #sb-power:disabled { opacity: 1; color: var(--ink); }   /* a reading here, not a key */
-  .in-dash #app :is(.txt-pane, .cp-pane) { border: 0; border-radius: 0; background: none; } .in-dash #app #strip #smeter { max-width: none; } .in-dash #app #strip .scr-sub:not(.split) > span { display: none; }   /* which VFO is no choice here; a split is said */
+  .in-dash #app :is(.txt-pane, .cp-pane) { border: 0; border-radius: 0; background: none; } .in-dash #app #strip #smeter { max-width: none; } :root[data-held] #app #strip .scr-sub:not(.split) > span { display: none; }   /* which VFO is no choice here; a split is said */
   :root.in-dash[data-look] #app #ft8:not([hidden]) { grid-template-columns: minmax(0, 1.5fr) minmax(18rem, 1fr); } .in-dash #app .m-tabs button:disabled { display: none; }   /* no Send box beside the list */
   .in-dash #app #txt { grid-template-rows: auto auto auto minmax(0, 1fr) auto auto; } .in-dash #app .txt-state { padding: 0 var(--s3); } .in-dash #app #kbd-clear { align-self: flex-start; } .in-dash #app .cwd-main { grid-template-columns: minmax(0, 1fr); }
 }
