@@ -3,11 +3,13 @@
 # namespace of its own. No way out, nothing left behind; a packet to anywhere else is dropped and counted ("strays").
 #   lab2.sh all OUTDIR [ROW...]   every row, 3 at a time or JOBS=n (each in a namespace of its own); one line a row
 #   one row: unshare -rnm --kill-child bash lab2.sh row OUTDIR ROW
+# TRY=FILE runs another program in try2.py's place, ROWS=FILE other rows, LIMIT=seconds lets a run take longer than 180 s.
 # The routers are Linux's own ("linux"), or lab2_net.py's where a habit is wanted that Linux hasn't ("nat ALLOC FILTER LIMIT BUSY").
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
 #    row | home router | away router | extras | what the run must say
-rows() { cat "$here/lab2_rows.txt"; }
+rows() { cat "${ROWS:-$here/lab2_rows.txt}"; }
+try=${TRY:-$here/try2.py} limit=${LIMIT:-180}; export TRY2="$here/try2.py"
 
 if [ "$1" = all ]; then
   out=$2; shift 2
@@ -66,6 +68,10 @@ ip -n pc route add default via 192.168.1.1
 ip -n vpn route add default via 192.168.1.1
 ip -n tab route add default via $awaygw
 for r in hr mr; do tc -n $r qdisc add dev wan0 root netem delay 20ms 3ms loss 0.5% limit 5000; done
+if has slow; then # a mobile network: 60 to 100 ms and 1 % lost each way, and a router that forgets a port within a minute
+  for f in wan0 lan0; do tc -n mr qdisc replace dev $f root netem delay 80ms 20ms loss 1% limit 5000; done
+  for x in mr phone; do n $x sh -c 'cd /proc/sys/net/netfilter && echo 30 > nf_conntrack_udp_timeout && echo 55 > nf_conntrack_udp_timeout_stream'; done
+fi
 
 router() { # router NS INNER HABIT
   # shellcheck disable=SC2086
@@ -124,6 +130,8 @@ for x in pc tab; do
   n $x iptables -A known -p icmp --icmp-type 3 -j RETURN # the system's own "nobody listens here"
   n $x iptables -A known -j DROP
   n $x ip6tables -A known -d $other6 -p udp -j RETURN; n $x ip6tables -A known -p icmpv6 -j RETURN; n $x ip6tables -A known -j DROP
+  if has moves; then n $x iptables -I known -d 36.51.100.128/25 -p udp -j RETURN; fi
+  n $x iptables -A INPUT ! -i lo # counts what comes in
   n $x iptables -A OUTPUT ! -o lo -j known; n $x ip6tables -A OUTPUT ! -o lo -j known
 done
 
@@ -132,6 +140,26 @@ for _ in $(seq 300); do grep -q ready "$log.nodes" && break; timeout 0.5 tail -f
 grep -q ready "$log.nodes" || { echo "FAIL $row: no lookup network"; exit 1; }
 if has stray; then n pc python3 -I -c 'import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", ("8.8.8.8", 53))' || true; fi
 text=$(python3 -I "$here/try2.py" new | sed -n 1p)
+bytes() { n tab iptables -nvxL "$1" | awk 'NR==3{print $1" packets "int($2/1000+0.5)" kB"}'; } # with the IP and UDP headers
+if has moves; then # on the road: the far end's outside address changes in a held line, GAP seconds of nothing before it
+  { for _ in $(seq 180); do grep -q HOLDING "$log.away" 2>/dev/null && break; timeout 1 tail -f /dev/null || true; done
+    old=36.51.100.2
+    for i in $(seq "${MOVES:-6}"); do
+      timeout $((${APART:-70} + RANDOM % 15)) tail -f /dev/null || true
+      if [ "${GAP:-0}" != 0 ]; then
+        echo "$(date +%s.%N) gap"
+        for f in wan0 lan0; do tc -n mr qdisc replace dev $f root netem loss 100%; done
+        timeout "$GAP" tail -f /dev/null || true
+      fi
+      if [ -z "${STAYS:-}" ]; then
+        new=36.51.100.$((129 + i))
+        ip -n mr addr add $new/24 dev wan0; ip -n mr addr del $old/24 dev wan0; ip -n mr route replace default via 36.51.100.53
+        old=$new
+      fi
+      if [ "${GAP:-0}" != 0 ]; then for f in wan0 lan0; do tc -n mr qdisc replace dev $f root netem delay 80ms 20ms loss 1% limit 5000; done; fi
+      echo "$(date +%s.%N) moved"
+    done; } > "$log.moves" 2>&1 < /dev/null &
+fi
 if has portsonly; then
   n pc timeout 200 python3 -I "$here/try2.py" ports > "$log.home" 2>&1 < /dev/null || true
   says=$(tr '\n' ' ' < "$log.home"); says=${says//|/}
@@ -148,12 +176,12 @@ start=$(date +%s)
 if has alone; then echo "RESULT: (not started)" > "$log.home"; h=""
 else
   # shellcheck disable=SC2086
-  prog="$here/try2.py"; if has noright; then prog="$here/lab2_net.py noright"; fi
-  n pc timeout 200 python3 -I $prog home - $opt > "$log.home" 2>&1 <<< "$text" & h=$!
+  prog=$try; if has noright; then prog="$here/lab2_net.py noright"; fi
+  n pc timeout $((limit + 20)) python3 -I $prog home - $opt > "$log.home" 2>&1 <<< "$text" & h=$!
 fi
 if has late; then timeout 45 tail -f /dev/null || true; fi
 # shellcheck disable=SC2086
-n tab timeout 200 python3 -I "$here/try2.py" away - $opt > "$log.away" 2>&1 <<< "$text" || true
+n tab timeout $((limit + 20)) python3 -I "$try" away - $opt > "$log.away" 2>&1 <<< "$text" || true
 [ -z "$h" ] || wait "$h" || true
 took=$(($(date +%s) - start))
 strays=0
@@ -161,11 +189,11 @@ for x in pc tab; do strays=$((strays + $(n $x iptables -nvxL known | awk '$3=="D
 bad=""
 grep -q "36\.51\|192\.168\|10\.43\|100\.64\|20\.0\.\|2a00\|Traceback" "$log.home" "$log.away" && bad="an address or a trace was printed"
 grep -qi "$text" "$log.home" "$log.away" && bad="the text was printed"
-[ $took -le 180 ] || bad="took too long"
+[ $took -le "$limit" ] || bad="took too long"
 if has stray; then [ $strays -ge 1 ] || bad="the recorder missed a stray packet"; else [ "$strays" = 0 ] || bad="$strays strays"; fi
 for e in home away; do
   [ "$e" = home ] && has alone && continue
   grep -q "^RESULT: $want" "$log.$e" || bad="$e says: $(grep '^RESULT' "$log.$e" | cut -c1-90)"
 done
 says=$(grep -h 'LINE' "$log.home" | sed 's/^- //;s/ came back//' | tr '\n' ';' || true)
-echo "${bad:+FAIL }${bad:-ok} | $row | ${took} s | strays $strays | ${says:-$(grep -h '^RESULT' "$log.away" | cut -c1-80)} | $(grep -h 'ports in use' "$log.mr" 2>/dev/null | tail -1)"
+echo "${bad:+FAIL }${bad:-ok} | $row | ${took} s | strays $strays | far end out $(bytes OUTPUT), in $(bytes INPUT) | ${says:-$(grep -h '^RESULT' "$log.away" | cut -c1-80)} | $(grep -h 'ports in use' "$log.mr" 2>/dev/null | tail -1)"

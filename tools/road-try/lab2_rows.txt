@@ -9,6 +9,11 @@ away-block512-busy|linux|nat block:512 strict 512 250||yes
 away-hotspot-changes|linux|nat keep strict 60000 0|hotspot|yes
 away-hotspot-loose-home|nat keep address 60000 0|nat keep strict 60000 0|hotspot|yes
 away-both-its-routers-change|linux|linux changes|hotspot|yes
+hotspot|linux|linux changes|hotspot slow vpn|yes
+hotspot-block512|linux|nat block:512 strict 512 0|hotspot slow vpn|yes
+hotspot-block512-busy|linux|nat block:512 strict 512 250|hotspot slow vpn|yes
+hotspot-counts-up|linux|nat count strict 60000 0|hotspot slow vpn|yes
+hotspot-lets-all-in|linux|nat random any 60000 0|hotspot slow vpn|yes
 away-high-ports|linux|linux high||yes
 away-counts-up|linux|nat count strict 60000 0||yes
 home-changes|linux changes|linux||yes
