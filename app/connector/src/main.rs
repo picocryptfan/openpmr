@@ -9,6 +9,8 @@
 // list for paired devices (hub::remote_rule), and over the line the computer at home holds it to the same one.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod page;
+
 use openpmr_link::{hub, remote, rigctld, road, serial, sound};
 
 use hub::{t, Decoder, Delivery, Frame, Hub, Level, Role, CONTROL, ERR_BUSY, ERR_LINK_REFUSED, ERR_LISTEN_ONLY, REASON_OTHER, REASON_TAKEN_BACK, STREAM_AUDIO};
@@ -96,6 +98,8 @@ impl Out {
         g.0.push_back((stream, v.to_string()));
         self.more.notify_all();
     }
+    /// The streams that Dashboard hasn't read yet.
+    fn waiting(&self) -> usize { self.q.lock().unwrap().1 }
     fn write(&self, mut w: impl Write) {
         loop {
             let line = {
@@ -196,6 +200,8 @@ fn open(s: &Settings) -> Result<road::Road, Fault> {
 /// A change Dashboard asked for, until the radio's answer. `seq`: sent; None waits for control.
 struct Pending {
     id: Option<i64>,
+    /// Our own page asked, under this number of its.
+    page: Option<u8>,
     seq: Option<u8>,
     ty: u8,
     payload: Vec<u8>,
@@ -243,7 +249,7 @@ struct Con {
     fails: usize,
     /// Why there is no radio, as last said.
     why: String,
-    over: Option<String>,
+    done: Option<String>,
     want: BTreeMap<String, Map<String, Value>>,
     n: HashMap<&'static str, u64>,
     row_at: Option<Instant>,
@@ -266,6 +272,7 @@ struct Con {
     rows: BTreeMap<u16, i32>,
     line: String,
     seq: u8,
+    page: page::Page,
 }
 
 fn at() -> f64 { (SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as f64) / 1000.0 }
@@ -290,9 +297,9 @@ const LISTENS: &str = "This device may only listen. Someone at the computer at h
 impl Con {
     fn new(out: Arc<Out>, tx: Sender<Ev>, listen: bool) -> Con {
         Con {
-            out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, why: String::new(), over: None,
+            out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, why: String::new(), done: None,
             want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, sound_no: None, sound_again: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None, off_first: false,
-            ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0,
+            ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0, page: page::Page::default(),
         }
     }
     fn tell(&self, v: Value) { self.out.put(false, &v) }
@@ -420,7 +427,7 @@ impl Con {
         });
         let broke = if self.set.home { road::BROKE } else { "The radio's cable or its power went away." };
         for p in std::mem::take(&mut self.pend) {
-            self.answer(p.id, Some(broke));
+            self.over(&p, broke);
         }
         if let Some(k) = self.key.take() {
             self.answer(k.id, Some(broke));
@@ -434,6 +441,7 @@ impl Con {
         let news = self.why != f.why || told == Some(true);
         self.why = f.why.clone();
         if news {
+            self.page_down();
             self.say_radio();
             if told == Some(true) {
                 self.say_state();
@@ -447,7 +455,7 @@ impl Con {
             self.fails += 1;
         } else {
             self.tell(json!({"type": "note", "text": f.why}));
-            self.over = Some(f.why);
+            self.done = Some(f.why);
         }
     }
     fn came(&mut self, road: road::Road, client: u32) {
@@ -478,8 +486,14 @@ impl Con {
         if self.want.contains_key("sound") {
             l.insert(STREAM_AUDIO, vec![STREAM_AUDIO, 1, 0, 0]);
         }
+        // Our own page's beside them: the larger wish of the two, so neither takes a stream away from the other.
+        for (s, rate, points) in self.page.wishes() {
+            let w = l.entry(s).or_insert_with(|| vec![s, 0, 0, 0]);
+            let [a, b] = points.max(u16le(w, 2)).to_le_bytes();
+            *w = vec![s, rate.max(w[1]), a, b];
+        }
         self.sound_again = None;
-        for s in 1..=STREAM_AUDIO {
+        for s in (1..=STREAM_AUDIO).chain([page::STREAM_IQ]) {
             let had = self.up.as_ref().and_then(|u| u.streams.get(&s).cloned());
             if had.as_ref() != l.get(&s) {
                 self.send(t::SUBSCRIBE, l.get(&s).unwrap_or(&vec![s, 0, 0, 0]));
@@ -506,7 +520,7 @@ impl Con {
         }
     }
     fn change(&mut self, id: Option<i64>, ty: u8, payload: Vec<u8>, hz: Option<u32>) {
-        self.pend.push(Pending { id, seq: None, ty, payload, hz, until: Instant::now() + ANSWER });
+        self.pend.push(Pending { id, page: None, seq: None, ty, payload, hz, until: Instant::now() + ANSWER });
         self.push();
     }
     fn push(&mut self) {
@@ -525,18 +539,26 @@ impl Con {
         let i = self.pend.iter().position(|p| p.ty == ty && p.seq == Some(seq))?;
         Some(self.pend.remove(i))
     }
+    /// A change that comes to nothing, for `why`.
+    fn over(&mut self, p: &Pending, why: &str) {
+        match p.page {
+            Some(seq) => self.page_refused(p.ty, seq, why),
+            None => self.answer(p.id, Some(why)),
+        }
+    }
     /// `why` as it stands for a radio at home, and without the home for one on this computer's cable.
     fn placed(&self, why: &str) -> String { if self.set.home { why.into() } else { hub::near(why) } }
     fn refuse_waiting(&mut self, why: &str) {
         let (wait, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pend).into_iter().partition(|p| p.seq.is_none());
         self.pend = rest;
         for p in wait {
-            self.answer(p.id, Some(why));
+            self.over(&p, why);
         }
     }
 
     // ---- what the radio says
     fn frame(&mut self, f: Frame) {
+        self.page_hears(&f);
         let p = &f.payload[..];
         match f.ty {
             t::HELLO_ACK if p.len() >= 11 => {
@@ -566,7 +588,8 @@ impl Con {
                     self.why.clear();
                     self.fails = 0;
                     self.moved_by = None;
-                    return self.say_radio();
+                    self.say_radio();
+                    return self.page_word();
                 }
                 let old = old.unwrap_or_default();
                 if ours.is_some() {
@@ -722,7 +745,10 @@ impl Con {
                 self.answer(k.id, Some(why));
             }
         } else if let Some(p) = self.settled(ty, seq) {
-            self.answer(p.id, Some(why));
+            match p.page {
+                Some(its) => self.page_change_refused(ty, its, code, detail),
+                None => self.answer(p.id, Some(why)),
+            }
         }
     }
     fn meters(&mut self, p: &[u8]) {
@@ -788,6 +814,10 @@ impl Con {
                 Ok(false) => return,
                 Err(e) => Some(e),
             },
+            "page" => {
+                self.page_said(m);
+                None
+            }
             "position" | "time" => Some("This radio takes no position and no time from here."),
             _ => Some("The connector doesn't know that message."),
         };
@@ -976,7 +1006,7 @@ impl Con {
         let (late, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pend).into_iter().partition(|p| now >= p.until);
         self.pend = rest;
         for p in late {
-            self.answer(p.id, Some("The radio did not answer."));
+            self.over(&p, "The radio did not answer.");
         }
         let (late, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.stopping).into_iter().partition(|s| now >= s.1);
         self.stopping = rest;
@@ -984,6 +1014,7 @@ impl Con {
             self.answer(id, Some("The radio still sends. Only someone there can end that."));
             self.say_state();
         }
+        self.page_flush(false);
     }
 
     fn run(&mut self, rx: &Receiver<Ev>) -> i32 {
@@ -1008,7 +1039,7 @@ impl Con {
                 Ok(_) | Err(RecvTimeoutError::Timeout) => {}
             }
             self.tick();
-            if self.over.is_some() {
+            if self.done.is_some() {
                 break; // on purpose: Dashboard starts it again when a person wants it
             }
         }
