@@ -143,7 +143,13 @@ The app's page can run inside Dashboard. It connects by itself. What it shows de
 
 Transmitting, the firmware update, encryption keys, spots, and saving or opening files don't work there yet. Use the app or the radio for those. Hold to transmit shows only as a Stop while the radio sends.
 
-Something left on at the radio may transmit by itself: the CW beacon, the APRS beacon, the KISS TNC, VOX or PTT by USB RTS. While one is on, nothing you change from Dashboard goes to the radio. A line says which one it is. **Turn it off** in that line turns it off; then make your change again. These, and RS-232 CAT, can be turned off from Dashboard but not on.
+Something left on at the radio may transmit by itself: the CW beacon, the APRS beacon, the KISS TNC, VOX or PTT by USB RTS. While one is on, nothing you change on this page goes to the radio. A line says which one it is. **Turn it off** in that line turns it off; then make your change again. These, and RS-232 CAT, can be turned off from Dashboard but not on.
+
+On Dashboard's own Radio page you can still tune while one is on, but not to where it would begin to send: to FM with the APRS beacon or the KISS TNC on, to CW with the CW beacon on, or from CW or data to a voice mode with VOX on. Dashboard then says which one it is.
+
+Hold to talk on that page is refused while the radio would send on another frequency than the one shown, as with split, XIT or a repeater's shift. Send from the radio then.
+
+Writing channels, clearing or replacing stored things, restarting the radio, and changing TX lock, TX range or Watt protection need a finger on the key; the Enter key alone doesn't do it. A setting that is newer than the app in Dashboard can be read there but not changed.
 
 ## Other programs: the hub and rigctld
 
