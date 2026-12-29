@@ -13,7 +13,7 @@ Lacks: **R** a rule in `page.rs`; **F** Dashboard's file windows (its beta 8, no
 | Radio settings: read, change, search | works; the five rows and RS-232 CAT have only Turn off | | done |
 | Front panel: its picture (A/B, split, NR and the number keys work). SWR sweep: show, compare | works | F for sweep files | done; 2.2 |
 | Spots; GitHub's list of releases | hidden | N, each host named in `internet` | last |
-| Backup and restore of settings and channels, CSV, CHIRP, ADIF, sweep files | hidden | F | 2.2 |
+| Backup and restore of settings and channels, CSV, CHIRP, ADIF, sweep files | works, in a Dashboard that says so (`page-files.md`) | | done |
 | Update: back up, write, carry on, back to the stock | hidden | R, F, the connector's own writer, `busy` at Dashboard | 2.3 |
 | Update: the USB stick (`stick_*`), Linux only | hidden | its question before it formats is a window of the app's own, which the connector has not got | after 2.3 |
 | Transmit key, TUNE; FT8, JS8, text, CW, picture sends; WSPR beacon; the front panel's keys (they reach every menu); the five rows that let the radio send by itself (`STARTS_TX`) | hidden; a Stop shows | S | 3 |
@@ -76,5 +76,5 @@ Lacks: **R** a rule in `page.rs`; **F** Dashboard's file windows (its beta 8, no
 ## Next
 0. The question to the firmware is answered, and the rule mended: `page-full-step0.md`.
 1. The page, 2.1, is built. `{"up"}`'s `whole` sets `PageTransport.whole`; the root gets the class `dash-whole`, `nav.js` `dash()` draws the keys again. The second list of `.in-dash` rules in `index.html` is for listening and tuning alone, the first for always.
-2. 2.2: on the cable, take the file fields and keys out of the first `.in-dash` list in `index.html` (`#ch-export` to `#sweep-csv`, and the `label:has` line), then the way in `briefs/page-full-2.md` point 2. A Dashboard before its beta 8 opens no file window: how the page tells is not known. 2.3: `app/link/src/update.rs`, a writer in the simulated radio, a death at each step.
+2. 2.2, files: built, `page-files.md`. 2.3: `app/link/src/update.rs`, a writer in the simulated radio, a death at each step.
 3. Dashboard: `~/.local/state/openpmr/handoffs/page-full-asks.md`, and the owner's or its yes to the two texts above.
