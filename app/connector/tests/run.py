@@ -1560,6 +1560,7 @@ class Update:
         self.start(open_, words, **settings)
 
     def start(self, open_=True, words=(), **settings):
+        self.at = time.monotonic()
         self.c = self.r.talk(words=words, port=str(self.f.link), **settings)
         self.p = Page(self.c)
         if open_:
@@ -1572,6 +1573,7 @@ class Update:
     def hand(self, image, finger=True, leave_out=False, of=None, **says):
         """The image as the page hands it over, then its start: the first refusal, or None once it began."""
         sha, t0 = hashlib.sha256(of or image).hexdigest(), time.monotonic()
+        self.at = t0
         no = lambda: next((w["update"]["why"] for w in self.p.words(t0) if w.get("update", {}).get("end") == "refused"), None)
         self.word({"image": {"size": len(image), "sha256": sha, "model": 6, "release": "new", "stock": False, "erase": False, **says}})
         pieces = [image[i:i + 30_000] for i in range(0, len(image), 30_000)]
@@ -1598,9 +1600,9 @@ class Update:
         self.r.radio.todo += [what, done.set]
         done.wait(5)
 
-    def over(self, seconds=60, since=0.0):
-        """How it ended, as the page and Dashboard hear it."""
-        m = self.c.wait(lambda m: m["type"] == "note" and "radio" in m["text"].lower(), seconds, since)
+    def over(self, seconds=60):
+        """How the last one ended, as the page and Dashboard hear it."""
+        m = self.c.wait(lambda m: m["type"] == "note" and "radio" in m["text"].lower(), seconds, self.at)
         return m["text"] if m else None
 
     def whole(self, image=NEW):
@@ -1674,7 +1676,7 @@ def firm_refused(a):
             t0 = time.monotonic()
             no = u.hand(**args)
             if no is None:                      # it began: the radio itself says no
-                no = u.over(20, t0) or ""
+                no = u.over(20) or ""
                 r.ok(bool(u.c.radio(since=t0 + 0.1)) and bool(u.p.open()), "the radio is there again")
             after()
             time.sleep(0.3)
@@ -1793,8 +1795,7 @@ def firm_deaths(a):
         m = u.c.wait(lambda m: m["type"] == "radio" and m["name"] is None and "flash" in (m.get("why") or ""), 15)
         r.ok(bool(m) and u.f.erased[3] <= 6, f"and goes on saying it; the flash isn't worn ({u.f.erased[3]} tries)")
         u.f.bad.value = -1
-        t0 = time.monotonic()
-        r.ok(u.hand(NEW) is None and u.over(60, t0) == "The radio runs new-2." and u.whole(), "written again from the page, it is right")
+        r.ok(u.hand(NEW) is None and u.over() == "The radio runs new-2." and u.whole(), "written again from the page, it is right")
 
 
 CASES = [firm_writes, firm_refused, firm_deaths, page, page_whole, page_minds, page_rules, page_stops, page_finger, dash_tunes, line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]
