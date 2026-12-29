@@ -44,11 +44,13 @@ if (shots) fs.mkdirSync(shots, { recursive: true });
 const KNOWN = [];
 
 // [width, height, mobile, touch, text sizes, held]: held as Dashboard holds a page, and last, as the page stays held after it; under 40rem (641 px at 16 px) the phone shell, its sheets and its taller strip.
-// Seventh: our page inside Dashboard (layout-door.js), at the tablet's two sizes, in a small window and in a large one.
+// Seventh: our page inside Dashboard (layout-door.js), at the tablet's two sizes, in a small window and in a large one. Eighth: there with the radio on the cable.
 const SIZES = [[1366, 768, false, false, [16, 24]], [1920, 1080, false, false, [16]], [1280, 800, true, true, [16]],
   [820, 1180, true, true, [16]], [1024, 600, true, true, [16]], [390, 844, true, false, [16, 24]],
   [1280, 568, true, true, [16], true],
-  [1280, 568, true, true, [16], true, true], [1280, 624, true, true, [16], true, true], [980, 600, true, true, [16], true, true], [1920, 1000, true, true, [16], true, true]], THEMES = ['light', 'dark'];
+  [1280, 568, true, true, [16], true, true], [1280, 624, true, true, [16], true, true], [980, 600, true, true, [16], true, true], [1920, 1000, true, true, [16], true, true],
+  [1280, 568, true, true, [16], true, true, true], [1280, 624, true, true, [16], true, true, true], [980, 600, true, true, [16], true, true, true], [1920, 1000, true, true, [16], true, true, true]], THEMES = ['light', 'dark'];
+const NOT_UP = 'inside Dashboard: not connected in 15 s';
 const SIZES_RUN = only.length ? SIZES.filter(s => only.includes(layoutJobs.sizeOf(s))) : SIZES;
 
 const isKnown = f => KNOWN.some(k => k[0].test(f));
@@ -423,7 +425,7 @@ const SHEET = (n, step) => `(() => {
   // the sizes inside Dashboard have a page of their own, loaded after the others
   const ours = SIZES_RUN.filter(s => !s[6]), theirs = SIZES_RUN.filter(s => s[6]);
   let views = null; const fails = [], cases = [];
-  if (theirs.length && !ours.length) await inside();
+  if (theirs.length && !ours.length) await both();
   if (!ours.length) return over();
   const load = new Promise((resolve, reject) => { loaded = resolve; setTimeout(() => reject(new Error('no load event in 45 s')), 45000); });
   await send('Page.navigate', { url: page });
@@ -512,32 +514,33 @@ const SHEET = (n, step) => `(() => {
       }
     }
   }
-  if (theirs.length) { loaded = null; await inside(); }
+  if (theirs.length) { loaded = null; await both(); }
   return over();
-  async function inside() {
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: DOOR.script });
+  async function both() { for (const cable of [false, true]) if (theirs.some(s => !!s[7] === cable)) { loaded = null; await inside(cable); } }
+  async function inside(cable) {   // from away; or on the cable, where all but what sends is there
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.doorWhole = ${cable};` + DOOR.script });
     const there = new Promise((resolve, reject) => { loaded = resolve; setTimeout(() => reject(new Error('no load event in 45 s')), 45000); });
     await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await send('Page.navigate', { url: page });
     await there;
     let up = false;
     for (let i = 0; i < 60 && !up; i++) { await wait(250); up = (await evaluate(`!!window.demoRadio && document.body.classList.contains('held') && document.body.dataset.view === 'operate/receive'`)).value; }
-    if (!up) return fails.push('inside Dashboard: not connected in 15 s');
+    if (!up) return fails.push(NOT_UP + ': ' + (await evaluate("document.getElementById('status').textContent")).value);
     await evaluate(FEED.stations);
     views = (await evaluate('PmrNav.VIEWS.map(v => v.addr)')).value;
-    for (const s of theirs) for (const theme of THEMES) {
+    for (const s of theirs.filter(x => !!x[7] === cable)) for (const theme of THEMES) {
       const [w, h] = s, name = layoutJobs.sizeOf(s);
       at = name + ' ' + theme;
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: true });
       await evaluate(`document.documentElement.dataset.look = '${theme === 'dark' ? 'night' : 'day'}'`);
       for (const view of views) {
         await evaluate(`location.hash = '#${view}'`); await wait(250);
-        const tag = `${name} 16px ${theme} ${view}`;
+        const tag = `${name} 16px ${theme} ${view}` ;
         cases.push(tag);
         for (const what of (await evaluate(`PmrNav.away('${view}')`)).value ? [DOOR.page(view)] : [DOOR.strip, DOOR.page(view), HELD]) for (const f of (await evaluate(what)).value || ['inside Dashboard: measure failed']) fails.push(tag + ': ' + f);
-        if (shots) await shot(`${prefix}-door-${w}-${h}-${theme}-${view.replace('/', '-')}.png`);
+        if (shots) await shot(`${prefix}-door-${name}-${theme}-${view.replace('/', '-')}.png`);
       }
-      for (const f of (await evaluate(DOOR.keys)).value || ['inside Dashboard: keys measure failed']) fails.push(name + ' 16px ' + theme + ' keys: ' + f);
+      for (const f of (await evaluate(cable ? DOOR.cable : DOOR.keys)).value || ['inside Dashboard: keys measure failed']) fails.push(name + ' 16px ' + theme + ' keys: ' + f);
     }
   }
   async function over() {

@@ -64,10 +64,19 @@
   // reaches no internet (spots). No tab, tile or key leads to them; an address of one opens Radio.
   const AWAY = ['operate/spots', 'operate/satellites', 'operate/panel', 'digital/wspr', 'digital/pictures', 'settings/radio',
     'radio/connection', 'radio/update', 'radio/gps', 'radio/sweep', 'radio/keys'];
+  // On this computer's cable ({"up"}'s "whole", dash() below) all but these: what sends, the update, the encryption keys,
+  // the internet, and the connection, which is Dashboard's.
+  const AWAY_NEAR = ['operate/spots', 'digital/wspr', 'radio/connection', 'radio/update', 'radio/keys'];
+  let whole = false;
+  const told = [];
   const inDash = () => !!root.radioPage && typeof root.radioPage.send === 'function';
-  const away = addr => inDash() && AWAY.includes(addr);
+  const away = addr => inDash() && (whole ? AWAY_NEAR : AWAY).includes(addr);
   // A list of keys or tiles without those; Settings leads to This app.
-  const kept = list => (inDash() ? list.map(t => (t.addr === 'settings/radio' ? Object.assign({}, t, { addr: 'settings/app' }) : t)).filter(t => !away(t.addr)) : list);
+  const kept = list => (inDash() ? list.map(t => (t.addr === 'settings/radio' && away(t.addr) ? Object.assign({}, t, { addr: 'settings/app' }) : t)).filter(t => !away(t.addr)) : list);
+
+  // The page's rights as the connector says them: every list of keys is drawn again when they change.
+  function dash(on) { if (whole === !!on) return; whole = !!on; for (const f of told) f(whole); }
+  const onDash = f => told.push(f);
 
   const VIEWS = [];
   for (const g of GROUPS) for (const v of g.views) VIEWS.push(Object.assign({ addr: g.id + '/' + v.id, group: g.id, name: v.name, sections: v.sections }, v.none ? { none: v.none } : {}));
@@ -84,7 +93,7 @@
   const tabOf = group => PHONE_TABS.find(t => t.groups.includes(group));
   const viewsOfTab = tab => VIEWS.filter(v => tab.groups.includes(v.group));
   const sectionOwner = id => VIEWS.filter(v => v.sections.includes(id)).map(v => v.addr);
-  const isPage = addr => byAddr.has(addr) && !SCREEN_VIEWS.includes(addr);
+  const isPage = addr => byAddr.has(addr) && (!SCREEN_VIEWS.includes(addr) || (inDash() && addr === 'operate/panel'));   // there the front panel is a picture on a page of its own
 
   // The pictures on the bar's keys, one stroke on a 24 grid, by the key's name (the phone's five borrow the same ones).
   const PICS = {
@@ -148,7 +157,7 @@
         const v = view(p.dataset.view), all = v ? v.sections.map($).filter(Boolean) : [];
         const none = all.length > 0 && all.every(s => s.hidden), e = empty.get(p);
         if (e.hidden !== !none) e.hidden = !none;   // a set of the same value is still a mutation: no loop
-        if (none) e.textContent = root.pmrApp && root.pmrApp.inDash && root.pmrApp.inDash() ? 'Not available inside Dashboard: here you can listen and tune. The OpenPMR app has this page.'
+        if (none) e.textContent = !whole && root.pmrApp && root.pmrApp.inDash && root.pmrApp.inDash() ? 'Not available inside Dashboard: here you can listen and tune. The OpenPMR app has this page.'
           : connected() ? (root.pmrApp && root.pmrApp.far && root.pmrApp.far() ? 'Not available from here: over the line to a radio at home you can listen and tune. This works at the computer that has the radio.'
           : v.none || 'This radio’s firmware doesn’t report this feature.')
           : 'Nothing to show until a radio is connected. Connect radio, or Try the demo.';
@@ -172,6 +181,7 @@
       show(want);
     }
     win.addEventListener('hashchange', route);
+    onDash(() => { route(); draw(); fill(); });
     route();
     // dash-menu: wider than 40rem the side list shows only while no radio is connected (Connect radio, Try the demo);
     // Menu is menu.js's. dash-frame: the bar's clock in UTC; the link line copies #status (read once there).
@@ -202,7 +212,7 @@
     return { show, route, current: () => current };
   }
 
-  const api = { AWAY, away, kept, PICS, PHONE_PICS, GROUPS, PHONE_TABS, SCOPE_ON_PHONE, DASH_TABS, BAR, SCREEN_VIEWS, isPage, HOME, FIRST, VIEWS, parse, start, view, tabOf, viewsOfTab, sectionOwner, init };
+  const api = { AWAY, AWAY_NEAR, dash, onDash, away, kept, PICS, PHONE_PICS, GROUPS, PHONE_TABS, SCOPE_ON_PHONE, DASH_TABS, BAR, SCREEN_VIEWS, isPage, HOME, FIRST, VIEWS, parse, start, view, tabOf, viewsOfTab, sectionOwner, init };
   root.PmrNav = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document !== 'undefined' && typeof window !== 'undefined' && document.getElementById('nav-list'))

@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const BROWSER_SAID = '  chromium: ';   // starts each line of the browser's error output a part prints when its browser failed
-const sizeOf = s => s[0] + 'x' + s[1] + (s[6] ? 'd' : '');   // d: inside Dashboard, through its door (layout-door.js)
+const sizeOf = s => s[0] + 'x' + s[1] + (s[6] ? s[7] ? 'c' : 'd' : '');   // d: inside Dashboard, through its door (layout-door.js); c: there with the radio on the cable
 // The parts: each size once, the ones with most text sizes (so most cases) first, so no long one is left for the end.
 function partsOf(sizes) {
   const n = new Map();

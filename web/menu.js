@@ -16,6 +16,8 @@
     { name: 'Satellites', addr: 'operate/satellites' }, { name: 'Channels', addr: 'channels/channels' }, { name: 'Log', addr: 'log/log' },
     { name: 'WSPR', addr: 'digital/wspr' }, { name: 'Settings', addr: 'settings/radio' }, { name: 'Radio', addr: 'radio/connection' }, { name: 'SWR sweep', addr: 'radio/sweep' },
   ];
+  // Inside Dashboard on the cable the menu is the one way to these two from every page.
+  const DASH_TILES = [{ name: 'Front panel', addr: 'operate/panel' }, { name: 'GPS', addr: 'radio/gps' }];
   const COLS = 4;
   const POPUP_KEYS = { F1: 'power', F3: 'filter', F6: 'mode' };   // the stock's USB keyboard: F1 PA, F3 BW, F6 MODE
   const FOOT = ['connect', 'demo', 'disconnect', 'theme'];       // the side list's buttons, carried in the menu's foot
@@ -63,8 +65,8 @@
     const current = () => (N.page ? N.page.current() : null);
     const strip = () => root.PmrStrip && root.PmrStrip.wired;
     const sc = () => root.PmrScreen && root.PmrScreen.wired;
-    const tilesHere = N.kept(TILES);   // inside Dashboard: what works there
-    const els = tilesHere.map((t, i) => {
+    let tilesHere, els;
+    const make = () => { tiles.textContent = ''; tilesHere = N.kept(N.away('radio/connection') ? TILES.concat(DASH_TILES) : TILES); els = tilesHere.map((t, i) => {   // inside Dashboard: what works there
       const b = doc.createElement('button');
       b.type = 'button'; b.className = 'menu-tile'; b.dataset.addr = t.addr;
       if (i < 9) { const n = doc.createElement('span'); n.className = 'n'; n.textContent = String(i + 1); b.appendChild(n); }
@@ -72,7 +74,8 @@
       b.addEventListener('click', () => go(t.addr));
       tiles.appendChild(b);
       return b;
-    });
+    }); };
+    make(); N.onDash(() => { close(false); make(); });
     const proxies = FOOT.filter(id => $(id) && !N.away('radio/connection')).map(id => {   // inside Dashboard it connects by itself, and dark or light is Dashboard's
       const b = doc.createElement('button');
       b.type = 'button'; b.dataset.for = id;
@@ -131,7 +134,7 @@
         else if (sc() && sc().typeIfShown && sc().typeIfShown(a.arg)) close(false);   // dash-screen: off a phone the field shows only while typing on the screen
       }
     }, true);
-    return { open, close, isOpen: () => !pop.hidden, tiles: els };
+    return { open, close, isOpen: () => !pop.hidden, get tiles() { return els; } };
   }
 
   const api = { TILES, COLS, POPUP_KEYS, FOOT, move, dashStep, keyAction, wire };

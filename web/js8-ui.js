@@ -366,7 +366,7 @@
       $('js8').hidden = !s.has(O.Cap.JS8);
       $('js8-state').textContent = '';
       autoKnown = null; autoBox(false); if (s.js8tx) showAuto(s.js8tx); sayTx('Not sending.'); // AUTO as the radio last reported
-      say(window.pmrApp && window.pmrApp.inDash() ? 'Decoding is started at the radio or in the OpenPMR app; what it hears shows here.' : 'Pick a speed and Set to start decoding; that needs control. The lists fill as the radio decodes.');
+      say(window.pmrApp && window.pmrApp.inDash() && !window.pmrApp.wholeDash() ? 'Decoding is started at the radio or in the OpenPMR app; what it hears shows here.' : 'Pick a speed and Set to start decoding; that needs control. The lists fill as the radio decodes.');
       s.on('js8list', addList).on('js8msg', addMsg).on('js8ctl', showCtl).on('js8tx', showTx)
         .on('js8table', addTable).on('access', enable)
         .on('ft8state', f => { if (session === s) clockOff = f.utc_ms - F.dayMs(Date.now()); })

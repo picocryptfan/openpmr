@@ -8,6 +8,7 @@
   const control = () => session && session.connected && session.access === O.Access.CONTROL;
   const say = t => { $('set-why').textContent = t; };
   const F = window.PmrFace;
+  const whole = () => !!(window.pmrApp && window.pmrApp.wholeDash && window.pmrApp.wholeDash());
   // Off a phone the keys are drawn around the screen (#face), on a phone in the Front panel view (#pn-keys)
   const wide = window.matchMedia ? window.matchMedia('(min-width: 40.0625rem)') : { matches: false, addEventListener() {} };
   const pnSay = t => { $('pn-why').textContent = t; const f = $('face-why'); if (f) f.textContent = t; };
@@ -16,6 +17,7 @@
 
   function enable() {
     const on = !!(session && session.connected), keys = on && session.has(O.Cap.KEYS);
+    if (on && whole()) $('pn-why').textContent = 'The radio’s front panel. Pale keys are pressed at the radio itself; the others work here too.';
     $('set-read').disabled = !(on && session.has(O.Cap.SETTINGS));
     $('set-search').disabled = $('set-backup').disabled = !settings;
     $('set-restore').disabled = !(settings && on);
@@ -33,7 +35,12 @@
     val.append(el('span', {}, ''));
     val.firstChild.dataset.k = 'text';
     const btn = (act, label, aria) => { const b = el('button', { type: 'button', title: aria }, label); b.dataset.act = act; b.setAttribute('aria-label', aria + ': ' + i.label); return b; };
-    const c = settings.controlOf(i);   // A-9: which control, in settings.js
+    let c = settings.controlOf(i);   // A-9: which control, in settings.js
+    if (whole() && window.OprotoLink.BY_ITSELF.includes(i.item)) {   // inside Dashboard these may be turned off, not on
+      ctl.append(btn('off', 'Turn off', 'Turn off'), el('span', { className: 'note' }, 'turned on at the radio or in the OpenPMR app'));
+      c = {};
+    }
+    if (c.kind === 'view' && window.PmrNav.away(c.addr)) c = { note: 'in the OpenPMR app' };
     if (c.kind === 'select') {
       const sel = el('select', { className: 'choice' });
       sel.dataset.act = 'choice'; sel.setAttribute('aria-label', 'Choice for ' + i.label);
@@ -162,7 +169,8 @@
     if (b.dataset.act === 'set') { await commit(i, field(b.closest('tr')).value, 'set'); return; }
     if (!control()) { say('Ask for control first: changing a setting needs it.'); return; }
     try {
-      if (b.dataset.act === 'settext') await settings.setText(session, id, b.closest('tr').querySelector('[data-act=text]').value);
+      if (b.dataset.act === 'off') await settings.set(session, id, 0);
+      else if (b.dataset.act === 'settext') await settings.setText(session, id, b.closest('tr').querySelector('[data-act=text]').value);
       else if (i.kind === 5) {   // the radio may ask first: Import channels replaces every channel stored
         if (!(await settings.run(session, id, t => sure(i, i.label + ': ' + t + '. Go ahead?', 'Go ahead: ' + i.label)))) { showValue(i); say(i.label + ': not run.'); return; }
       } else {   // a TX row's step waits for Set, or asks first when it has no field (#77 round 4)
@@ -324,7 +332,7 @@
   // Off a phone around the screen (face.js sides), on a phone in the Front panel view.
   function drawPanel(radio) {
     letGoPtt();   // a held PTT key is let go before its button goes (app.js): its own release would never come
-    const box = $('pn-keys'), p = S.panelFor(radio), face = wide.matches;
+    const box = $('pn-keys'), p = S.panelFor(radio), face = wide.matches && !(window.pmrApp && window.pmrApp.inDash && window.pmrApp.inDash());   // inside Dashboard a picture on its own page
     if (document.body && document.body.dataset) document.body.dataset.face = p ? 'on' : 'off';   // off: the columns beside the screen take no room
     for (const id of ['pn-keys', 'face-l', 'face-r']) $(id).textContent = '';
     caps = [];
