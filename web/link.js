@@ -437,7 +437,7 @@
     // text clears end any link's text, the CW beacon and A-CALL's run (3 is RTTY too). Never a key-up. True when one went.
     stopAny() {
       let sent = !!this.pttStop();
-      if (this.connected && this.t.whole) {   // HELLO_ACK names no sending there, but every stop goes through
+      if (this.connected && this.t && this.t.whole) {   // HELLO_ACK names no sending there, but every stop goes through
         for (const [type, f] of [[T.FT8_SEND, { action: 0, parity: 0, hz: 0, text: '' }], [T.JS8_SEND, { action: 0, value: 0, text: '' }], [T.SSTV_SEND, { action: 0, mode: 0 }],
           [T.WSPR_CTL, { action: 0, every: 0, hours: 0, dw: 0, tone: 0 }], ...[1, 2, 3, 4, 5].map(target => [T.TEXT_SEND, { target, flags: O.TS.CLEAR, text: '' }])]) sent = this.send(type, f) >= 0 || sent;
         return sent;

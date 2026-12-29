@@ -248,7 +248,7 @@
         if (stopNext && session) stopNext = !await session.stopOther().catch(() => false);
       }
       if (session) await session.close().catch(() => {});
-      const msg = ((e && e.message) || String(e)) + (useDemo || inDash || transport.far || (e && e.detail === O.WHY_CAT_KEYED) ? '' : ' Check that the radio runs our firmware with the open protocol.');
+      const msg = ((e && e.message) || String(e)) + (useDemo || transport.held || transport.far || (e && e.detail === O.WHY_CAT_KEYED) ? '' : ' Check that the radio runs our firmware with the open protocol.');
       if (opts.quiet) { quietWhy = msg; quietOver = !!(e && e.over); } else say(msg);
     }
   }
