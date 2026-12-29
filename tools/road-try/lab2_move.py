@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""try2.py with a line that is held for long and comes back when the far end's address changes. For the sealed lab only.
+Started by lab2.sh with TRY=this file; settings come from the environment:
+  TRY2   the program it is built on          LONG   seconds the line is held
+  KEEP   seconds between two words on a line  LOST   seconds without an answer that count as broken
+  ALONE  seconds the last address is tried alone before the lookup      POLL  seconds between two questions of the home end
+  EARLY  seconds taken off the 5 s that the far end waits before it opens its ports
+  PACE   packets a second in the search      OPEN   ports the far end opens
+"""
+import importlib.util, os, sys, time
+
+E = os.environ
+sys.dont_write_bytecode = True
+sp = importlib.util.spec_from_file_location("t2", E["TRY2"])
+t = importlib.util.module_from_spec(sp)
+sp.loader.exec_module(t)
+num = lambda k, d: float(E.get(k, d))
+LONG, KEEP, LOST, ALONE, POLL, EARLY = (num(k, d) for k, d in
+                                        (("LONG", 600), ("KEEP", 0.2), ("LOST", 2), ("ALONE", 1), ("POLL", 3), ("EARLY", 0)))
+t.PACE, t.OPEN, t.HOLD = num("PACE", 50), int(num("OPEN", 256)), 3
+t.STOP = 172 + LONG + 60
+
+
+class Long(t.Run):
+    def count(self):
+        c = t.Count
+        return f"out {c.out} {c.out_bytes + 28 * c.out} in {c.back} {c.back_bytes + 28 * c.back}"  # with IP and UDP headers
+
+    def tell(self, what, more=""):
+        self.say(f"{what} {time.time():.2f} {self.count()} {more}", flush=True)
+
+    def drop(self, socks, keep):
+        for s in socks:
+            if s is not keep:
+                self.sel.unregister(s)
+                s.close()
+
+    def report(self):
+        up = [p for p in self.pairs if p.line]
+        if up:
+            self.hold(min(up, key=lambda q: q.line[2]))
+        return super().report()
+
+    def listen(self):
+        for k, _ in self.sel.select(0.01):
+            for _ in range(64):
+                try:
+                    b, a = k.fileobj.recvfrom(2048)
+                except BlockingIOError:
+                    break
+                except OSError:
+                    continue
+                self.hear(k.fileobj, k.data, b, a)
+        return self.now()
+
+    def hold(self, p):
+        away, begin = self.role == "away", self.now()
+        extra = [s for s, _ in p.many]
+        self.drop(extra, p.line[0])
+        extra = [s for s in extra if s is p.line[0]]
+        p.many, self.pairs = [], [p]
+        sock, a = p.line[:2]
+        p.heard = sock, a, begin
+        self.tell("HOLDING")
+        due, first = begin, None
+        while True:
+            now = self.listen()
+            if now - begin > LONG:
+                self.tell("DONE")
+                return
+            if away:
+                if first is not None and p.heard[2] >= first:
+                    first = None
+                if now >= due:
+                    self.hello(p, sock, a)
+                    first = now if first is None else first
+                    due = now + min(KEEP, 0.5) if now - first > 0.6 or KEEP < 0.5 else now + (0.7 if first == now else 0.5)
+                if first is None and due - now < KEEP and KEEP >= 0.5:
+                    due = p.heard[2] + KEEP
+                lost = first is not None and now - first > LOST
+            else:
+                lost = now - p.heard[2] > KEEP + LOST + 0.2
+            if lost:
+                self.tell("BROKEN")
+                p.line = p.heard = None
+                got = self.again(p, sock, a, begin)
+                if not got:
+                    self.tell("DONE", "without a line")
+                    return
+                p, how = got
+                olds = extra + [s for s, _ in p.many]
+                sock, a = p.line[:2]
+                self.drop([s for s in olds], sock)
+                extra = [s for s in olds if s is sock]
+                p.many, self.pairs = [], [p]
+                now = self.now()
+                p.heard, due, first = (sock, a, now), now + KEEP, None
+                self.tell("AGAIN", how)
+
+    def again(self, p, sock, a, begin):
+        away, since, look = self.role == "away", self.now(), self.look
+        asked = left = None
+        nexthello, polled, rounds = 0, -9, 0
+        while True:
+            now = self.listen()
+            if now - begin > LONG:
+                return None
+            for q in self.pairs:
+                if q.line:
+                    how = "the last address" if q is p else f"the lookup, {len(q.many)} opened, {len(q.tried)} tried"
+                    return q, how + f", round {rounds}"
+            if now >= nexthello:
+                nexthello = now + 0.25
+                if away:
+                    self.hello(self.pairs[0], sock, a)
+                if p in self.pairs and p.heard and now - p.heard[2] < 1:
+                    self.hello(p, *p.heard[:2])
+            if not away:
+                if now - polled > (POLL if self.pairs == [p] else 5):
+                    polled = now
+                    look.poll(now)
+                if look.found and look.found[0] > self.seq:
+                    was, self.pairs = self.pairs, [q for q in self.pairs if q is not p]
+                    self.meet(now)
+                    self.pairs = self.pairs or was
+                    rounds += 1
+                if self.pairs != [p]:
+                    [self.step(q, now) for q in self.pairs]
+                continue
+            w = p.way
+            if left is None:
+                if now - since > ALONE and (asked is None or now - asked > 2 and len(w.told) < 2):
+                    asked, w.told = now, {}
+                    look.token.clear()
+                    for x in look.near(look.mine, 8):
+                        look.get(x, look.mine, now)
+                if asked is not None and (len(w.told) >= 4 or len(w.told) >= 2 and now - asked > 1):
+                    left, rounds = now, rounds + 1
+                    look.held.clear()
+                    self.leave(now)
+                    q = t.Pair(p.name, w, (a[0], [a[1]], True), now)
+                    q.start = now - EARLY
+                    self.pairs = [q]
+            else:
+                if not look.held and now - self.note_at > 2:
+                    self.leave(now)
+                if self.step(self.pairs[0], now) and not self.pairs[0].line:  # the search is over: once more from the start
+                    self.drop([s for s, _ in self.pairs[0].many], sock)
+                    self.pairs[0].many, asked, left = [], None, None
+
+
+t.Run = Long
+if __name__ == "__main__":
+    sys.exit(t.main(sys.argv) if E.get("TRACE") else t.quiet(sys.argv))

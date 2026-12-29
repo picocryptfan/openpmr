@@ -1,0 +1,4 @@
+truck|linux|linux changes|hotspot slow vpn moves|yes
+truck-open|nat keep any 60000 0|linux changes|hotspot slow moves|yes
+hold|linux|linux changes|hotspot slow vpn|yes
+tunnel|linux|linux changes|hotspot slow vpn moves|yes
