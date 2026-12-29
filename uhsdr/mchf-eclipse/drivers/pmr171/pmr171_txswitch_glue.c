@@ -117,6 +117,7 @@ static vub_knobs_t vub_used = VUB_KNOBS_UNUSED;     /* the bytes this key-up rea
 static vub_ifset_t vub_if_used = VUB_IF_UNUSED;     /* and the two words, each where it was used */
 static vub_ifset_t vub_if_now;                      /* the two words and the gain byte as this key-up took them, once, at its start */
 static int vub_if_is = -1;                          /* vub_if_set's answer then */
+static uint32_t vub_wrote = VUB_WROTE_NONE;         /* 0x36 as the BK4819 took it in this key-up, and how often */
 extern uint32_t __start_vub_ram[], __stop_vub_ram[];    /* the linker script's (on a computer the linker's own) */
 void Pmr171Meters_TxLastStart(void);
 static volatile uint32_t vub_limit;     /* the key-up's cut, ms, set before guard_keyed */
@@ -153,7 +154,30 @@ static int vub_if_read(uint32_t hz, vub_ifset_t *s)
     const vub_more_t m = { pmr171_vub_more.run, pmr171_vub_more.iq2 };
     const vub_band_t *b = vub_band(pmr171_board.model, pmr171_board.a, hz);
     const int r = vub_if_set(b, &w, pmr171_vub_knobs.pa_level, pmr171_vub_knobs.gain, s);
-    return r >= 0 && (vub_run_set(b, &m, s) < 0 || vub_osc_set(b, pmr171_vub_osc, pmr171_vub_knobs.ch1_shift, s) < 0) ? -1 : r;
+    return r >= 0 && (vub_run_set(b, &m, s) < 0 || !vub_run_at(b, hz, s->run) || vub_osc_set(b, pmr171_vub_osc, pmr171_vub_knobs.ch1_shift, s) < 0) ? -1 : r;
+}
+
+int Pmr171VuBench_Level(uint32_t hz, int own, uint8_t run, uint8_t knob, uint8_t gain)
+{
+    return vub_level(vub_band(pmr171_board.model, pmr171_board.a, hz), own, run, knob, gain);
+}
+
+void Pmr171VuBench_Wrote36(uint16_t v)
+{
+    if (latch.keyed && vub_keyed)
+    {
+        vub_wrote = (uint32_t)v | ((vub_wrote == VUB_WROTE_NONE ? 0u : vub_wrote >> 16) + 1u) << 16;
+    }
+}
+
+uint32_t Pmr171VuBench_UsedWrote(void)
+{
+    return vub_wrote;
+}
+
+int Pmr171VuBench_W15(void)
+{
+    return latch.keyed && vub_keyed && vub_if_is == (int)VUB_PATH_BK && (vub_if_now.run & VUB_RUN_W15) != 0u;
 }
 
 int Pmr171VuBench_If(uint32_t hz, vub_ifset_t *s)
@@ -218,12 +242,12 @@ uint8_t Pmr171VuBench_Step(uint8_t step)
     return latch.keyed && vub_keyed && n > vub_step_at ? vub_step_at : n;
 }
 
-float Pmr171VuBench_RuleFactor(float f)
+float Pmr171VuBench_RuleFactor(uint32_t hz, float f)
 {
     const float gi[2] = { ts.tx_adj_gain_var[0].i, ts.tx_adj_gain_var[1].i };
     const float gq[2] = { ts.tx_adj_gain_var[0].q, ts.tx_adj_gain_var[1].q };
     const float ph[2] = { ads.iq_phase_balance_tx[0], ads.iq_phase_balance_tx[1] };
-    return vub_rule_factor(vub_band(pmr171_board.model, pmr171_board.a, VUB_MODES_HZ), f, gi, gq, ph);      /* 2 m's row: the rule keys nothing else */
+    return vub_rule_factor(vub_band(pmr171_board.model, pmr171_board.a, hz), f, gi, gq, ph);
 }
 
 void Pmr171VuBench_StepTick(void)
@@ -253,7 +277,7 @@ void Pmr171VuBench_Last(float *i, float *q, uint32_t n, float full)
 {
     if (vub_rule_on)
     {
-        vub_last(vub_band(pmr171_board.model, pmr171_board.a, VUB_MODES_HZ), i, q, n, full, Pmr171VuBench_Cut());
+        vub_last(vub_band(pmr171_board.model, pmr171_board.a, latch.key_hz), i, q, n, full, Pmr171VuBench_Cut());
     }
 }
 
@@ -461,10 +485,11 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
     vub_if_used = (vub_ifset_t)VUB_IF_UNUSED;
     vub_if_is = vub_keyed ? vub_if_read(latch.key_hz, &vub_if_now) : -1;     /* spoilt since the check: step 8 won't run */
     vub_rule_on = 0u;
+    vub_wrote = VUB_WROTE_NONE;
     if (vub_keyed)
     {
         vub_rec_start(&pmr171_vub_rec, latch.key_hz);
-        const uint8_t run = vub_if_is == (int)VUB_PATH_IF ? vub_if_now.run : 0u;
+        const uint8_t run = vub_if_is >= 0 ? vub_if_now.run : 0u;      /* by the BK4819's own FM VUB_CHIP_RUN's bits alone */
         vub_step_at = vub_run_step(run, 0, RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()));
         vub_limit = vub_run_ms(vub_limit, run);
         vub_rule_on = (run & VUB_RUN_RULE) != 0u;
@@ -497,7 +522,7 @@ static int vub_drive_ok(void)
     }
     if (vub_if_now.run & VUB_RUN_RULE)      /* the rule's own start, already under the image's most */
     {
-        return ts.tx_power_factor > 0 && ts.tx_power_factor <= Pmr171VuBench_RuleFactor(1.0f);
+        return ts.tx_power_factor > 0 && ts.tx_power_factor <= Pmr171VuBench_RuleFactor(latch.key_hz, 1.0f);
     }
     return vub_if_used.iq == vub_if_now.iq && ts.tx_power_factor >= 0
         && ts.tx_power_factor <= ((float)vub_if_now.iq + 0.5f) / (float)VUB_IQ_ONE;

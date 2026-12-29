@@ -154,7 +154,9 @@ static const txc_vuc_t vu_2m_curve[] = { VU2M_DRIVE };
 #define TXC_VU_2M_READY ((PMR171_VU_OPEN & VU_2M_SB) ? 1u : 0u)
 #endif
 #define TXC_VU_2M_IF TXC_VU_2M_READY, VU2M_F_START, VU2M_F_LAST, VU2M_LO_G, VU2M_HI_G, vu_2m_curve, sizeof vu_2m_curve / sizeof vu_2m_curve[0]
-/* 2 m by the BK4819's own FM gave nothing or 8.9 W and up, at any level: no power control, so it keys by the IF path.
+/* 2 m by the BK4819's own FM gave nothing or 8.9 W and up by its gain steps, all read at one level, the unit's own there, 0.  Nobody has read
+ * levels 1 to 7 there (row 11a's seven key-ups were one: the bench image held them to 0), so whether they set the power isn't known.  Until
+ * they are read 2 m keys by the IF path.
  * 70 cm's image by the IF path is 22-24 dB down, the stock's too, so narrow FM there keeps the BK4819's own.
  * vu-70-side: the rest of 70 cm by the IF path, its three curves each up to the next one's frequency (vu_bench.h).  TXC_VU_70_IF_READY
  * stays 0 until the bench has read its stray lines against the stock's and reflected's counts a watt: with it 0 these rows are as if

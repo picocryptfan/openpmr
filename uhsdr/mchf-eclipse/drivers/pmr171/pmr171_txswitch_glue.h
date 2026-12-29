@@ -23,7 +23,11 @@ extern volatile vub_rec_t pmr171_vub_rec;
 int      Pmr171VuBench_ModeOk(uint32_t hz, uint8_t dmod);    /* 1: the run word opens this mode at hz (vub_mode_ok) */
 uint8_t  Pmr171VuBench_Run(void);                            /* the run bits this key-up took; 0 unkeyed or on HF */
 uint8_t  Pmr171VuBench_Step(uint8_t step);                   /* the step the drive rule may aim at: keyed, never over the key-up's */
-float    Pmr171VuBench_RuleFactor(float f);                  /* the image's own most over the drive rule's factor (vub_rule_factor) */
+float    Pmr171VuBench_RuleFactor(uint32_t hz, float f);     /* the image's own most at hz over the drive rule's factor (vub_rule_factor) */
+int      Pmr171VuBench_Level(uint32_t hz, int own, uint8_t run, uint8_t knob, uint8_t gain);     /* vub_level at hz */
+void     Pmr171VuBench_Wrote36(uint16_t v);                  /* step 8: 0x36 went out as v */
+uint32_t Pmr171VuBench_UsedWrote(void);                      /* word 57 of the record: VUB_WROTE_NONE or what 0x36 got */
+int      Pmr171VuBench_W15(void);                            /* 1: keyed on 2 m by the BK4819's own FM with Watt protection at 15 W */
 void     Pmr171VuBench_StepTick(void);                       /* main loop: iq2 in place of iq, VUB_STEP_MS into the key-up */
 void     Pmr171VuBench_Last(float *i, float *q, uint32_t n, float full);     /* the audio interrupt, last: vub_last, with the rule alone */
 void     Pmr171VuBench_Record(uint16_t fwd, uint16_t rev);   /* each read of the two detectors */

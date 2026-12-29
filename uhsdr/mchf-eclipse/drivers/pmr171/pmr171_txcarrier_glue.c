@@ -237,9 +237,11 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
         if (Pmr171TxSwitch_VuPath(hz))
         {
-            /* level 0, or the knob's up to the band's own; at the stock's 100, so the level is what 0x36 gets */
+            /* the two bytes read once, together: the level goes by the gain (vub_level); at the stock's 100, so the level is what 0x36
+             * gets.  A pair that is refused gives no word for 0x36, so nothing keys (TXC_NK_FM_PA) */
             txc_vub_level = pmr171_vub_knobs.pa_level;
-            txc_fill_lvl = vub_pa_level(txc_fill_lvl, txc_vub_level);
+            txc_vub_gain = pmr171_vub_knobs.gain;
+            txc_fill_lvl = Pmr171VuBench_Level(hz, txc_fill_lvl, txc_vub_if.run, txc_vub_level, txc_vub_gain);
             pct = TXC_FM_PA_PCT;
         }
 #endif
@@ -247,7 +249,6 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
         if (Pmr171TxSwitch_VuPath(hz))
         {
-            txc_vub_gain = pmr171_vub_knobs.gain;
             in->pa36_fm_hi = vub_pa36(in->pa36_fm_hi, txc_vub_gain);   /* the gain bits, only lower */
         }
 #endif
@@ -280,6 +281,18 @@ static int txc_vub_other(const txc_in_t *in, uint32_t hz)
         return ts.tx_audio_source == TX_AUDIO_DIGIQ || pmr171_own_src;
     }
     return in->mode != TXC_FM || in->dsp_sound;
+}
+
+/* The level byte asks for more than the unit's own where that isn't open: refused before anything else is asked, with its own code */
+int Pmr171TxCarrier_VubLevelNo(uint32_t hz)
+{
+    vub_ifset_t w;
+    if (!Pmr171TxSwitch_VuPath(hz) || Pmr171VuBench_If(hz, &w) != (int)VUB_PATH_BK)
+    {
+        return 0;
+    }
+    return Pmr171VuBench_Level(hz, Pmr171EepromCal_FmPaLevel(Pmr171EepromCal_TxBandIndex(hz, NULL)), w.run,
+                               pmr171_vub_knobs.pa_level, pmr171_vub_knobs.gain) == VUB_LEVEL_NO;
 }
 
 /* txc_refused with the gain knob's values let through to 0x36, at a V/UHF frequency only */
@@ -404,6 +417,11 @@ int Pmr171TxCarrier_FmHiRefused(uint32_t hz)
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
     if (Pmr171TxSwitch_VuPath(hz))
     {
+        vub_ifset_t w;
+        if (Pmr171VuBench_If(hz, &w) < 0)
+        {
+            return 0;       /* a word that means nothing: the switch glue refuses it next, with its own code (42) */
+        }
         /* as txc_fm_hi_unknown, with 0x36 checked as the key-up will write it */
         if (!txc_fill(&in, hz))
         {
@@ -472,7 +490,18 @@ static int txc_once(const txc_op_t *o, int keyed)
     case TXC_OP_SI:
         return Pmr171Si5351_Write(txc_seq.si.w[o->a].reg, txc_seq.si.w[o->a].val, txc_seq.si.w[o->a].len) != 0;
     case TXC_OP_BK:
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    {
+        const int bad = Pmr171Bk_WriteKeyed(o->a, o->v, keyed) != 0;
+        if (keyed && !bad && o->a == 0x36u)
+        {
+            Pmr171VuBench_Wrote36(o->v);    /* what the record shows is what went out */
+        }
+        return bad;
+    }
+#else
         return Pmr171Bk_WriteKeyed(o->a, o->v, keyed) != 0;
+#endif
     case TXC_OP_WAIT:
         HAL_Delay(o->v);
         return 0;
@@ -544,10 +573,10 @@ static int txc_run(unsigned from, unsigned to, int keyed, int stop)
 
 /* vu-bench-9: the bench image's own most over what the drive rule asks for, the last word on the factor; nothing in a release */
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
-#define VUB_LAST(f) Pmr171VuBench_RuleFactor(f)
+#define VUB_LAST(hz, f) Pmr171VuBench_RuleFactor(hz, f)
 #define VUB_RULE(on) ((on) && (Pmr171VuBench_Run() & VUB_RUN_RULE) != 0u)
 #else
-#define VUB_LAST(f) (f)
+#define VUB_LAST(hz, f) (f)
 #define VUB_RULE(on) (on)
 #endif
 
@@ -793,7 +822,7 @@ int Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf)
     }
     if (pf != NULL)
     {
-        *pf = VUB_LAST(txc_vuf_out(f, amp));
+        *pf = VUB_LAST(hz, txc_vuf_out(f, amp));
     }
     return 1;
 }
@@ -869,7 +898,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
         const float f = vuf_first(b, &in, &aim, &txc_vuf_amp, &held);
         txc_vuf_start(&txc_vuf, b, hz, f, aim, held);
         txc_vuf_ms = HAL_GetTick();
-        ts.tx_power_factor = VUB_LAST(txc_vuf_out(txc_vuf.f, txc_vuf_amp));
+        ts.tx_power_factor = VUB_LAST(hz, txc_vuf_out(txc_vuf.f, txc_vuf_amp));
         txc_vu_now.w = 0.0f;
         txc_vuf_on = 1;
         if (!held)
@@ -933,7 +962,7 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
         {
             vue_make();
         }
-        ts.tx_power_factor = VUB_LAST(txc_vuf_out(f, txc_vuf_amp));
+        ts.tx_power_factor = VUB_LAST(txc_key_hz, txc_vuf_out(f, txc_vuf_amp));
         Pmr171AmLin_Power();    /* am-bench: AM's map for it (nothing to do when it hasn't changed) */
         if (f != was)
         {
@@ -1225,7 +1254,7 @@ int Pmr171TxCarrier_Move(uint32_t hz)
         if (txc_vuf.f < was || txc_vuf.b != had)
         {
             vue_make();
-            ts.tx_power_factor = VUB_LAST(txc_vuf_out(txc_vuf.f, txc_vuf_amp));
+            ts.tx_power_factor = VUB_LAST(hz, txc_vuf_out(txc_vuf.f, txc_vuf_amp));
             Pmr171AmLin_Power();
             HAL_Delay(TXC_MOVE_MS);
         }

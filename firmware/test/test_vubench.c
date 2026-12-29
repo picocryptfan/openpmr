@@ -47,13 +47,13 @@ static int irq_in, irq_cut;       /* irq_cut: it cut there */
 extern volatile vub_if_t pmr171_vub_if;
 static unsigned spoil_n, spoil_at;
 static vub_if_t spoil_to;
-static int spoil_gain = -1;       /* 0-255: it writes the gain byte there instead */
+static int spoil_gain = -1, spoil_level = -1;       /* 0-255: it writes the gain byte, or the level's, there instead */
 extern volatile vub_knobs_t pmr171_vub_knobs;
 #endif
 static void irq(void)
 {
 #if PMR171_VU_BENCH
-    if (spoil_at && ++spoil_n == spoil_at) { if (spoil_gain >= 0) pmr171_vub_knobs.gain = (uint8_t)spoil_gain; else pmr171_vub_if = spoil_to; }
+    if (spoil_at && ++spoil_n == spoil_at) { if (spoil_gain >= 0) pmr171_vub_knobs.gain = (uint8_t)spoil_gain; else if (spoil_level >= 0) pmr171_vub_knobs.pa_level = (uint8_t)spoil_level; else pmr171_vub_if = spoil_to; }
     if (irq_in || !irq_at) return;
     irq_in = 1;
     for (unsigned n = ++irq_n == irq_at ? irq_ms : irq_n > irq_at ? irq_each : 0u; n; n--) Pmr171VuBench_Tick();
@@ -121,10 +121,6 @@ static void rules(void)
         CHECK((vub_band(6u, 2u, e[i].hz) != NULL) == e[i].in, "%u: in a band %d", e[i].hz, e[i].in);
     CHECK(vub_key_ms(6u, 2u, 160000000u) == 0u && vub_key_ms(6u, 1u, TWO) == 0u, "no band: cut at once");
     CHECK(vub_step(0, 25u) == 1u && vub_step(0, 0u) == 0u && vub_step(1, 25u) == 25u, "the step");
-    CHECK(vub_pa_level(5, 0xffu) == 0 && vub_pa_level(5, 0u) == 0 && vub_pa_level(5, 8u) == 0, "register 0x36 starts at level 0");
-    CHECK(vub_pa_level(5, 3u) == 3 && vub_pa_level(5, 5u) == 5 && vub_pa_level(5, 7u) == 5 && vub_pa_level(3, 5u) == 3
-          && vub_pa_level(0, 7u) == 0, "and goes up to the band's own level, no further");
-    CHECK(vub_pa_level(-1, 0u) == -1 && vub_pa_level(-1, 0xffu) == -1, "the band's own level not known: refused");
     const vub_band_t *two = vub_band(6u, 2u, TWO), *sevn = vub_band(6u, 2u, SEVN);
     for (unsigned s = 0; s < 256u; s++)
     {
@@ -454,14 +450,16 @@ static void carrier(uint32_t hz)
         CHECK(*at(rec, down[i]) && at(rec, down[i - 1u]) < at(rec, down[i]), "%u: %s before %s: %s", hz, down[i - 1u], down[i], rec);
     CHECK(tx_dead() && !bk_tx(), "%u: off", hz);
 
-    /* 0x36: level 0 unless the knob says more, never over the band's own */
-    static const uint16_t want[][2] = { { 0xffu, 0u }, { 0u, 0u }, { 1u, 1u }, { 3u, 3u }, { 5u, 5u }, { 6u, 5u }, { 7u, 5u }, { 8u, 0u }, { 0x83u, 0u } };
+    /* 0x36: level 0 unless the knob says more; over the band's own with the gain at rest it is refused (vub_level.h) */
+    static const uint16_t want[][2] = { { 0xffu, 0u }, { 0u, 0u }, { 1u, 1u }, { 3u, 3u }, { 5u, 5u }, { 8u, 0u }, { 0x83u, 0u } };
     for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++)
     {
         const uint16_t v = level36(hz, (uint8_t)want[i][0]);
         CHECK(v == (0xFF90u | want[i][1]), "%u, knob %u: 0x36 %04x", hz, want[i][0], v);
     }
-    own_level = 0; CHECK(level36(hz, 7u) == 0xFF90u, "%u: a band whose own level is 0 stays there", hz); own_level = 5;
+    own_level = 0; pmr171_vub_knobs.pa_level = 7u;
+    CHECK(press(hz) == TXR_VUB_LEVEL && tx_dead(), "%u: a level over the band's own, 0: refused, not taken as 0 (%u)", hz, noted);
+    own_level = 5; pmr171_vub_knobs.pa_level = 0xffu;
 
     /* what can't go by the BK4819's own FM, or has no level: refused, nothing written */
     const unsigned n = bk_writes;
@@ -501,7 +499,7 @@ static uint32_t word(uint8_t pa, uint8_t c1, uint8_t c2, uint8_t g) { return pa 
 #define UNUSED word(0xEEu, 0xEEu, 0xEEu, 0xEEu)
 static void lower(uint32_t hz)
 {
-    static const uint8_t lv[] = { 0xffu, 7u };
+    static const uint8_t lv[] = { 0xffu, 5u };
     unsigned w, keyed = 0, shut = 0;
     for (unsigned l = 0; l < 2u; l++)
     {
@@ -509,7 +507,7 @@ static void lower(uint32_t hz)
         pmr171_vub_knobs.pa_level = lv[l];
         CHECK(press(hz) == 0u, "%u: today's (%u)", hz, noted);
         const uint16_t d1 = hw.dac[1], d2 = hw.dac[2], r36 = bk[0x36];
-        CHECK(d2 != 0u && r36 == (lv[l] == 7u ? 0xFF95u : 0xFF90u), "%u: today's %u, %04x", hz, d2, r36);
+        CHECK(d2 != 0u && r36 == (lv[l] == 5u ? 0xFF95u : 0xFF90u), "%u: today's %u, %04x", hz, d2, r36);
         release();
         for (unsigned knob = 0; knob < 2u; knob++)
             for (unsigned k = 0; k < 256u; k++)
@@ -733,7 +731,7 @@ static void superhet(uint32_t hz)
             CHECK(!bk4819_tx_value_is_stock(0x36u, 0x7FB8u), "%u, path %u, bias %02x: 0x36's gate left open", hz, p, k);
             release();
         }
-    SET(0u, 0x20u, 0u); pmr171_vub_knobs.pa_level = 7u; pmr171_vub_knobs.gain = 1u;
+    SET(0u, 0x20u, 0u); pmr171_vub_knobs.pa_level = 5u; pmr171_vub_knobs.gain = 1u;
     CHECK(press(hz) == 0u && bk[0x36] == 0x208Du, "%u: with the level and the gain bits: %04x", hz, bk[0x36]);
     release();
 
@@ -996,6 +994,7 @@ static void image(void)
 /* the words the probe reads and writes: none of them loaded, so a start sets each, whatever the DTCM held */
 #include "vub_runwords.h"
 #include "vub_osc.h"
+#include "vub_level.h"
 
 static void start(void)
 {
@@ -1027,6 +1026,7 @@ int main(void)
     image();
     runwords();
     osc();
+    level();
 #else
     /* the switch off: every V/UHF frequency refused with 57, in FM on the very unit the bench image would open */
     unit(1u);

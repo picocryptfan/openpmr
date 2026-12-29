@@ -320,7 +320,9 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     {
         vub_limit_curve(m, trim, trim_other);
     }
-    Pmr171TxProtect_WattEarly(0);    /* the bench: every result counts whole, the first ones too */
+    /* the bench: every result counts whole, the first ones too; with the 15 W stop as a release has it, or the first reads, up to
+     * twice too high (row 30), would end every key-up at 8.9 W */
+    Pmr171TxProtect_WattEarly(Pmr171VuBench_W15() ? early : 0);
 #else
     Pmr171TxProtect_WattEarly(early);
 #endif
@@ -381,6 +383,7 @@ void Pmr171Meters_TxLastKey(int keyed, uint32_t ms, uint32_t hz, int temp_known,
         pmr171_txlast.vub_if = Pmr171VuBench_UsedIf();
         pmr171_txlast.vub_more = Pmr171VuBench_UsedMore();
         pmr171_txlast.vub_osc = Pmr171VuBench_UsedOsc();
+        pmr171_txlast.vub_wrote = Pmr171VuBench_UsedWrote();
     }
 #endif
 }

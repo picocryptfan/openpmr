@@ -9,6 +9,8 @@ uint32_t Pmr171VuBench_UsedWord(void);
 uint32_t Pmr171VuBench_UsedIf(void);
 uint32_t Pmr171VuBench_UsedMore(void);
 uint32_t Pmr171VuBench_UsedOsc(void);
+uint32_t Pmr171VuBench_UsedWrote(void);
+int Pmr171VuBench_W15(void);
 void Pmr171VuBench_Record(uint16_t fwd, uint16_t rev);
 void Pmr171VuBench_StepTick(void);
 void Pmr171Meters_TxLastStart(void);
@@ -28,6 +30,9 @@ void Pmr171VuBench_Record(uint16_t f, uint16_t r) { recs++; rec_last = (uint32_t
 void Pmr171VuBench_StepTick(void) { steps++; }
 uint32_t Pmr171VuBench_UsedMore(void) { return used ^ 0x55u; }
 uint32_t Pmr171VuBench_UsedOsc(void) { return used ^ 0x56u; }
+uint32_t Pmr171VuBench_UsedWrote(void) { return used ^ 0x57u; }
+static int w15;                         /* the switch glue's: this key-up took the 15 W stop */
+int Pmr171VuBench_W15(void) { return w15 && ts.txrx_mode == TRX_MODE_TX; }
 
 /* the row's V/UHF factor the glue has in use at hz, and the forward watts Watt protection got at a fixed reading */
 static uint16_t factor(uint32_t hz)
@@ -119,6 +124,21 @@ static void t_cap(void)
     CHECK(svn >= 3000u, "70 cm at 5 W: stays keyed (%u ms, trip %u)", svn, pmr171_txpr_trip_last);
     CHECK(two < 1000u, "2 m at 11.5 W: unkeyed (%u ms, trip %u)", two, pmr171_txpr_trip_last);
     printf("  2 m at 650 counts: unkeyed %u ms after the drive, trip %u\n", two, pmr171_txpr_trip_last);
+    /* vu-bench-11: the 15 W stop.  (count - 60) / 51: 8.9 W is 514, 14.5 W 800, 16 W 876, 18.8 W, twice 8.9 as the detector starts, 1020 */
+    CHECK(keyed_ms(146520000u, 514u, 3000u) < 1000u && pmr171_txpr_trip_last == TXPR_WATT_HIGH, "2 m at 8.9 W without it: unkeyed");
+    w15 = 1;
+    CHECK(keyed_ms(146520000u, 514u, 3000u) >= 3000u, "8.9 W with it: stays keyed (trip %u)", pmr171_txpr_trip_last);
+    CHECK(keyed_ms(146520000u, 800u, 3000u) >= 3000u, "14.5 W with it: stays keyed (trip %u)", pmr171_txpr_trip_last);
+    const unsigned sixteen = keyed_ms(146520000u, 876u, 3000u);
+    CHECK(sixteen < 1600u && pmr171_txpr_trip_last == TXPR_WATT_HIGH, "16 W with it: unkeyed (%u ms, trip %u)", sixteen, pmr171_txpr_trip_last);
+    printf("  2 m with the 15 W stop, 16 W: unkeyed %u ms after the drive\n", sixteen);
+    CHECK(keyed_ms(146520000u, 1020u, 200u) >= 200u, "18.8 W in the first 200 ms: the detector's start, not a trip");
+    CHECK(keyed_ms(146520000u, 1500u, 3000u) <= 1000u, "28 W: over it whatever the detector's start");
+    pmr171_watt_w = 5u;
+    CHECK(keyed_ms(146520000u, 514u, 3000u) <= 1200u, "a lower limit the user set still holds, a little later: the first 250 ms count only over 9 W");
+    pmr171_watt_w = TXPR_WATT_HF_DEFAULT;
+    w15 = 0;
+    CHECK(keyed_ms(146520000u, 514u, 3000u) < 1000u && Pmr171TxProtect_WattLimit(146520000u) == 6u, "the next key-up without it: 6 W again");
     /* 70 cm at 3.3 W with half of it back: the SWR trip, on the reflected side read at forward's counts a watt */
     rev_count = 60u + 50u;
     const unsigned bad = keyed_ms(446000000u, 160u, 3000u);
@@ -212,7 +232,7 @@ static void t_used(void)
     extern uint32_t __start_vub_ram[], __stop_vub_ram[];
     CHECK((uintptr_t)&pmr171_txlast >= (uintptr_t)__start_vub_ram && (uintptr_t)&pmr171_txlast + sizeof pmr171_txlast <= (uintptr_t)__stop_vub_ram, "the record is not in VUB_RAM");
     CHECK(offsetof(meters_txlast_t, vub_used) == 52u * 4u && offsetof(meters_txlast_t, vub_if) == 53u * 4u && offsetof(meters_txlast_t, vub_factor) == 54u * 4u
-          && offsetof(meters_txlast_t, vub_more) == 55u * 4u && offsetof(meters_txlast_t, vub_osc) == 56u * 4u && sizeof(meters_txlast_t) == 57u * 4u, "the bytes are word 52, the words' 53, the factor 54, the run word 55 and the osc word 56, of 57");
+          && offsetof(meters_txlast_t, vub_more) == 55u * 4u && offsetof(meters_txlast_t, vub_osc) == 56u * 4u && offsetof(meters_txlast_t, vub_wrote) == 57u * 4u && sizeof(meters_txlast_t) == 58u * 4u, "the bytes are word 52, the words' 53, the factor 54, the run word 55, the osc word 56 and what 0x36 got 57, of 58");
     memset(&pmr171_txlast, 0xA5, sizeof pmr171_txlast);
     Pmr171Meters_TxLastStart();
     CHECK(pmr171_txlast.magic == METERS_TXLAST_MAGIC && pmr171_txlast.keyups == 0u && pmr171_txlast.flags == 0u, "the record at a start");
@@ -225,7 +245,7 @@ static void t_used(void)
         Pmr171Meters_TxLastKey(0, 1000u * i + 500u, 446000000u, 1, 25);
         used = 0x12345678u;
         Pmr171Meters_TxLastKey(0, 1000u * i + 600u, 446000000u, 1, 25);
-        CHECK(pmr171_txlast.vub_used == w[i] && pmr171_txlast.vub_if == ~w[i] && pmr171_txlast.vub_more == (w[i] ^ 0x55u) && pmr171_txlast.vub_osc == (w[i] ^ 0x56u), "after key-up %u: %08x %08x", i + 1u, (unsigned)pmr171_txlast.vub_used, (unsigned)pmr171_txlast.vub_if);
+        CHECK(pmr171_txlast.vub_used == w[i] && pmr171_txlast.vub_if == ~w[i] && pmr171_txlast.vub_more == (w[i] ^ 0x55u) && pmr171_txlast.vub_osc == (w[i] ^ 0x56u) && pmr171_txlast.vub_wrote == (w[i] ^ 0x57u), "after key-up %u: %08x %08x", i + 1u, (unsigned)pmr171_txlast.vub_used, (unsigned)pmr171_txlast.vub_if);
     }
     used = 0xEEEEEEEEu;
 }

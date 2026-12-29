@@ -12,7 +12,9 @@ int Pmr171VuBench_Open(uint32_t hz);
 int Pmr171VuBench_ModeOk(uint32_t hz, uint8_t dmod);
 uint8_t Pmr171VuBench_Run(void);
 uint8_t Pmr171VuBench_Step(uint8_t step);
-float Pmr171VuBench_RuleFactor(float f);
+float Pmr171VuBench_RuleFactor(uint32_t hz, float f);
+int Pmr171VuBench_Level(uint32_t hz, int own, uint8_t run, uint8_t knob, uint8_t gain);
+void Pmr171VuBench_Wrote36(uint16_t v);
 void Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain, uint8_t path, uint8_t bias);
 int Pmr171VuBench_If(uint32_t hz, vub_ifset_t *s);
 extern volatile vub_knobs_t pmr171_vub_knobs;
@@ -25,10 +27,12 @@ static vub_ifset_t if_set = VUB_IFSET_REST;
 int Pmr171VuBench_Keyed(uint32_t hz) { return hz >= 118000000u; }
 int Pmr171VuBench_Cut(void) { return 0; }
 int Pmr171VuBench_Open(uint32_t hz) { return hz >= 144010000u && hz <= 147990000u; }
-int Pmr171VuBench_ModeOk(uint32_t hz, uint8_t dmod) { (void)dmod; return (if_set.run & VUB_RUN_MODES) && hz == VUB_MODES_HZ; }
+int Pmr171VuBench_ModeOk(uint32_t hz, uint8_t dmod) { (void)dmod; return (if_set.run & VUB_RUN_MODES) && vub_listed(hz); }
 uint8_t Pmr171VuBench_Run(void) { return if_set.run; }
 uint8_t Pmr171VuBench_Step(uint8_t step) { return vub_run_step(if_set.run, 0, step); }
-float Pmr171VuBench_RuleFactor(float f) { return f < 0.0378f ? f : 0.0378f; }
+float Pmr171VuBench_RuleFactor(uint32_t hz, float f) { (void)hz; return f < 0.0378f ? f : 0.0378f; }
+int Pmr171VuBench_Level(uint32_t hz, int own, uint8_t run, uint8_t knob, uint8_t gain) { return vub_level(vub_band(6u, 2u, hz), own, run, knob, gain); }
+void Pmr171VuBench_Wrote36(uint16_t v) { (void)v; }
 void Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain, uint8_t path, uint8_t bias) { (void)pa_level; (void)gain; (void)path; (void)bias; }
 
 int Pmr171VuBench_If(uint32_t hz, vub_ifset_t *s) { (void)hz; *s = if_set; return if_set.path == VUB_PATH_IF; }
@@ -73,7 +77,15 @@ int main(void)
     for (unsigned b = 0; b < 2u; b++)
     {
         CHECK(level(vu[b], 0xFFu) == 0 && level(vu[b], 0u) == 0 && level(vu[b], 8u) == 0, "%u Hz: level 0 to start with", (unsigned)vu[b]);
-        CHECK(level(vu[b], 2u) == 2 && level(vu[b], 5u) == 5 && level(vu[b], 7u) == 5, "%u Hz: the knob sets it, up to the band's own", (unsigned)vu[b]);
+        CHECK(level(vu[b], 2u) == 2 && level(vu[b], 5u) == 5, "%u Hz: the knob sets it, up to the band's own", (unsigned)vu[b]);
+        for (unsigned g = 0; g < 2u; g++)      /* over it: gain 0 on 2 m alone, else no word for 0x36 and no key-up */
+        {
+            txc_in_t in;
+            pmr171_vub_knobs.pa_level = 7u; pmr171_vub_knobs.gain = g ? 0xFFu : 0u;
+            const int may = g == 0u && b == 0u;
+            CHECK(txc_fill(&in, vu[b]) && in.pa36_fm_hi == (may ? 0xFF87 : -1) && (Pmr171TxCarrier_Refused(vu[b]) == 0u) == may && Pmr171TxCarrier_VubLevelNo(vu[b]) == !may, "%u Hz, level 7, gain %u: %04x", (unsigned)vu[b], pmr171_vub_knobs.gain, (unsigned)in.pa36_fm_hi);
+            pmr171_vub_knobs.pa_level = pmr171_vub_knobs.gain = 0xFFu;
+        }
         CHECK(climbs(vu[b]) == 0u, "%u Hz: the loop wrote 0x36 while keyed", (unsigned)vu[b]);
     }
     /* the gain bits, on a unit whose 0x36 has the higher ones too (model B 0-3 in an ITU region): lower only, 10 m its own */

@@ -285,6 +285,17 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         Pmr171TxProtect_Unkey();        /* SysTick has the PA off already */
     }
     Pmr171VuBench_StepTick();
+    {   /* vu-bench-11: the 15 W stop, for the key-up that took it and no other: the board's row again on the first turn after it */
+        static const txpr_board_t *own;
+        static txpr_board_t w15;
+        own = p->b != &w15 ? p->b : own;
+        if (own != NULL)
+        {
+            w15 = *own;
+            w15.vu_watt_cap_w = VUB_W15_W;
+        }
+        p->b = own != NULL && Pmr171VuBench_W15() ? &w15 : own;
+    }
 #endif
     // tune-fix: the time now, next to the audio clock's read below, not the 10 ms block's start: a key-up
     // earlier in the block (the tuner's or the sweep's, with the carrier's 150 ms wait) read as a clock stall

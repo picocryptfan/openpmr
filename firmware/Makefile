@@ -700,7 +700,7 @@ VUB_FILL = $(VUB_ON) -DVUB_FILLED -DVUB_2M_COUPLING=100u -DVUB_2M_COUNTS_W=50u -
 VUB_CAR  ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txcarrier_glue.c
 VUB_T    = $(if $(wildcard $(RM_SRC)),build/test_vubench build/test_vubench_fill build/test_vubench_off)
 VUB_CC   = $(CC) $(CFLAGS) -Ivubench -Itest -Itxcarrier -DFACTOR='"$(abspath build/vub_factor.c)"' -DCARRIER='"$(abspath build/vub_carrier_src.c)"' -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_vubench.c vubench/vubench.c txcarrier/txcarrier.c $(BK) $(SIP) $(BRD) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c
-VUB_DEP  = test/test_vubench.c test/vub_carrier.h test/vub_factor_frame.h test/vub_runwords.h test/vub_osc.h build/vub_factor.c build/vub_carrier_src.c vubench/vubench.c vubench/vubench.h txcarrier/txcarrier.c txcarrier/txcarrier.h $(BK) $(SIP) build/test_txrxswitch
+VUB_DEP  = test/test_vubench.c test/vub_carrier.h test/vub_factor_frame.h test/vub_runwords.h test/vub_osc.h test/vub_level.h build/vub_factor.c build/vub_carrier_src.c vubench/vubench.c vubench/vubench.h txcarrier/txcarrier.c txcarrier/txcarrier.h $(BK) $(SIP) build/test_txrxswitch
 VUB_FAC  ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_eepromcal_glue.c
 build/vub_factor.c: $(VUB_FAC) | build
 	awk '/^int Pmr171EepromCal_VuFactor\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=1}' $< > $@ || { echo "vubench: the factor not found in $<"; exit 1; }

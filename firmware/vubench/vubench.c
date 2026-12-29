@@ -11,6 +11,7 @@
 #define VUB_2M_IQ_MAX  4000u
 #define VUB_70_IQ_MAX  4000u
 #define VUB_2M_IQ_RUN  378u     /* 4.94 W at 146.520, the highest read there (rows 24 and 25): the drive rule's last factor too */
+#define VUB_70_IQ_RUN  2246u    /* the drive rule's last at 446.000 (VU70_LAST_B), which was read up to 2560 there (row 21) */
 
 /* The four numbers (a test build gives its own). From Aram's keyed readings of the stock, 25 Dec 2026, into a load:
  * 2 m  643-656 counts at 11.4-11.5 W, one power only: what it reads below that is not known.
@@ -27,8 +28,8 @@
 
 static const vub_row_t rows[] = {
     { TXSW_PMR171, 2u, {
-        { 144000000u, 148000000u, VUB_2M_COUPLING, VUB_2M_COUNTS_W, VUB_FIRST_MS, VUB_CH1_REST, VUB_2M_IQ_MAX, VUB_2M_IQ_RUN },
-        { 430000000u, 450000000u, VUB_70_COUPLING, VUB_70_COUNTS_W, VUB_KEY_MS, 0u, VUB_70_IQ_MAX, 0u } } },
+        { 144000000u, 148000000u, VUB_2M_COUPLING, VUB_2M_COUNTS_W, VUB_FIRST_MS, VUB_CH1_REST, VUB_2M_IQ_MAX, VUB_2M_IQ_RUN, 1u, 1u },
+        { 430000000u, 450000000u, VUB_70_COUPLING, VUB_70_COUNTS_W, VUB_KEY_MS, 0u, VUB_70_IQ_MAX, VUB_70_IQ_RUN, 0u, 0u } } },
 };
 
 /* The release scripts and the update tools refuse a file with this text in it */
@@ -120,11 +121,22 @@ uint32_t vub_key_ms(uint8_t model, uint8_t variant, uint32_t hz)
     return b == NULL ? 0u : vub_known(model, variant, hz) ? VUB_KEY_MS : b->first_ms;
 }
 
-int vub_pa_level(int own, uint8_t knob)
+int vub_level(const vub_band_t *b, int own, uint8_t run, uint8_t knob, uint8_t gain)
 {
     if (own < 0)
         return own;             /* the band's own level not known: refused, as on HF */
-    return knob > VUB_PA_LEVEL_MAX ? 0 : (int)knob < own ? (int)knob : own;
+    if (run != 0u && gain > VUB_CHIP_GAIN)
+        return VUB_LEVEL_NO;    /* the gain byte written since the run word was checked */
+    if (knob > VUB_PA_LEVEL_MAX)
+        return 0;
+    if ((int)knob <= own)
+        return (int)knob;
+    return b != NULL && b->chip != 0u && gain == 0u ? (int)knob : VUB_LEVEL_NO;
+}
+
+int vub_listed(uint32_t hz)
+{
+    return hz == 144200000u || hz == 146520000u || hz == 446000000u;
 }
 
 uint16_t vub_ch1(const vub_band_t *b, uint16_t own, uint8_t shift)
@@ -215,7 +227,9 @@ int vub_run_set(const vub_band_t *b, const vub_more_t *m, vub_ifset_t *s)
     if (read && run == 0u && iq2 == 0u)
         return 0;
     int ok = read && b != NULL && b->iq_run != 0u && s->path == VUB_PATH_IF && (run & ~VUB_RUN_ALL) == 0u;
-    if (run & VUB_RUN_RULE)
+    if (s->path == VUB_PATH_BK)
+        ok = read && b != NULL && b->chip != 0u && run != 0u && (run & ~VUB_CHIP_RUN) == 0u && iq2 == 0u && s->gain <= VUB_CHIP_GAIN;
+    else if (run & VUB_RUN_RULE)
         ok = ok && s->iq == 0u && iq2 == 0u && s->gain == VUB_GAIN_OWN && s->bias == VUB_BIAS_STOCK
             && (!(run & VUB_RUN_PLAIN) || (run & VUB_RUN_MODES));
     else
@@ -227,6 +241,11 @@ int vub_run_set(const vub_band_t *b, const vub_more_t *m, vub_ifset_t *s)
     s->run = (uint8_t)run;
     s->iq2 = iq2;
     return 0;
+}
+
+int vub_run_at(const vub_band_t *b, uint32_t hz, uint8_t run)
+{
+    return run == 0u || (b != NULL && (b->run_any != 0u || vub_listed(hz)));
 }
 
 int vub_osc_set(const vub_band_t *b, uint32_t osc, uint8_t ch1_shift, vub_ifset_t *s)
@@ -255,7 +274,7 @@ uint8_t vub_run_step(uint8_t run, int known, uint8_t step)
 
 int vub_mode_ok(uint8_t run, uint32_t hz, vub_mode_t mode)
 {
-    return (run & VUB_RUN_RULE) && (run & VUB_RUN_MODES) && hz == VUB_MODES_HZ && mode != VUB_M_OTHER
+    return (run & VUB_RUN_RULE) && (run & VUB_RUN_MODES) && vub_listed(hz) && mode != VUB_M_OTHER
         && (!(run & VUB_RUN_PLAIN) || mode == VUB_M_USB);
 }
 

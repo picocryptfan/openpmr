@@ -20,22 +20,25 @@ static void all_off(void)
 /* which words mean something: every run number with every kind of path, iq and iq2 */
 static void run_table(void)
 {
-    static const uint16_t n[] = { 0u, 1u, 303u, 378u, 379u, 4000u };
+    static const uint16_t n[] = { 0u, 1u, 303u, 378u, 379u, 4000u, 2246u, 2247u };
+    static const uint8_t bk_gain[] = { 0u, 1u, 2u, 7u, 0xFFu };
     const vub_band_t *two = vub_band(TXSW_PMR171, 2u, TWO), *sevn = vub_band(TXSW_PMR171, 2u, SEVN);
     unsigned took = 0;
     for (uint32_t run = 0; run <= 0xFFFFu; run += run < 256u ? 1u : 257u)
-        for (unsigned i = 0; i < 6u; i++)
-            for (unsigned j = 0; j < 6u; j++)
+        for (unsigned i = 0; i < 8u; i++)
+            for (unsigned j = 0; j < 8u; j++)
                 for (unsigned p = 0; p < 6u; p++)
                 {
                     const vub_more_t m = { VUB_WORD(run), VUB_WORD(n[j]) };
-                    const vub_ifset_t was = { (uint8_t)(p == 1u ? VUB_PATH_BK : VUB_PATH_IF), (uint8_t)(p == 2u ? 0x40u : 0xFFu), n[i], (uint8_t)(p == 3u ? 6u : 0xFFu), 0u, 0u, 0u };
+                    const vub_ifset_t was = { (uint8_t)(p == 1u ? VUB_PATH_BK : VUB_PATH_IF), (uint8_t)(p == 2u ? 0x40u : 0xFFu), n[i], (uint8_t)(p == 3u ? 6u : p == 1u ? bk_gain[(run + i) % 5u] : 0xFFu), 0u, 0u, 0u };
                     const vub_band_t *b = p == 4u ? sevn : p == 5u ? NULL : two;
                     vub_ifset_t s = was;
                     const int off = run == 0u && n[j] == 0u;
-                    const int rule = (run & RULE) && run < 32u && n[i] == 0u && n[j] == 0u && p == 0u && (!(run & PLAIN) || (run & MODES));
-                    const int fixed = run == LONG && n[i] != 0u && n[i] <= 378u && n[j] <= 378u && (p == 0u || p == 2u || p == 3u);
-                    const int want = off || rule || fixed, r = vub_run_set(b, &m, &s);
+                    const unsigned top = p == 4u ? 2246u : 378u;
+                    const int rule = (run & RULE) && run < 32u && n[i] == 0u && n[j] == 0u && (p == 0u || p == 4u) && (!(run & PLAIN) || (run & MODES));
+                    const int fixed = run == LONG && n[i] != 0u && n[i] <= top && n[j] <= top && (p == 0u || p == 2u || p == 3u || p == 4u);
+                    const int chip = p == 1u && (run == 0x02u || run == 0x20u || run == 0x22u) && was.gain < 2u && n[j] == 0u;
+                    const int want = off || rule || fixed || chip, r = vub_run_set(b, &m, &s);
                     CHECK((r == 0) == want && (r == 0 ? s.run == run && s.iq2 == n[j] && s.iq == was.iq : s.run == 0u && s.iq2 == 0u && s.iq == 0u && s.path == VUB_PATH_BK),
                           "run %x, iq %u, iq2 %u, case %u: %d", (unsigned)run, n[i], n[j], p, r);
                     took += r == 0;
@@ -80,7 +83,7 @@ static void run_length(void)
         CHECK(!bk_tx(), "carrier off");
     }
     all_off(); SET(1u, 0xFFu, 0u); MORE(RULE | LONG, 0u);
-    CHECK(press(SEVN) == TXR_BAD_SETTING && tx_dead(), "70 cm takes no run word (%u)", noted);
+    CHECK(press(SEVN + 5000u) == TXR_BAD_SETTING && tx_dead(), "70 cm takes no run word off the list (%u)", noted);
     CHECK(press(143990000u) != 0u && press(144005000u) != 0u && press(148000000u) != 0u, "outside the row's band");
     all_off();
 }
@@ -145,7 +148,7 @@ static uint8_t mode_at(uint32_t hz, uint8_t mode, uint8_t digi, uint8_t src)
     return r;
 }
 
-/* the modes: 146.520 alone, by their bit alone; never a tune, 5 kHz, the computer's I and Q, a program's own send, LSB, FreeDV's old number */
+/* the modes: the list alone, by their bit alone; never a tune, 5 kHz, the computer's I and Q, a program's own send, LSB, FreeDV's old number */
 static void run_modes(void)
 {
     static const struct { uint8_t mode, digi, src, open; } m[] = {
@@ -163,7 +166,8 @@ static void run_modes(void)
         CHECK((mode_at(TWO, m[i].mode, m[i].digi, m[i].src) == 0u) == (m[i].open != 0u), "case %u, the modes (%u)", i, noted);
         CHECK((mode_at(TWO + 5000u, m[i].mode, m[i].digi, m[i].src) == 0u) == (m[i].open == 3u) && (mode_at(144010000u, m[i].mode, m[i].digi, m[i].src) == 0u) == (m[i].open == 3u),
               "case %u: 146.520 alone (%u)", i, noted);
-        CHECK(mode_at(SEVN, m[i].mode, m[i].digi, m[i].src) != 0u, "case %u: never on 70 cm with it (%u)", i, noted);
+        CHECK((mode_at(SEVN, m[i].mode, m[i].digi, m[i].src) == 0u) == (m[i].open != 0u) && (mode_at(144200000u, m[i].mode, m[i].digi, m[i].src) == 0u) == (m[i].open != 0u), "case %u: the list's other two (%u)", i, noted);
+        CHECK(mode_at(SEVN + 5000u, m[i].mode, m[i].digi, m[i].src) != 0u, "case %u: never elsewhere on 70 cm (%u)", i, noted);
         MORE(RULE | LONG | MODES | PLAIN, 0u);
         CHECK((mode_at(TWO, m[i].mode, m[i].digi, m[i].src) == 0u) == (m[i].mode == DEMOD_USB && m[i].open) || m[i].open == 3u, "case %u: the curve left alone is USB's (%u)", i, noted);
     }

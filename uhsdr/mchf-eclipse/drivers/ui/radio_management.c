@@ -1961,6 +1961,15 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #endif
             why = TXR_BUSY; // 51
         }
+        else if (Pmr171TxCarrier_VubLevelNo(tune_new)) // the bench image: a level over the unit's own, where that isn't open
+        {
+            tx_ok = false;
+            ts.ptt_req = false;
+#ifdef PMR171_CAT
+            CatDriver_DropPtt();
+#endif
+            why = TXR_VUB_LEVEL; // 84
+        }
 #endif
         else if (Pmr171TxCarrier_FmHiRefused(tune_new)) // tx-vu: FM from the direct-FM edge (txsw_fm_hi_hz), a BK4819 direct value not known: its own reason
         {

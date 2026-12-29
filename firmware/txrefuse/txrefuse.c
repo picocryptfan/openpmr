@@ -97,6 +97,9 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_VU_MIC]          = { VU_MIC_SAYS, 1 },
     [TXR_VU_NARROW]       = { "TX off: 70 cm: narrow FM only", 1 },
     [TXR_VU_WATT]         = { vu_watt, 1 },
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    [TXR_VUB_LEVEL]       = { "TX off: level needs gain 0, 2 m", 1 },
+#endif
     [TXR_IMAGE_CUT]       = { "TX off: firmware not complete", 1 },   /* join-6: write it again */
 };
 _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");

@@ -68,6 +68,9 @@ typedef enum {
     TXR_VU_MIC = TXR_AT(80), /* vu-2m-numbers: 70 cm, FM from another sound than the microphone (TXC_NK_VU_MIC): 80 */
     TXR_VU_NARROW = TXR_AT(81), /* vu-2m-numbers: 70 cm, FM with the 5 kHz deviation (TXC_NK_VU_NARROW): 81 */
     TXR_VU_WATT = TXR_AT(83), /* vu-watts-3: 2 m or 70 cm, the user's Watt protection under the least that goes out there (txr_vu_watt): 83 */
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    TXR_VUB_LEVEL = TXR_AT(84), /* vu-bench-11, the bench-only image: a 0x36 level over the unit's own, where that isn't open (vub_level): 84 */
+#endif
     TXR_COUNT
 } txr_reason_t;
 
