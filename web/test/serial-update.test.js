@@ -787,7 +787,7 @@ function pageRig(r) {
     append(...k) { this.kids.push(...k); }, replaceChildren(...k) { this.kids = k; this.textContent = ''; }, setAttribute() {}, removeAttribute() {},
     addEventListener(t, f) { this.handlers[t] = f; }, click() { return this.handlers.click && this.handlers.click({ preventDefault() {} }); } });
   const $ = id => { if (!els.has(id)) els.set(id, el()); return els.get(id); };
-  const win = { PmrSerial: S, PmrImage: Object.assign({}, I, { openStore: async () => r.store }),
+  const win = { OprotoLink: L, PmrSerial: S, PmrImage: Object.assign({}, I, { openStore: async () => r.store }),
     PmrStock: require('../stockimage.js'), Oproto: O, pmrAsk: Object.assign(async () => true, { same: () => true }),
     PmrRelink: { updateSession: () => r.session(), updateReconnect: () => r.opts.reconnect, hold() {}, comeBack: async () => true } };
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../update-ui.js'), 'utf8');
