@@ -119,7 +119,37 @@ Branch `far-road-3` from `far-road-2` at ae3859002, with `master` 2ed3b7d9f merg
 **Choices to look at:** the VPN tick is also shown while it is on and no VPN is seen, so that it can be taken off again; a sentence, not a disabled tick, for a device paired before; the five minutes.
 **What will meet `pair-near-2`:** in `remote.rs` the choice of the two doors in `serve` (now written so that master's rule test holds beside the line from away), `address()` (its first half is now `sent_from()`), the `name` step and the end of `pair()`; in `near.rs` the new `vpn` beside `way_out`; in `remote-ui.js` `codeText`; in `remote-ui.test.js` the list of ids.
 
+## The one-time text: the first test from away (away-test, 29 Dec 2026)
+Branch `away-test` from `far-road-3` at dac0bbe7c, `pair-near-2` (2fce6c1e3) merged in. No real radio and no real network. In every ordinary build `FAR` and `MANY` stay false.
+- **The merge** (e755b2db8) met in `near.rs` (`keep_to` beside `beside`), `remote.rs` (the seat, `address()`), `remote_tests.rs` and `remote-ui.test.js`; both sides kept. The line from away comes from 127.0.0.1, which isn't near in a program, so it would have taken a stranger's seat: `serve` now leaves it out (`the_line_from_away_needs_no_strangers_seat`).
+- **The feature** (a028b20ee). `away-test` is in the two crates `link` and `connector`, not in `app/Cargo.toml` as the design said: the app with its window refuses to compile with it, and so does a build without debug assertions. Such a build opens only `/dev/pts/` (links are followed first). `the_test_from_away_stays_out_of_every_program` reads the workflows, `tools/` and the manifests; the Windows workflow and `build-app-portable.sh` fail on the mark in a finished program (neither was run).
+- **The text** (`far/once.rs`): 112 letters; version, the home's pin, a secret, the public half of an X25519 key, a checksum, and one bit more than the design: whether home searches for ports, so that the device opens its many. The private half stays in memory and is wiped at the text's death: used, 15 minutes by the clock or the timer, or the program's end. A call carries the device's certificate, sealed to that key; only a certificate so named gets a line, and on that line nothing runs but the pairing. The first device that confirms has it; another hears "used". `near.rs` and the 8 digits don't know it.
+- **Two searches, not one:** after the pairing the device calls again with its own secret. That is the ordinary way, with Remove and Cut them off as they are; it costs a second search.
+- **The home's end:** `connector/tests/away_test.py` plays the radio and runs `openpmr-away-home`. It uses a folder of its own, not the app's as the design said, since an ordinary app can do nothing with such a pairing yet. `--round` and `--search` are off at first; `--again` lets the device of the run before call without a text. The new device may listen, tune and stop.
+- **The device's end:** the connector takes the text as `code`, with an empty `address`. It tries one text for 15 minutes at the most.
+
+**The lab** (rows `once-*`, both real ends, on a028b20ee; two at a time, load about 28 to 33 on 8 CPUs). Both ends began with the lookup network's names. Seconds are the device's, from its start; no stray in any row. In each line the device tuned the pretended radio, home said so, a sending was refused, and the sound arrived.
+
+| Row | Paired | A line | Then |
+|---|---|---|---|
+| `once-steady` | 7.9 | 15.6 | |
+| `once-hotspot`, twice | 10.3, 13.9 | 18.9, 22.3 | |
+| `once-vpn-hotspot`, 3 times | 11.3, 14.4, 14.3 | 19.3, 29.1, 22.0 | round the VPN each time |
+| `once-hotspot-moves` | 16.2 | 26.7 | two moves: back after 15.0 and 8.7 |
+| `once-hotspot-again` | 12.4 | 24.7 | both programs started again, no text: 8.4 |
+| `once-steady-late` | never | | told "no longer holds" after 0.1 |
+| `once-steady-twice` | 4.1 | 11.4 | **failed:** the second device heard nothing in 60 s |
+
+- **`once-steady-twice`, mended in 7cdeb1776, the mend not run yet.** That device called before the home's first note was out ("not ready" in its log), and the word "used" went out once and never again. The library refuses a note while one for the same place is on its way (read, not seen in a log). The last word now goes out up to 5 times, a second apart, for "off", "cut" and "removed" too. The row passed once on the build before.
+- **Sound:** 220 to 251 pieces in 5 s in most lines; 145 and 138 in the first seconds of two hotspot lines. Why isn't known.
+
+**Tests.** The link with the feature, on a028b20ee: 273 passed, 4 failed, 5 ignored, at that load: `both_keys_are_pinned`, `a_stop_ends_every_phase_at_once`, `asking_for_sound_again_and_again_is_slowed` and the new seat test. The four passed 3 times out of 3 on the same program, two tests at a time. The page's `remote-ui` tests: 15 passed.
+**Not run, as a merge check held the computer from 10:52 UTC: the ordinary build and its tests on any commit of this branch, everything on 7cdeb1776, the broken copies, the app's `cargo check`, `connector/tests/run.py`.** `~/.cache/tmp/away-test/final.sh` does all of it, a line for each result.
+**Not known:** whether the connector builds on the tablet; whether `near.rs` finds this computer's real card (`--round` says so in its first seconds).
+**To look at:** `nothing_turns_the_rule_off` said that no build option may exist at all. It now names the one there is and still fails on any other; three tests that hold only while the road is off are left out of the feature's own run. If the line breaks between the device's "I have it" and the home's "done", the device counts itself as paired and may need a new text.
+
 ## Next
+0. From away-test: `final.sh` (above) on 7cdeb1776. After the owner's test the feature and its code are taken out: `once.rs`, `once_tests.rs`, `remote_once.rs`, `away_home.rs`, `away_test.py`, `away_once.py`, the lab's `once-*` rows and every line at `feature = "away-test"`.
 1. The figures of `~/.cache/tmp/far-road-2/idle.log` go here. Then `after2.sh calls moves` there with no merge check running, for seconds on a quiet computer, and a test that shows the wait for the old line.
 2. **After a gap:** in `device.rs`, when the first answer of a known meeting node (three or more kept from before) comes only after 4 s, the network has just come back: start `Lookup` anew once, forget what was left and fetched, and count the 40 s from there. An empty `Near` or `Watch` must not replace the nodes. `hotspot-gap` and `-tunnel` should then take about what `hotspot-moves` does.
 3. The cost of a return: measure each walk of the library, then leave out the walk to the home's place while the known nodes answer.
