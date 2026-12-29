@@ -82,7 +82,7 @@ EOF
 }
 rammade good vub_ram 'Pmr171VuBench_Start(); HAL_Init();'; o=$(ramck "$T/good.elf"); [ -z "$o" ]; ck $? "the words in DTCM, set in time, and still: $o"
 rammade ram .data.x 'Pmr171VuBench_Start(); HAL_Init();'; o=$(ramck "$T/ram.elf"); [ "$(grep -c 'not in the DTCM' <<<"$o")" = 7 ]; ck $? "the words in cached memory pass: $o"
-rammade none vub_ram 'HAL_Init();'; o=$(ramck "$T/none.elf"); grep -q 'never calls' <<<"$o"; ck $? "a main that never sets them passes: $o"
+rm -f "$T/none.elf"; rammade none vub_ram 'HAL_Init();'; o=$(ramck "$T/none.elf"); grep -q 'never calls' <<<"$o"; ck $? "a main that never sets them passes: $o"
 rammade late vub_ram 'HAL_Init(); Pmr171VuBench_Start();'; o=$(ramck "$T/late.elf"); grep -q 'after HAL_Init' <<<"$o"; ck $? "a main that sets them after SysTick started passes: $o"
 if [ $# -ge 1 ]; then o=$(ramck "$T/bench.elf"); [ -z "$o" ]; ck $? "this image: $o"; fi
 echo "vubench refusals: $pass passed, $fail failed"

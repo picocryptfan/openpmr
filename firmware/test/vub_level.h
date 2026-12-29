@@ -169,6 +169,7 @@ static void listed(void)
                 ts.tx_audio_source = fm ? TX_AUDIO_MIC : TX_AUDIO_DIG;
                 ts.ptt_req = false; ticks(VUB_REST_MS + 1u);
                 df.tune_new = l[i].hz; ts.dmod_mode = fm ? DEMOD_FM : DEMOD_USB; bk_n = si_n = 0;
+                if (!curved(l[i].hz, ts.dmod_mode)) continue;
                 run(TRX_MODE_TX, false, NULL);
                 CHECK(ts.txrx_mode == TRX_MODE_TX && txc_vuf_on && txc_vuf.b != NULL && txc_vuf.b->curve != NULL && txc_vuf.held == !fm && Pmr171VuBench_UsedWrote() == WROTE(0xFFB8u),
                       "%u, step %u, FM %u: by the rule, on a row with a curve (%u)", l[i].hz, step, fm, noted);

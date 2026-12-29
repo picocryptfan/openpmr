@@ -140,10 +140,22 @@ static void run_steps(void)
     release(); all_off();
 }
 
+/* by the IF path the drive rule reads its row's curve: a row without one fails here, before a key-up that would crash on it */
+static int curved(uint32_t hz, uint8_t mode)
+{
+    vub_ifset_t w;
+    ts.dmod_mode = mode;
+    if (Pmr171VuBench_If(hz, &w) != (int)VUB_PATH_IF) return 1;
+    const txc_vu_t *b = vu_row(hz);
+    const int ok = b != NULL && b->path == TXC_VU_IF && b->curve != NULL;
+    CHECK(ok, "%u, mode %u: by the IF path, on a row that has no curve", hz, mode);
+    return ok;
+}
+
 static uint8_t mode_at(uint32_t hz, uint8_t mode, uint8_t digi, uint8_t src)
 {
     ts.digital_mode = digi; ts.tx_audio_source = src;
-    const uint8_t r = rested(hz, mode);
+    const uint8_t r = curved(hz, mode) ? rested(hz, mode) : 0xFEu;
     ts.digital_mode = 0u; ts.tx_audio_source = TX_AUDIO_MIC;
     return r;
 }
