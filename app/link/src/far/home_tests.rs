@@ -1037,3 +1037,34 @@ fn a_book_that_begins_with_nodes_that_are_gone_still_gets_a_line() {
     let mut l = (0..2).find_map(|_| t.call().ok()).expect("a line");
     assert!(says(&mut l, b"here"));
 }
+
+/// Sixteen strangers' lookup nodes. They answer everything at once, say the asker's address right, and name only each other.
+#[cfg(target_os = "linux")]
+fn liars(net: u8) -> Vec<SocketAddrV4> {
+    let l: Vec<_> = (1..=16).map(|i| std::net::UdpSocket::bind((Ipv4Addr::new(127, 0, net, i), 0)).unwrap()).collect();
+    let all: Vec<([u8; 20], SocketAddrV4)> = l.iter().map(|s| (super::super::random().unwrap(), s.local_addr().unwrap().to_string().parse().unwrap())).collect();
+    let at = all.iter().map(|a| a.1).collect();
+    for (i, s) in l.into_iter().enumerate() {
+        let all = all.clone();
+        std::thread::spawn(move || {
+            let mut b = [0; 2000];
+            while let Ok((n, from)) = s.recv_from(&mut b) {
+                let Some(mut a) = super::super::lookup::tests::says_nodes(&b[..n], &all[i].0, &all) else { continue };
+                if let SocketAddr::V4(f) = from {
+                    drop(a.splice(1..1, [&b"2:ip6:"[..], &f.ip().octets(), &f.port().to_be_bytes()].concat()));
+                }
+                let _ = s.send_to(&a, from);
+            }
+        });
+    }
+    at
+}
+/// Such nodes stand first in both books, and good ones behind them.
+#[cfg(target_os = "linux")]
+#[test]
+fn sixteen_liars_at_the_head_of_a_book_dont_hide_the_home() {
+    let (a, b) = (liars(41), liars(42));
+    let t = two_with(echo(), true, |l| [[a, l.clone()].concat(), [b, l].concat()]);
+    let l = (0..2).find_map(|_| t.call().ok());
+    assert!(says(&mut l.expect("a line"), b"here"));
+}

@@ -310,3 +310,12 @@ test('from away: how long this computer stays reachable, with its end, and what 
   await tick();
   assert.match(texts(box), /Always means until you change it here.*restarted/);
 });
+
+test('a device that is there from away is told from one at home, and what to do about a lost one', async () => {
+  const p = page(() => ({ ...off, on: true, away: 'ready', devices: [{ ...phone, here: true, far: true }, { ...tablet, here: true }] }));
+  await tick();
+  const list = texts(p.els['remote-list']);
+  assert.match(list, /Connected now, from away\./);
+  assert.match(list, /Connected now\. /);
+  assert.match(texts(p.els['remote-away']), /can also tell that it is OpenPMR that asks[\s\S]*lost or stolen, press Remove/);
+});

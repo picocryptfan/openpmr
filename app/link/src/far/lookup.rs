@@ -27,9 +27,21 @@ fn settings(first: Vec<SocketAddrV4>) -> Config {
 }
 
 pub struct Lookup(AsyncDht);
-/// So many nodes start the library, those that answered last. It asks all it was started with again in every walk until it
-/// knows as many others: each costs about 1 kB, and the answers of 180 at once are more than a socket holds.
+/// So many nodes start the library (`some`). It asks all it was started with again in every walk until it knows as many
+/// others: each costs about 1 kB, and the answers of 180 at once are more than a socket holds.
 pub const FIRST: usize = 16;
+/// The first eight, and eight picked anew each time from all the others. The library lists those nearest to its own name
+/// first, and a stranger can choose to be there: started with sixteen of one stranger's and nobody else, it would hear of
+/// no others, and put them first in the book for the next day too.
+pub fn some(l: &[SocketAddrV4]) -> Vec<SocketAddrV4> {
+    let (first, rest) = l.split_at(l.len().min(FIRST / 2));
+    let (mut out, mut rest) = (first.to_vec(), rest.to_vec());
+    while out.len() < FIRST && !rest.is_empty() {
+        let Ok(n) = super::random().map(u32::from_ne_bytes) else { break };
+        out.push(rest.swap_remove(n as usize % rest.len()));
+    }
+    out
+}
 /// So many of the new nodes start the day's library, which asks them all again in every walk until it knows more.
 const FRESH: usize = 16;
 
@@ -54,7 +66,7 @@ impl Lookup {
     /// few (a network of a few nodes), they have to do.
     pub async fn start_fresh(ok: &Allowed, known: &[SocketAddrV4]) -> io::Result<Lookup> {
         let known: Vec<SocketAddrV4> = known.iter().copied().filter(|a| outside(*a)).collect();
-        let mut a = Lookup::start(ok, &known[..known.len().min(FIRST)]).await?;
+        let mut a = Lookup::start(ok, &some(&known)).await?;
         let up = |a: &Lookup| {
             let a = a.0.clone();
             async move { tokio::time::timeout(Duration::from_secs(8), a.bootstrapped()).await.unwrap_or(false) }

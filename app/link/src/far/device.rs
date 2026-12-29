@@ -1,6 +1,6 @@
 //! The device's end: it calls the computer at home, and has a line or knows why not within 40 s.
 use super::book::{Book, HOMES};
-use super::lookup::{Lookup, FIRST};
+use super::lookup::{self, Lookup, FIRST};
 use super::many::{self, Hit};
 use super::port::{expect, places, Got, Meet, Port};
 use super::record::{Keys, Note, Say, Side, Way};
@@ -317,7 +317,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, shows: &str, own: &Own, h
     let mut walks: JoinSet<()> = JoinSet::new();
     let (mut ltx, mut lrx) = mpsc::channel::<News>(64);
     let start = |walks: &mut JoinSet<()>, ltx: &mpsc::Sender<News>, most: usize| {
-        let (ok, tx, l) = (ok.clone(), ltx.clone(), first[..first.len().min(most)].to_vec());
+        let (ok, tx, l) = (ok.clone(), ltx.clone(), if most == FIRST { lookup::some(&first) } else { first.clone() });
         walks.spawn(async move { drop(tx.send(News::Ready(Lookup::start(&ok, &l).await.ok().map(Arc::new))).await) });
     };
     let known = p.meet.len() >= 3;
