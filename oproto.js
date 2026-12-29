@@ -872,6 +872,7 @@
     }
     if (type === T.STATE && p.length >= size + 15) { out.trip_dw = dv.getUint16(size + 11, true); out.tune_dw = dv.getUint16(size + 13, true); } // watts-app: under these no SWR trip, no auto tune
     if (type === T.STATE && p.length >= size + 11) { out.drive_dw = dv.getUint16(size + 7, true); out.top_dw = dv.getUint16(size + 9, true); } // watts-app: 0.1 W, by the radio's tables
+    if (type === T.ACCESS && p.length > size) out.wait = p[size];   // from the app at home, to a paired device: the seconds until it may ask again
     if (type === T.STATE && p.length >= size + 7) { out.step_top = p[size + 5]; out.step_fm_top = p[size + 6]; } // steps-30-fix: after RIT and XIT
     if (type === T.STATE && p.length >= size + 5) { out.rit_hz = dv.getInt16(size + 1, true); out.xit_hz = dv.getInt16(size + 3, true); } // vfo-keep: an older radio leaves them out when both are 0
     if (type === T.STATE && p.length > size) out.power_step = p[size]; // 1.6 (power-steps): the step 1-30 (1-25 before steps-30), only from a radio in steps

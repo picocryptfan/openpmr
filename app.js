@@ -138,8 +138,8 @@
   }
   // Two radios on USB in the app: ask which, by port and serial number.
   async function choosePort(ports) {
-    const n = await window.pmrAsk.pick('There are ' + ports.length + ' radios on USB. Connect to which one?',
-      ports.map(p => 'Connect to ' + p.path + (p.serial ? ', serial ' + p.serial : '')), 'Which radio?');
+    const n = await window.pmrAsk.pick(ports.some(p => p.home) ? 'There is more than one radio. Connect to which one?' : 'There are ' + ports.length + ' radios on USB. Connect to which one?',
+      ports.map(p => p.home ? 'Connect to ' + p.home + ', my radio at home' : 'Connect to ' + p.path + (p.serial ? ', serial ' + p.serial : '')), 'Which radio?');
     return ports[n];   // a no is -1: none
   }
   let look = null, dropped = null; // fix-358-2: when this session's radio started, and the look and port of one whose link dropped
@@ -154,7 +154,7 @@
         demo = transport.radio;
         demo.onAsk = name => { ui['operator-text'].textContent = 'Allow ' + name + ' on USB to control and transmit?'; showOperator(); };
       } else if (native) {
-        transport = port ? new NativeTransport(port) : await NativeTransport.pick(choosePort);
+        transport = port ? new NativeTransport(port) : await NativeTransport.pick(choosePort, null, window.pmrHome ? await window.pmrHome.names() : []);
         lastPort = transport.port;
         demo = null;
       } else {
@@ -185,6 +185,7 @@
       .on('hop', showSecure)
       .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
       .on('error', cwRefused)
+      .on('error', controlRefused)
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
       .on('held', ({ text }) => {   // cat-unkey-3: the page asks again by itself; Disconnect stops that
         ui.connect.hidden = ui.demo.hidden = true;
@@ -234,8 +235,8 @@
         if (stopNext && session) stopNext = !await session.stopOther().catch(() => false);
       }
       if (session) await session.close().catch(() => {});
-      const msg = ((e && e.message) || String(e)) + (useDemo || (e && e.detail === O.WHY_CAT_KEYED) ? '' : ' Check that the radio runs our firmware with the open protocol.');
-      if (opts.quiet) quietWhy = msg; else say(msg);
+      const msg = ((e && e.message) || String(e)) + (useDemo || transport.far || (e && e.detail === O.WHY_CAT_KEYED) ? '' : ' Check that the radio runs our firmware with the open protocol.');
+      if (opts.quiet) { quietWhy = msg; quietOver = !!(e && e.over); } else say(msg);
     }
   }
   async function subscribeSpectrum() {
@@ -260,9 +261,9 @@
   // In a cable update the radio hands over to its writer, then restarts into the new firmware, and each time its
   // serial port comes back with the same USB ids: connect to it again with no picker (the browser remembers the
   // permission). Resolves true once connected. One at a time: the update's link and rejoin share a try (R.once).
-  const listPorts = () => (native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []);
+  const listPorts = () => (lastPort && lastPort.home ? [lastPort] : native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []);
   const reconnect = R.once(async () => {
-    quietWhy = quietHeld = '';
+    quietWhy = quietHeld = ''; quietOver = false;
     const up = await R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o), ports: listPorts });
     showHeld(up ? '' : quietHeld);
     return up;
@@ -284,11 +285,15 @@
   const stopAuto = () => { if (auto) auto.stopped = true; };
   let hush = false;
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
-  window.pmrApp = { reconnect, session: () => session, why: () => quietWhy };
+  let quietOver = false; // it said that there is no point in trying again (a radio at home)
+  window.pmrApp = { reconnect, session: () => session, why: () => quietWhy, connectTo: port => take(() => { R.free(); return connect(false, port); }),
+    far: () => !!(session && session.t.far) };
   function closed(why) {
     txHub.lost();   // a stop sent and not confirmed: the ends the close brings don't confirm it
     for (const id of ['ptt', 'tune']) txHub.report(id, false);
     txHub.unkeyed();   // no more TX_STATE: Keyed elsewhere ends, and an end held for the radio to unkey goes through
+    const farWhy = session && session.t.far ? session.t.why : '';
+    if (window.pmrHome) window.pmrHome.count(null);
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin asks for it again
     const again = why === 'lost' && !hush && !demo && R.findable(lastPort);   // app-replug: back by itself when the radio is back
     if (why === 'lost' && look) dropped = { look, port: look.port };
@@ -308,13 +313,14 @@
     cwStop();
     session = null; demo = null; modeRow = null; rowAt = -1; wanted = null;   // a dropped link drops its pending setting too, so it isn't sent to the next session
     enableControls();
-    if (!hush) say(why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again));
+    if (!hush) say(why && why.startsWith('home: ') ? why.slice(6) : why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again, farWhy));
     if (again && (!auto || auto.stopped)) {   // a restart or a pulled cable: back on its own, nothing keyed
       const me = auto = { stopped: false };
       R.rejoin({ had, why, reconnect, last: lastPort, ports: listPorts, session: () => session,
-        open: () => !!(session && session.connected), capMs: 60000, stop: () => me.stopped, busy: () => heldShown })
+        open: () => !!(session && session.connected), capMs: 60000, stop: () => me.stopped, over: () => quietOver, busy: () => heldShown })
         .then(r => {
           if (r === 'asked') say('The radio' + (cameBack || ' is') + ' back. Control asked for again.');
+          if (r === 'over') say(quietWhy);
           if (auto === me) auto = null;
           if (!session) ui.disconnect.hidden = true;
         });
@@ -349,7 +355,13 @@
   window.addEventListener('pagehide', () => { if (session) session.close(); });
 
   // --- access ------------------------------------------------------------------------------------------
-  function showAccess({ access, reason }) {
+  // Over the line to a radio at home, the app there may refuse control and say why; no ACCESS comes then.
+  function controlRefused(f) {
+    if (!session || !session.t.far || f.about_type !== O.T.CONTROL) return;
+    window.pmrHome.count(null);
+    ui['access-text'].textContent = session.refusal(f.about_type, f).message;
+  }
+  function showAccess({ access, reason, wait }) {
     ui.access.hidden = access === O.Access.CONTROL;
     ui.ask.hidden = access !== O.Access.LISTEN;
     ui.giveback.hidden = access !== O.Access.CONTROL;
@@ -360,6 +372,7 @@
       : 'Waiting for the radio to accept. Answer the prompt on the radio’s own screen.';
     if (access === O.Access.CONTROL) { ui['ptt-why'].textContent = 'You have control.'; ui.giveback.hidden = false; ui.access.hidden = false; ui['access-text'].textContent = 'You have control of the radio.'; }
     if (access !== O.Access.CONTROL) { releasePtt(); cwStop(); }
+    if (session && session.t.far) window.pmrHome.count({ access, reason, wait });
     showOperator();
     enableControls();
   }
@@ -386,6 +399,7 @@
     const on = control();
     showModeWhy();
     for (const el of [ui.freq, ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
+    if (session && session.t.far) ui.power.disabled = true;   // the power is set at home
     if (ui.sideband.options.length < 2) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
     S.dock(document.body, on);   // app-strip: the notices folded while control is held
     S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold

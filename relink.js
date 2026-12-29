@@ -66,9 +66,19 @@
   // o: comeBack's (stop() included: the user's Disconnect, Connect or Demo), had (the page held control when the link
   // dropped), session(), last and ports() (as reconnect's), why ('lost': not the page's own close), replugMs. Resolves
   // 'none' (nothing to do, or held), 'gone' (no ports to watch, the radio not back), 'stopped', 'asked' or 'back'.
+  const HOME_PAUSES = [3, 5, 10, 30, 60];
   async function rejoin(o) {
     if (o.why !== 'lost' || held) return 'none';
     const stop = o.stop || (() => false), sleep = o.sleep || (ms => new Promise(r => setTimeout(r, ms)));
+    // A radio at home has no port to watch: tried again after 3, 5, 10, 30, then every 60 s, for as long as the user lets
+    // it, until it is back or the computer at home says that there is no more point (o.over: cut off, turned off, removed).
+    for (let i = 0; o.last && o.last.home; i++) {
+      await sleep(HOME_PAUSES[Math.min(i, HOME_PAUSES.length - 1)] * 1000);
+      if (stop()) return 'stopped';
+      if (held) return 'none';
+      if ((o.open && o.open()) || await o.reconnect().catch(() => false)) return back(o);
+      if (o.over && o.over()) return 'over';
+    }
     let up = await comeBack(o), gone = false;
     while (!up) {
       if (stop()) return 'stopped';
@@ -80,7 +90,10 @@
       else if (gone || (o.busy && o.busy())) { gone = false; up = await comeBack(Object.assign({}, o, { capMs: o.replugMs || 30000 })); continue; }
       await sleep(o.stepMs || 2000);
     }
-    if (stop()) return 'stopped';
+    return back(o);
+  }
+  async function back(o) {
+    if (o.stop && o.stop()) return 'stopped';
     if (!o.had) return 'back';
     const s = o.session && o.session();
     if (s && s.connected && s.access !== 2) await s.askControl();   // 2: Access.CONTROL (oproto.js)
@@ -142,7 +155,9 @@
   }
   // The page finds a dropped port again by its USB ids; a Bluetooth port has none, so there the person presses Connect.
   const findable = port => { const i = ids(port); return !!i && i.vid !== undefined; };
-  const dropText = (port, again) => (again
+  const dropText = (port, again, why) => (port && port.home
+    ? (why || 'The line to the radio at home broke.') + (again ? ' It reconnects by itself; Disconnect stops that.' : ' Connect again when both computers are on the network.')
+    : again
     ? 'The link to the radio dropped. Transmit was stopped. It reconnects by itself when the radio is back, or press Connect; Disconnect stops that.'
     : port && port.bluetoothServiceClassId
       ? 'The Bluetooth link to the radio dropped, as it does when the radio restarts or is out of reach. Transmit was stopped. Press Connect when the radio is back; to control it, ask again and answer on the radio\'s screen.'

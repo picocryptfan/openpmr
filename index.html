@@ -57,6 +57,16 @@ select, input { background: var(--paper); border: 1px solid var(--line); border-
 .notice p:last-child { margin-bottom: 0; }
 .notice .row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .notice.tx { border-left-color: var(--tx); }
+#remote-bar:not([hidden]) { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s3); position: sticky; top: 0; z-index: 5; }
+#remote-bar p { flex: 1 1 0; min-width: 0; margin: 0; line-height: 1.3; max-height: 3.9em; overflow-y: auto; }   /* three lines: it covers what scrolls under it */
+#remote-bar .row { flex: none; }
+@media (max-width: 40em) { #remote-bar .row { flex-direction: column; align-items: stretch; } .col:has(> #remote-bar:not([hidden]) #remote-seen:not([hidden])) { scroll-padding-top: 7.5rem; } }   /* two keys on a phone: one above the other, so the text keeps its width */
+.col:has(> #remote-bar:not([hidden])) { scroll-padding-top: 5rem; }   /* what is scrolled to stops under it, not behind it */
+@media (max-height: 34em) { #remote-bar:not([hidden]) { position: static; } .col:has(> #remote-bar:not([hidden])) { scroll-padding-top: 0; } }   /* a short window: it would cover all of the column */
+.remote-list { list-style: none; margin: 0; padding: 0; }
+.remote-list li { padding: var(--s3) 0; border-top: 1px solid var(--line); }
+.remote-list p { margin: var(--s1) 0; }
+.remote-list .row { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
 #status { color: var(--muted); font-size: 0.9rem; min-height: 1.5em; margin: var(--s2) 0 0; }
 .dial { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s5); margin: var(--s5) 0 var(--s4); }
 #freq { font: 600 clamp(2rem, 9vw, 3.5rem)/1.1 var(--mono); font-variant-numeric: tabular-nums; color: var(--accent);
@@ -984,6 +994,10 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <div id="face" role="group" aria-label="Front panel: the radio's keys around the screen"><div id="face-l"></div><div id="face-r"></div></div>
 
 <div class="col">
+<section id="remote-bar" class="notice" hidden aria-label="Other devices on this radio">
+  <p id="remote-bar-text" role="status" aria-live="polite"></p>
+  <div class="row"><button id="remote-seen" type="button" aria-label="Close the line about the stop" hidden>Close</button><button id="remote-cut" type="button">Cut them off</button></div>
+</section>
 <section id="tune-link" class="notice" hidden aria-label="Tune link">
   <p><span id="tune-link-text"></span> <button id="tune-link-go" type="button" hidden>Tune</button></p>
 </section>
@@ -1033,6 +1047,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <div class="rxa-row">
     <button type="button" id="rxa-play" disabled>Play</button>
     <label><input type="checkbox" id="rxa-mute"> Mute</label>
+    <label id="rxa-better-lab" hidden>Sound <select id="rxa-better"><option value="0">Normal</option><option value="1">Better, uses more data</option></select></label>
   </div>
   <label class="lab">App volume <input type="range" id="rxa-vol" min="0" max="100" step="1" value="70"> <output id="rxa-vol-out" for="rxa-vol">70 %</output></label>
 </section>
@@ -1743,6 +1758,19 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <p>A program's transmission ends when it unkeys, disconnects or has sent nothing for this long. With Off, the radio's TX timer is the only time limit. fldigi sends nothing while it transmits: pick a time longer than its longest transmission, or Off. A change applies from the next key-up.</p>
   <p id="rigctld-text" role="status"></p>
 </details>
+<details id="remote" open hidden>
+  <summary>My other devices</summary>
+  <p>Another device of yours can listen to this radio and tune it through this app, on the same network or your own private one, while the app is open and connected. It can stop what the radio is sending. It can't start a transmission, change any other setting, or restart or update the radio. A change made on the radio itself, or a press of Ask for control here, takes control back.</p>
+  <p>No device can tune while the radio is sending, while a setting that lets it send by itself is on (CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS), or while a program is connected under Other programs.</p>
+  <p>A new device pairs at home only: both have to be on the same Wi-Fi or cable network. A VPN that ends in your router can look like home, so show a code only when you are about to pair. Once paired, a device can come over your private network too.</p>
+  <p>While the switch is on, this computer answers on every network it joins, a café's too. Only the devices you paired get in, and they get all received text, messages sent to you included.</p>
+  <p><label><input type="checkbox" id="remote-on"> Let my other devices use this radio</label></p>
+  <p id="remote-text" role="status"></p>
+  <p id="remote-holds" role="status" hidden></p>
+  <p><button id="remote-code-make" type="button" disabled>Add a device</button></p>
+  <p id="remote-code" role="status" hidden></p>
+  <ul id="remote-list" class="remote-list" aria-label="Paired devices"></ul>
+</details>
 <footer>
   <p>Transmit from this page stops when you release the button or <kbd>Space</kbd>, switch tabs, leave the page or lose the link. A program's key-up through the rigctld server goes on while the app is in the background, and ends when the program unkeys, disconnects or sends nothing for the time set under Other programs (2 min unless changed), or when the server stops. If the page stops sending its keep-alive, the radio unkeys within a second on its own.</p>
 </footer>
@@ -1759,6 +1787,16 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 </section>
 <section id="no-secure" class="notice" hidden>
   <p>The browser doesn't treat this page as a secure context, so Web Serial is off. Open it from disk (a <code>file://</code> address) or from <code>http://localhost</code>.</p>
+</section>
+<section id="home-radio" hidden aria-label="My radio at home">
+  <h3>My radio at home</h3>
+  <p class="hint">The app on the computer at home can let this device listen to its radio and tune it, on the same network or on a private network between your own devices. Pair once at home first, with both devices on the same Wi-Fi or cable network. At the computer: This app, My other devices, turn the switch on and press Add a device. Type its address and code here. For another address later, as on your private network, type the same name and the new address, leave the code empty and press Pair.</p>
+  <ul id="home-list" class="remote-list" aria-label="Radios at home"></ul>
+  <p><label>Name <input type="text" id="home-name" maxlength="32" value="Home" autocomplete="off"></label></p>
+  <p><label>Address <input type="text" id="home-address" maxlength="100" placeholder="192.168.1.20" autocomplete="off" autocapitalize="off" spellcheck="false"></label></p>
+  <p><label>Code <input type="text" id="home-code" maxlength="12" inputmode="numeric" autocomplete="off"></label></p>
+  <p><button id="home-pair" type="button">Pair</button></p>
+  <p id="home-text" role="status"></p>
 </section>
 <section id="report" aria-label="A report for the developers">
   <h3>If something went wrong</h3>
@@ -1966,6 +2004,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="vfo.js"></script>
 <script src="app.js"></script>
 <script src="rigctl.js"></script>
+<script src="remote-ui.js"></script>
+<script src="home-ui.js"></script>
 <script src="settings-ui.js"></script>
 <script src="tuner-mem-ui.js"></script>
 <script src="devreport.js"></script>

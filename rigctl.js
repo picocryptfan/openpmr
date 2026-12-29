@@ -1,4 +1,4 @@
-/* Other programs through the app: the app's rigctld server (app/src/rigctld.rs) speaks Hamlib's network protocol on
+/* Other programs through the app: the app's rigctld server (app/link/src/rigctld.rs) speaks Hamlib's network protocol on
  * 127.0.0.1 and asks the page for the link work, which this answers through the page's own Session, control and PTT
  * (window.pmrRig, from app.js), so a client's key-up passes the same TX gate as the PTT button. Off by default; the
  * choice, the port and the quiet time are kept in localStorage. Only in the app: a browser has no server. Set-up: docs/rigctld.md.

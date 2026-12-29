@@ -23,6 +23,13 @@
     player.setVolume(e.target.value); $('rxa-vol-out').value = player.volume + ' %';
     try { localStorage.setItem('pmr-rx-volume', String(player.volume)); } catch (err) { /* private mode */ }
   });
+  try { player.better = localStorage.getItem('pmr-rx-better') === '1'; } catch (e) { /* storage off */ }
+  $('rxa-better').value = player.better ? '1' : '0';
+  $('rxa-better').addEventListener('change', async e => {
+    player.better = e.target.value === '1';
+    try { localStorage.setItem('pmr-rx-better', e.target.value); } catch (err) { /* storage off: kept for this visit */ }
+    if (player.state !== 'off') { await player.stop(session); player.start(session); }
+  });
   $('rxa-mute').addEventListener('change', e => player.setMuted(e.target.checked));
 
   const views = window.pmrViews || {};
@@ -32,9 +39,11 @@
       session = s; $('rxa').hidden = false;
       const ok = can && s.has(O.Cap.AUDIO);
       $('rxa-play').disabled = !ok;
+      $('rxa-better-lab').hidden = !(ok && s.t && s.t.far);
       $('rxa-note').textContent = !can ? 'Browsers play sound only from a secure page: open this page over https, or use the OpenPMR app.'
+        : ok && s.t && s.t.far ? 'Plays what the radio at home hears, up to a second late. The radio\'s own volume stays as it is.'
         : ok ? 'Plays what the radio hears. The radio\'s own volume stays as it is.'
-        : R.NO_SOUND;
+        : R.none(s);
     },
     closed() { if (views.closed) views.closed(); player.closed(); session = null; $('rxa').hidden = true; },
   });

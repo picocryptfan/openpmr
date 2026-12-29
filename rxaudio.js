@@ -6,9 +6,11 @@
   const O = typeof module !== 'undefined' && module.exports ? require('./oproto.js') : root.Oproto;
   const FORMAT = 2;
   const NO_SOUND = 'No sound on this link. It needs the USB cable (Bluetooth is too slow) and a radio whose firmware sends it.';
+  const NO_SOUND_HOME = 'No sound from the radio at home. It has to be on a USB cable there (Bluetooth is too slow), with firmware that sends sound, and the app at home must be as new as this one.';
   const PAUSED = 'Paused while the radio is backed up. It goes on by itself.';
   const PLAYING = 'Playing what the radio hears.';
   const SILENT = 'The sound stopped here: the browser or the computer took it away. Press Stop, then Play.';
+  const none = session => (session && session.t && session.t.far ? NO_SOUND_HOME : NO_SOUND);
   const pcm16 = bytes => {          // little-endian 16-bit to -1..1
     const n = bytes.length >> 1, out = new Float32Array(n);
     for (let i = 0; i < n; i++) { const v = bytes[2 * i] | bytes[2 * i + 1] << 8; out[i] = (v & 0x8000 ? v - 0x10000 : v) / 32768; }
@@ -18,7 +20,7 @@
 
   // env: { context() -> AudioContext, node(ctx) -> AudioWorkletNode, url }: the browser's, or fakes in the tests
   class Player {
-    constructor(env) { this.env = env; this.ctx = null; this.state = 'off'; this.session = null; this.volume = 70; this.muted = false; this.skipped = 0; this.paused = false; this.onstate = null; this.gen = 0; }
+    constructor(env) { this.env = env; this.ctx = null; this.state = 'off'; this.session = null; this.volume = 70; this.muted = false; this.better = false; this.skipped = 0; this.paused = false; this.onstate = null; this.gen = 0; }
     set(state, note) { this.state = state; if (this.onstate) this.onstate(state, note || ''); }
     note() { return this.ctx.state && this.ctx.state !== 'running' ? SILENT : this.paused ? PAUSED : PLAYING; }
     suspend() { if (this.ctx) Promise.resolve(this.ctx.suspend()).catch(() => {}); }   // a closed one refuses
@@ -30,7 +32,7 @@
     async start(session) {
       if (this.state !== 'off') return;
       const gen = ++this.gen, live = () => gen === this.gen;
-      if (!session || !session.has(O.Cap.AUDIO)) { this.set('off', NO_SOUND); return; }
+      if (!session || !session.has(O.Cap.AUDIO)) { this.set('off', none(session)); return; }
       if (this.ctx && this.ctx.state === 'closed') this.ctx = this.node = this.gain = null;   // never plays again
       if (!this.ctx) {
         const ctx = this.ctx = this.env.context();
@@ -54,9 +56,9 @@
         if (this.session !== session) { this.session = session; session.on('audio', f => this.frame(f)); session.on('subscribed', f => this.told(f)); }
         this.node.port.postMessage({ reset: true });
         asked = true;
-        const sub = await session.subscribe(O.Stream.AUDIO, 1, 0);
+        const sub = await session.subscribe(O.Stream.AUDIO, 1, this.better && session.t && session.t.far ? 1 : 0);   // over the line alone
         if (!live()) return;                      // Stop's unsubscribe went after this subscribe: the radio ends off
-        if (!sub || !sub.rate) { this.suspend(); this.set('off', NO_SOUND); return; }
+        if (!sub || !sub.rate) { this.suspend(); this.set('off', none(session)); return; }
         this.paused = false;
         this.set('on', this.note());
       } catch (e) {
@@ -96,7 +98,7 @@
       this.session = null;
     }
   }
-  const api = { FORMAT, NO_SOUND, PAUSED, PLAYING, SILENT, pcm16, gainOf, Player };
+  const api = { FORMAT, NO_SOUND, NO_SOUND_HOME, none, PAUSED, PLAYING, SILENT, pcm16, gainOf, Player };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OprotoRxAudio = api;
 })(typeof window !== 'undefined' ? window : globalThis);

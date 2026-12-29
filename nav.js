@@ -30,7 +30,7 @@
       { id: 'radio', name: 'Radio settings', sections: ['settings'] },
       { id: 'app', name: 'This app', sections: ['this-app'] }] },
     { id: 'radio', name: 'Radio', views: [
-      { id: 'connection', name: 'Connection', sections: ['connection'] },
+      { id: 'connection', name: 'Connection', sections: ['connection', 'home-radio'] },
       { id: 'update', name: 'Update', sections: ['dfu'] },
       { id: 'gps', name: 'GPS', sections: ['gps'] },
       { id: 'sweep', name: 'SWR sweep', sections: ['sweep'] },
@@ -122,7 +122,8 @@
         const v = view(p.dataset.view), all = v ? v.sections.map($).filter(Boolean) : [];
         const none = all.length > 0 && all.every(s => s.hidden), e = empty.get(p);
         if (e.hidden !== !none) e.hidden = !none;   // a set of the same value is still a mutation: no loop
-        if (none) e.textContent = connected() ? v.none || 'This radio’s firmware doesn’t report this feature.'
+        if (none) e.textContent = connected() ? (root.pmrApp && root.pmrApp.far && root.pmrApp.far() ? 'Not available from here: over the line to a radio at home you can listen and tune. This works at the computer that has the radio.'
+          : v.none || 'This radio’s firmware doesn’t report this feature.')
           : 'Nothing to show until a radio is connected. Connect radio, or Try the demo.';
       }
     }
