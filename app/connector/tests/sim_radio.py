@@ -60,6 +60,7 @@ class Radio:
         self.deaf = False                       # a key held down on the radio itself: no link's PTT off ends it
         # its receive sound: what it hears, over and over; the frame it is at, the frames made, when the last one was
         self.pcm, self.at, self.made, self.made_at = beeps(), 0, 0, time.monotonic()
+        self.second = 0                         # its clock's: it pushes that row (4125) as the time goes, with nobody there
         self.starts = []                        # when each second of `pcm` began, and which it is
         self.log = []                           # (time, kind, payload) of every frame that came
 
@@ -168,6 +169,9 @@ class Radio:
                 self.say(AUDIO, struct.pack("<HB", self.made & 0xFFFF, 2) + piece)
         if self.keyed and not self.hand and now - self.last_ptt > 1:
             self.key(False, 2)                  # the radio ends a held key by itself 1 s after the last repeat
+        if self.open and int(now) != self.second:
+            self.second = int(now)
+            self.say(SETTING, struct.pack("<HBiiiB", 4125, 3, self.second % 60, 0, 59, 0))
         if self.open and now - self.heard > 5:
             self.key(False)
             self.open, self.control, self.streams = False, 0, {}

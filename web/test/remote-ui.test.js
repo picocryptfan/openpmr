@@ -240,6 +240,33 @@ test('from away: a pairing that could not be saved for it says so', () => {
   assert.match(R.codeText({ ...off, code_fate: 'half' }), /^Paired, for this home network only: .*could not be saved, here or on the device.*Make room, then pair it again/);
 });
 
+test('with no card to pair over there is no address and no code, but what to do', async () => {
+  let st = { ...off, on: true, address: '192.0.2.7', code: '12345678', code_s: 200, no_card: true };
+  assert.match(R.stateText(st), /^On, port 7171\. The devices listed here still get in, and no new one can pair now\.$/);
+  assert.match(R.codeText(st), /^No new device can be added now: .*Connect it to your Wi-Fi, or plug in a network cable\./);
+  assert.doesNotMatch(R.stateText(st) + R.codeText(st), /1234|192\.0/);
+  assert.equal(R.codeText({ ...st, on: false, code: '' }), '', 'off: nothing to say');
+  const p = page(() => st), key = p.els['remote-code-make'];
+  await tick();
+  assert.deepEqual([key.disabled, key.textContent, p.els['remote-code'].hidden], [false, 'Put the code away', false]);
+  st = { ...st, code: '' };
+  p.timers.pop()[0]();
+  await tick();
+  assert.deepEqual([key.disabled, p.els['remote-code'].hidden], [true, false], 'no new code is made for nothing');
+  st = { ...st, no_card: false };
+  p.timers.pop()[0]();
+  await tick();
+  assert.deepEqual([key.disabled, p.els['remote-code'].hidden], [false, true]);
+});
+
+test('the page says when others hold the places for a new connection', () => {
+  const on = { ...off, on: true, address: '192.168.1.10' };
+  assert.doesNotMatch(R.stateText(on), /hold all/);
+  assert.match(R.stateText({ ...on, full: 'far' }), /^On, at 192.*outside this home network.*hold all the places.*Pairing at home still works.*in a minute\.$/);
+  assert.match(R.stateText({ ...on, full: 'all' }), /^On, at 192.*hold all the places for new ones, so a new device may be turned away/);
+  assert.match(R.stateText({ ...on, no_card: true, full: 'far' }), /no new one can pair now\. Connections from outside/);
+});
+
 test('what went wrong is said, and an older look never undoes a press', async () => {
   const p = page(() => new Error('no'));
   await tick();
@@ -251,7 +278,7 @@ test('what went wrong is said, and an older look never undoes a press', async ()
   for (const [fate, re] of [['used', /^Paired/], ['wrong', /somebody else on this network may have tried it/], ['old', /ran out/], ['far', /ran out.*same home network to pair/], ['', /^$/]]) assert.match(R.codeText({ ...off, code_fate: fate }), re);
   const open = { ...off, on: true, code: '12345678', code_s: 200 };
   assert.match(R.codeText(open), /with both devices on this home network\.$/);
-  assert.match(R.codeText({ ...open, code_far: true }), /1234 5678.*was refused.*no VPN/);
+  assert.match(R.codeText({ ...open, code_far: true }), /1234 5678.*was refused.*If it wasn't yours, nothing got in\..*no VPN/);
   let slow;
   const els = Object.fromEntries(IDS.map(i => [i, el(i)]));
   R.setup({ getElementById: i => els[i], createElement: el },

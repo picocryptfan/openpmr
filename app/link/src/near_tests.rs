@@ -11,9 +11,9 @@ fn card(no: u32, real: bool, at: &str, bits: u8) -> Card { Card { no, real, nets
 /// A home at 192.168.1.10 with its router at .1, a VPN's card beside it, and `peer`, whose connection came in on `card`.
 fn sight(card_no: u32, peer: &str) -> Sight {
     let cards = vec![card(1, false, "127.0.0.1", 8), card(HOME, true, "192.168.1.10", 24), card(VPN, false, "10.8.0.1", 24)];
-    Sight { cards, gateways: vec![ip("192.168.1.1")], card: card_no, peer: peer.parse().unwrap() }
+    Sight { cards, gateways: vec![ip("192.168.1.1")], card: card_no, peer: peer.parse().unwrap(), beside: true }
 }
-fn on(real_card: Card, gateway: &str, peer: &str) -> Sight { Sight { card: real_card.no, cards: vec![real_card], gateways: vec![ip(gateway)], peer: peer.parse().unwrap() } }
+fn on(real_card: Card, gateway: &str, peer: &str) -> Sight { Sight { card: real_card.no, cards: vec![real_card], gateways: vec![ip(gateway)], peer: peer.parse().unwrap(), beside: true } }
 
 #[test]
 fn the_way_past_a_vpn_is_the_real_card_with_a_gateway() {
@@ -53,16 +53,27 @@ fn networks() -> Vec<Place> {
         ("two devices on a phone's hotspot", true, Box::new(|| on(card(HOME, true, "192.168.43.10", 24), "192.168.43.1", "192.168.43.20"))),
         ("a cable between the two, with no router", true, Box::new(|| on(card(HOME, true, "169.254.7.10", 16), "0.0.0.0", "169.254.9.20"))),
         ("the home network, written as IPv6", true, Box::new(|| sight(HOME, "::ffff:192.168.1.20"))),
+        ("an address of the home network that lies behind another box", false, Box::new(|| Sight { beside: false, ..sight(HOME, "192.168.1.40") })),
     ]
 }
 
 /// Their names, and whether a device there is near.
 pub fn places() -> Vec<(&'static str, bool)> { networks().into_iter().map(|n| (n.0, n.1)).collect() }
 
+/// How often a device at 127.9.2.x, which is never near, was looked at. One test's alone.
+pub static LOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// In a test program alone: 127.9.0.x is a device on network x, and the rest of this computer is near.
 pub fn pretended(peer: IpAddr) -> Option<bool> {
+    if peer.to_string().starts_with("127.9.7.") {
+        std::thread::sleep(std::time::Duration::from_secs(4)); // a system that hangs
+    }
     match peer {
         IpAddr::V4(v) if v.octets()[..3] == [127, 9, 0] => Some(rule(&networks()[v.octets()[3] as usize].2())),
+        IpAddr::V4(v) if v.octets()[..3] == [127, 9, 2] => {
+            LOOKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Some(false)
+        }
         IpAddr::V4(v) if v.octets()[..3] == [127, 9, 1] => None, // the system's own word, and the rule on it
         ip if ip.is_loopback() => Some(true),
         _ => None,
@@ -136,6 +147,41 @@ fn the_gateways_are_read_and_the_kernel_says_which_card_a_line_came_in_on() {
     assert_eq!(system::came_in_on(&c, &cards), None, "the end that called has none, and isn't guessed at");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_neighbour_is_one_the_kernel_found_on_a_real_card() {
+    let no = unsafe { libc::if_nametoindex(c"lo".as_ptr()) };
+    let table = |kind: &str, flags: &str, card: &str| format!("IP address       HW type     Flags       HW address            Mask     Device\n192.168.1.20     {kind}         {flags}         02:00:00:00:00:01     *        {card}\n");
+    // the one card that every computer has stands for the home's
+    let listed = |t: &str, peer: &str, real: bool| system::listed(t, peer.parse().unwrap(), &[card(no, real, "192.168.1.10", 24)]);
+    let good = table("0x1", "0x2", "lo");
+    assert!(listed(&good, "192.168.1.20", true) && listed(&good, "::ffff:192.168.1.20", true));
+    assert!(!listed(&good, "192.168.1.40", true), "one that isn't on the list");
+    assert!(!listed(&good, "192.168.1.20", false), "on a card that isn't real");
+    assert!(!listed(&good, "fe80::20", true));
+    assert!(!listed(&table("0x1", "0x0", "lo"), "192.168.1.20", true), "looked for, and not found");
+    assert!(!listed(&table("0x20", "0x2", "lo"), "192.168.1.20", true), "not an Ethernet address");
+    assert!(!listed(&table("0x1", "0x2", "gone0"), "192.168.1.20", true), "a card that is gone");
+    assert!(!listed("", "192.168.1.20", true) && !listed(&good[..good.find("192").unwrap()], "192.168.1.20", true), "an empty list says no");
+    assert!(!system::beside("127.0.0.1".parse().unwrap(), &system::cards().unwrap().0), "the kernel's own list");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_old_neighbour_that_lies_behind_a_gateway_now_is_none() {
+    let table = |more: &str| format!("Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\neth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\neth0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n{more}");
+    let straight = |more: &str, peer: &str| system::straight(&table(more), peer.parse().unwrap());
+    assert!(straight("", "192.168.1.40") && straight("", "::ffff:192.168.1.40"));
+    assert!(!straight("", "10.0.0.5"), "over the default gateway alone");
+    assert!(!straight("", "fe80::20"));
+    let behind = "eth0\t2801A8C0\t0101A8C0\t0007\t0\t0\t0\tFFFFFFFF\t0\t0\t0\n";
+    assert!(!straight(behind, "192.168.1.40") && straight(behind, "192.168.1.41"), "a way of its own, over the router");
+    let wifi = "wlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0\n";
+    assert!(straight(wifi, "192.168.1.40"), "cable and Wi-Fi on one network");
+    assert!(!straight(&wifi.replace("\t00000000\t0001", "\t0101A8C0\t0003"), "192.168.1.40"), "the other way there goes over a gateway");
+    assert!(!system::straight("", "192.168.1.40".parse().unwrap()), "a list that says nothing");
+}
+
 /// What `near` itself makes of the system's word, with no network made up: this computer is never near.
 #[cfg(target_os = "linux")]
 #[test]
@@ -152,9 +198,12 @@ fn the_look_ends_in_the_rule() {
 fn nothing_turns_the_rule_off() {
     let _: (fn(&TcpStream) -> bool, fn(&TcpStream) -> bool) = (near, reached);
     let src = include_str!("near.rs");
-    for word in ["env", "args", "feature", "debug_assertions", "Config", "static ", "Mutex", "Atomic", "unwrap_or(true)"] {
+    for word in ["env", "args", "feature", "debug_assertions", "Config", "static ", "Mutex", "Atomic", "unwrap_or(true)", "map_or(true"] {
         assert!(!src.contains(word), "near.rs: {word}");
     }
+    // Every answer of the system goes into the rule as it came.
+    let asked = "let beside = system::beside(peer, &cards);\n    rule(&Sight { cards, gateways, card, peer, beside })";
+    assert_eq!((src.matches(asked).count(), src.matches("rule(").count(), src.matches("Sight {").count()), (2, 3, 3));
     assert_eq!(src.matches("is_loopback()").count(), 1, "only the device lets an address inside this computer pass, never the home");
     // The tests' own way in, in each of the two and nowhere else, and gone from every other program.
     assert_eq!((src.matches("tests::").count(), src.matches("#[cfg(test)]\n    if let Some(yes) = tests::pretended(peer) {").count()), (2, 2));

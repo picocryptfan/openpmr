@@ -3,6 +3,8 @@
 
     python3 run.py CONNECTOR HOME-TEST [--check CHECK.PY] [--only WORD] [--net] [--ears WORK]
 
+--net needs the program `openssl` as well: without it the run ends at once and says so.
+
 CONNECTOR is the built program: `cargo build -p openpmr-connector` in app/. HOME-TEST is the link's test program, which
 `cargo test -p openpmr-link --no-run` builds and names (its place differs by cargo's version); its ignored test
 `road::tests::home_end` plays the computer at home. Neither needs Tauri or a web view. CHECK.PY is tools/radio-connector/check.py. The line goes over Road, a
@@ -860,6 +862,8 @@ if __name__ == "__main__":
     q.add_argument("--seconds", type=float, default=40)
     args = q.parse_args()
     args.connector = str(pathlib.Path(args.connector).resolve())
+    if args.net and not shutil.which("openssl"):
+        sys.exit("Nothing was run: --net needs the program openssl, which isn't on this computer. Install it, or leave --net out.")
     for case in CASES:
         if not args.only or args.only in case.__name__:
             case(args)

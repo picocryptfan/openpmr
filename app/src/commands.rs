@@ -174,7 +174,7 @@ pub fn remote_let(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, who
     remotes.status(&d)
 }
 /// The person has read who stopped a sending: the line goes.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_stop_seen(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>) -> Result<Status, String> {
     remotes.stop_seen();
     remotes.status(&dir(&app)?)
@@ -293,4 +293,18 @@ pub async fn home_open(
     let id = page_on(&road, data, events);
     state.keep(road.hub, loads).map_err(later)?;
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    /// A command that is neither `async` nor marked so runs on the window's own thread. These ask the system about the
+    /// cards, or wait for a lock: should one of them hang there, "Cut them off" would hang with it.
+    #[test]
+    fn no_command_here_runs_on_the_windows_own_thread() {
+        let l: Vec<&str> = include_str!("commands.rs").lines().collect();
+        let of = |mark: &str| l.windows(2).filter(|w| w[0] == mark).map(|w| w[1]).collect::<Vec<_>>();
+        assert!(of("#[tauri::command(async)]").iter().any(|f| f.contains("fn remote_stop_seen(")));
+        let held: Vec<_> = of("#[tauri::command]").into_iter().filter(|f| !f.starts_with("pub async fn ")).collect();
+        assert!(held.is_empty(), "{held:?}");
+    }
 }

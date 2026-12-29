@@ -184,7 +184,7 @@ pub(crate) fn after_knock(e: String) -> Fault {
         later("The line broke while connecting.")
     }
 }
-const UNKNOWN: &str = "The computer at home doesn't know this device, or has removed it. Pair it with a new code.";
+const UNKNOWN: &str = "The computer at home doesn't know this device, or has removed it. Pair it at home, with a new code.";
 
 /// The home end's last word (`remote::Answer::why`).
 pub fn last_word(why: &str) -> Fault {
