@@ -209,11 +209,19 @@ fn nothing_turns_the_rule_off() {
     assert_eq!((src.matches("tests::").count(), src.matches("#[cfg(test)]\n    if let Some(yes) = tests::pretended(peer) {").count()), (2, 2));
     // The one build option there is, the owner's first test from away (far/once.rs), pairs by another way and never asks
     // this rule: this file doesn't know it (above), and remote.rs has it at one place, which brings in a file of its own.
-    let options = |toml: &'static str| toml.split_once("[features]\n").map_or("", |t| t.1.split("\n\n").next().unwrap());
-    let all = [include_str!("../Cargo.toml"), include_str!("../../connector/Cargo.toml"), include_str!("../../Cargo.toml")].map(options);
+    // (the whole table, whatever empty lines are in it; an optional dependency without "dep:" would be an option too)
+    let options = |toml: &str| toml.split_once("[features]\n").map_or(String::new(), |t| t.1.split("\n[").next().unwrap().lines().filter(|l| !l.is_empty() && !l.starts_with('#')).collect::<Vec<_>>().join("\n"));
+    let tomls = [include_str!("../Cargo.toml"), include_str!("../../connector/Cargo.toml"), include_str!("../../Cargo.toml")];
+    assert_eq!(tomls.map(|t| t.matches("optional").count()), [1, 0, 0]);
+    let all = tomls.map(options);
     assert_eq!(all, ["away-test = [\"dep:curve25519-dalek\"]", "away-test = [\"openpmr-link/away-test\"]", ""], "a build option could reach the rule");
     let remote = include_str!("remote.rs");
     assert_eq!((remote.matches("feature = ").count(), remote.matches("#[cfg(feature = \"away-test\")]\n#[path = \"remote_once.rs\"]\nmod once;\n").count()), (1, 1));
+    // the two places that ask it, each with what it does with the answer; the option's one other word in road.rs only refuses
+    let road = include_str!("road.rs");
+    assert_eq!(remote.matches("    let near = crate::near::near(&tcp);\n").count(), 1);
+    assert_eq!(road.matches("    let tcp = knock(address)?;\n    if !near::reached(&tcp) {\n        return Err(never(near::APART));\n    }\n").count(), 1);
+    assert_eq!((road.matches("feature = ").count(), road.matches("    #[cfg(feature = \"away-test\")]\n    if !std::fs::canonicalize(path)").count()), (1, 1));
     let other = include_str!("remote_once.rs");
     assert!(!other.contains("near") && !other.contains("new_code") && !other.contains("doors"));
 }
