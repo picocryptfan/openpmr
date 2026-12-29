@@ -76,7 +76,8 @@ impl Real {
         let id = road.hub.attach(Role::Local, Box::new(move |d| {
             let Delivery::Bytes(b) = d else { return true };
             for f in lock(&dec).feed(&b, Instant::now()) {
-                if let (t::SETTING, [lo, hi, _, a, b, c, d, ..]) = (f.ty, &f.payload[..]) {
+                // bit 0 of the flags: the value holds (docs/protocol.md, SETTING)
+                if let (t::SETTING, [lo, hi, 1.., a, b, c, d, ..]) = (f.ty, f.payload.get(..).filter(|p| p.get(2).map_or(false, |f| f & 1 == 1)).unwrap_or_default()) {
                     lock(&r2).insert(u16::from_le_bytes([*lo, *hi]), (i32::from_le_bytes([*a, *b, *c, *d]), Instant::now()));
                 }
             }

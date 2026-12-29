@@ -4,6 +4,8 @@ use serialport::{SerialPort, TTYPort};
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// A row whose value the radio says doesn't hold: it comes as 0.
+const EMPTY: i32 = i32::MIN;
 /// Answers HELLO, PING and SET_GET, and keeps every frame that reached it.
 struct Played {
     path: String,
@@ -36,7 +38,7 @@ fn play() -> Played {
                     t::PING => Some((t::PONG, f.payload)),
                     t::SET_GET => {
                         let row = u16::from_le_bytes([f.payload[0], f.payload[1]]);
-                        lock(&rows).get(&row).map(|v| (t::SETTING, [&f.payload[..], &[1], &v.to_le_bytes(), &[0; 9]].concat()))
+                        lock(&rows).get(&row).map(|v| (t::SETTING, [&f.payload[..], &[u8::from(*v != EMPTY)], &(if *v == EMPTY { 0 } else { *v }).to_le_bytes(), &[0; 9]].concat()))
                     }
                     _ => None,
                 };
@@ -77,6 +79,8 @@ fn a_real_radio_that_may_send_by_itself_is_refused() {
         lock(&p.rows).insert(*row, 1);
         assert!(no(&p).ends_with(" is on on the radio. Turn it off there first"), "{row}");
         assert!(!no(&p).starts_with("a row"), "{row} has no name");
+        lock(&p.rows).insert(*row, EMPTY);
+        assert!(no(&p).starts_with("the radio doesn't say whether "), "{row}");
         lock(&p.rows).remove(row);
         assert!(no(&p).starts_with("the radio doesn't say whether "), "{row}");
     }
