@@ -1,5 +1,5 @@
 /* The new-firmware notice on the page (the logic is fwnotice.js): app.js calls connected() once a radio's link is up
- * and closed() when it goes; dfu-ui.js calls wrote() after an update. The setting and the channel sit in the update's
+ * and closed() when it goes; update-ui.js calls wrote() after an update. The setting and the channel sit in the update's
  * "Firmware to write" box. The demo radio is never checked. */
 (function () {
   const N = window.PmrFwNotice, L = window.PmrFwLib;

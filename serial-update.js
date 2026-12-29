@@ -116,7 +116,6 @@
   async function sha256(b) { return new Uint8Array(await subtle().digest('SHA-256', b)); }
   const same = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
 
-  // Which path "Update the radio" takes: the radio's own writer when its HELLO_ACK has bit 28, else the ROM updater.
   // DIAG section 0's last word (docs/protocol.md): not 0, the radio's last start ended in a crash. False when it can't say.
   async function crashed(s) {
     if (!s || !s.connected || !s.has2 || !s.has2(O.Cap2.DIAG)) return false;
@@ -125,7 +124,8 @@
       return d.byteLength >= 136 && new DataView(d.buffer, d.byteOffset, d.byteLength).getUint32(132, true) !== 0;
     } catch (e) { return false; }
   }
-  function pathFor(s) { return s && s.connected && s.has(O.Cap.UPDATE) ? 'serial' : 'rom'; }
+  // How this radio is updated: 'serial', its own writer over this link (HELLO_ACK bit 28), else 'stick', a USB stick.
+  function pathFor(s) { return s && s.connected && s.has(O.Cap.UPDATE) ? 'serial' : 'stick'; }
   // store-v3-2: HELLO_ACK bit 30, the radio's store is CHS2 (an image past sector 9 is to go only to such a radio).
   function storeWords(s) {
     if (!s || !s.connected || !s.radio) return '';
@@ -142,22 +142,6 @@
     if (!s || !s.connected || !s.radio) return false;
     return s.has(O.Cap.CHS2) ? true : ((s.radio.caps2 & O.Cap2.STORE) || s.radio.release === UPDATER) ? 'shut' : false;
   }
-  // Whether the radio answers FLASH_READ (bit 28, or tried once): then the backup needs no ROM updater.
-  const readable = new WeakMap();
-  async function canRead(s) {
-    if (!s || !s.connected) return false;
-    if (s.has(O.Cap.UPDATE)) return true;
-    if (readable.has(s)) return readable.get(s);
-    try {
-      const f = await s.request(T.FLASH_READ, { offset: 0, length: 32 }, [T.FLASH_DATA]);
-      readable.set(s, f.offset === 0 && f.data.length === 32);
-    } catch (e) {
-      if (e.code === O.Err.UNKNOWN_TYPE) readable.set(s, false);
-      return false;
-    }
-    return readable.get(s);
-  }
-
   // o: session() (the page's link or null), reconnect() (opens it again, no picker; resolves true when up),
   // bluetooth(session), store (fwimage.js's), save(rec), now(), sleep(ms), and for the tests ackMs, linkCapMs,
   // confirmMs, doneMs, known (stockimage.js's list); hold() (relink.js: no reconnect, rejoin or HELLO to the port).
@@ -541,7 +525,7 @@
     }
   }
 
-  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, stockGoes, stockAsk, UpdateError, crashed, pathFor, storeWords, storeHere, canRead, SerialUpdate };
+  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, stockGoes, stockAsk, UpdateError, crashed, pathFor, storeWords, storeHere, SerialUpdate };
   root.PmrSerial = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
