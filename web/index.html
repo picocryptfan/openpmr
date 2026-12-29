@@ -1079,6 +1079,8 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   :root[data-held] #js8 .m-send { order: -1; padding-top: 0; border-bottom: 1px solid var(--edge); }
   :root[data-held] #app .col:has(:is(textarea, input):not([type=checkbox], [type=radio], [type=range]):focus) > .view { padding-bottom: 60vh; }
 }
+/* Inside Dashboard (app.js, inDash): it connects by itself and can't send yet; the transmit key shows only as a Stop */
+.in-dash :is(#connect, #demo, #disconnect, #ptt:not(.on)) { display: none !important; }
 </style>
 </head>
 <body>

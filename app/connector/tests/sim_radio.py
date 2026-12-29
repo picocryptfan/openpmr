@@ -17,7 +17,7 @@ import tty
 
 HELLO, ACK, BYE, PING, PONG, ERROR, CONTROL, ACCESS = 1, 2, 3, 4, 5, 6, 0x10, 0x11
 STATE_GET, STATE, STATE_SET, METERS, SUBSCRIBE, SUBSCRIBED = 0x20, 0x21, 0x22, 0x23, 0x24, 0x25
-AUDIO = 0x70
+AUDIO, IQ, FT8_LIST = 0x70, 0xDC, 0x90
 PTT, PTT_STATE, SPECTRUM, TEXT, SET_GET, SETTING, SET_VALUE = 0x30, 0x31, 0x40, 0x50, 0x83, 0x84, 0x86
 # How long a key-up outlives its last repeat, and a session its last frame, in seconds: OPROTO_PTT_TIMEOUT_MS
 # (firmware/oproto/oproto.h) and RTSRULE_IDLE_MS (firmware/rtsrule/rtsrule.h). run.py's "rules" holds them against those files.
@@ -28,6 +28,8 @@ ROWS = {4154: [15, 0, 30], 16688: [3, 0, 20], 4127: [0, 0, 1], 16928: [0, 0, 60]
 
 
 TONES = (600, 900, 1200, 1500, 1800)
+# 224 pairs of I and Q: a carrier 3 kHz up
+WAVE = b"".join(struct.pack("<hh", int(9000 * math.cos(math.tau * i / 16)), int(9000 * math.sin(math.tau * i / 16))) for i in range(224))
 
 
 def beeps():
@@ -73,6 +75,8 @@ class Radio:
         self.second = 0                         # its clock's: it pushes that row (4125) as the time goes, with nobody there
         self.starts = []                        # when each second of `pcm` began, and which it is
         self.log = []                           # (time, kind, payload) of every frame that came
+        self.caps, self.caps2 = CAPS, 0         # HELLO_ACK's two words
+        self.iq_at, self.iq_no = time.monotonic(), 0    # its I/Q (stream 7), which it has with bit 9 of caps2
 
     def say(self, kind, payload=b"", seq=None):
         if self.silent:
@@ -136,7 +140,7 @@ class Radio:
         if kind == HELLO:
             self.drop("hello")
             self.open, self.who = True, [p for p in os.listdir("/proc") if p.isdigit() and int(p) != os.getpid() and self.has(p)]
-            return self.say(ACK, struct.pack("<BBHBBIB", 1, 6, 1024, 1, 0, CAPS, 0) + bytes([3]) + b"sim" + struct.pack("<I", 0), seq)
+            return self.say(ACK, struct.pack("<BBHBBIB", 1, 6, 1024, 1, 0, self.caps, 0) + bytes([3]) + b"sim" + struct.pack("<I", self.caps2), seq)
         if kind == PING:
             return self.say(PONG, p, seq)
         if kind == BYE:
@@ -214,6 +218,11 @@ class Radio:
             self.at = self.at + 1 if 480 * (self.at + 2) <= len(self.pcm) else 0
             if self.open and self.streams.get(5, (0, 0))[0]:
                 self.say(AUDIO, struct.pack("<HB", self.made & 0xFFFF, 2) + piece)
+        while self.iq_at + 224 / 48000 <= now:
+            self.iq_at += 224 / 48000
+            if self.open and not self.keyed and self.streams.get(7, (0, 0))[0]:
+                self.iq_no += 1
+                self.say(IQ, struct.pack("<HBBI8x", self.iq_no & 0xFFFF, 1, 0, self.hz) + WAVE)
         if self.keyed and not self.hand and now - self.last_ptt >= self.lapse:
             self.key(False, 3, by="repeats")    # the radio ends a held key by itself
         if self.open and now - self.heard >= SILENT:
@@ -264,6 +273,8 @@ class Radio:
                 self.state()
                 self.keyed = True
             self.key(False, 6, by="radio")
+        if word == "decode":                    # one line of FT8, the last part of its slot
+            self.say(FT8_LIST, struct.pack("<HBBBbhHBB", 100, 1, 1, 1, -9, 20, 1200, 0, len(rest)) + rest.encode())
         if word == "quiet":
             self.silent = rest == "1"
         if word == "pull":

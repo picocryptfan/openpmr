@@ -264,6 +264,9 @@
       });
     }
     refusal(type, f) {
+      const near = this.t.near;   // inside Dashboard, with the radio on this computer's cable
+      if (near && f.code === O.Err.NOT_ON_LINK) return Object.assign(new O.OprotoError(f.code, HERE), { detail: f.detail });
+      if (near && f.code === O.Err.BUSY && AT_HOME[f.detail]) return Object.assign(new O.OprotoError(f.code, AT_HOME[f.detail].replace(/ at home/g, '')), { detail: f.detail });
       if (this.t.far && f.code === O.Err.NOT_ON_LINK) {   // the app at home said it, not the radio
         return Object.assign(new O.OprotoError(f.code, 'Not available from here: ' + (f.detail === 3
           ? 'this device may only listen. Someone at home can tick "May tune" for it in the app.'
@@ -585,6 +588,73 @@
     }
   }
 
+  // Inside Dashboard ("Pages of your own", tools/radio-connector/design.md) the connector has the radio, on this computer's
+  // cable or at home, and this page speaks to it through window.radioPage (app/connector/src/page.rs is the other end): a
+  // text is base64 of whole frames, an object is a word. open() waits for as long as it takes until the connector says that
+  // there is a radio; onWait gets the reason meanwhile, onSay what the connector has to say. PING every 2 s (pttTick) is
+  // answered by the connector, so silence means that it is gone, and a new one says at the next PING that it is new.
+  const HERE = 'Not available inside Dashboard: here the radio can be listened to and tuned.';
+  const QUIET = 7000;
+  class PageTransport {
+    static door() { return root.radioPage && typeof root.radioPage.send === 'function' ? root.radioPage : null; }
+    static supported() { return !!PageTransport.door(); }
+    constructor(door, doc, now) {
+      this.door = door || PageTransport.door(); this.doc = doc || root.document; this.now = now || clockNow;
+      this.port = { page: true }; this.far = true; this.near = false; this.label = 'radio';
+    }
+    get seen() { return !(this.doc && this.doc.hidden); }
+    open() {
+      this.up = this.over = false; this.at = this.looked = this.now();
+      this.turned = () => { if (!this.over) this.door.send({ shown: this.seen }); };
+      if (this.doc && this.doc.addEventListener) this.doc.addEventListener('visibilitychange', this.turned);
+      return new Promise((ok, no) => {
+        this.no = no;
+        this.door.onmessage = m => this.heard(m, ok);
+        const ask = () => this.door.send({ open: true, shown: this.seen });
+        this.timer = setInterval(() => (this.up ? this.watch() : ask()), 2000);
+        ask();
+      });
+    }
+    // A page that slept hears nothing for a while: only silence between two looks that ran on time counts.
+    watch() {
+      const t = this.now(), slept = t - this.looked > 5000; this.looked = t;
+      if (slept) this.at = t; else if (t - this.at > QUIET) this.lost();
+    }
+    heard(m, ok) {
+      if (this.over) return;
+      this.at = this.now();
+      if (typeof m === 'string') {
+        if (!this.up) return;
+        const s = atob(m), b = new Uint8Array(s.length);
+        for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+        if (this.onData) this.onData(b);
+      } else if (!m) return;
+      else if (m.say) { if (this.onSay) this.onSay(m.say); }
+      else if (m.up && !this.up) { this.up = true; this.near = !m.home; ok(); }
+      else if (m.up === false && this.up) this.lost(m.why);
+      else if (m.up === false && m.why && this.onWait) this.onWait(m.why);
+    }
+    lost(why) {
+      if (this.over) return;
+      this.why = why || '';
+      this.end();
+      if (this.onClose) this.onClose('lost');
+    }
+    write(bytes) {
+      if (this.up && !this.over) this.door.send(btoa(String.fromCharCode.apply(null, bytes)));
+      return Promise.resolve();
+    }
+    end() {
+      this.over = true; clearInterval(this.timer);
+      if (this.doc && this.doc.removeEventListener) this.doc.removeEventListener('visibilitychange', this.turned);
+    }
+    async close() {
+      const waited = !this.up && !this.over;
+      this.end();
+      if (waited && this.no) this.no(Object.assign(new Error('Closed.'), { closed: true }));
+    }
+  }
+
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
   // The drop counts as one short line, or '' while all are 0 (or the radio sends none).
   function dropsLine(c) {
@@ -635,7 +705,7 @@
 
   // The page's line: each of the two only while it is on (look-build-3); its state when off is in Settings.
   const secureLine = (c, h) => [c && c.on ? cryptLine(c) : '', h && h.on ? hopLine(h) : ''].filter(Boolean).join('. ');
-  const api = { Emitter, Session, SerialTransport, NativeTransport, dropsLine, dropsNews, cryptLine, hopLine, secureLine, AT_HOME };
+  const api = { Emitter, Session, SerialTransport, NativeTransport, PageTransport, dropsLine, dropsNews, cryptLine, hopLine, secureLine, AT_HOME };
   root.OprotoLink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
