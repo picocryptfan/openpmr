@@ -37,7 +37,7 @@
   function drawLine() {
     const st = state || (session && session.state) || null;
     $('txt-f').textContent = st ? mhz(st.rx_hz) : '-';
-    $('txt-rmode').textContent = st ? ((O.RADIO_MODES || [])[st.mode] || 'mode ' + st.mode) : '';
+    $('txt-rmode').textContent = st ? (O.MODES[st.mode] || 'mode ' + st.mode) : '';
     const m = $('txt-meter');
     m.textContent = '';
     if (keyed) m.append('Power ', el('b', '', meters ? (meters.fwd_dw / 10).toFixed(1) + ' W' : '-'), ' SWR ', el('b', '', meters && meters.swr_x100 ? (meters.swr_x100 / 100).toFixed(1) : '-'));

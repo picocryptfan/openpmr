@@ -41,7 +41,7 @@
   function drawLine() {
     const st = state || (session && session.state) || null;
     $('js8-f').textContent = st ? mhz(st.rx_hz) : '-';
-    $('js8-rmode').textContent = st ? ((O.RADIO_MODES || [])[st.mode] || 'mode ' + st.mode) + (ctl && ctl.mode ? ', JS8 ' + O.JS8_MODES[ctl.mode] : '') : '';
+    $('js8-rmode').textContent = st ? (O.MODES[st.mode] || 'mode ' + st.mode) + (ctl && ctl.mode ? ', JS8 ' + O.JS8_MODES[ctl.mode] : '') : '';
     const m = $('js8-meter');
     m.textContent = '';
     if (sending()) m.append('Power ', el('b', '', meters ? (meters.fwd_dw / 10).toFixed(1) + ' W' : '-'), ' SWR ', el('b', '', meters && meters.swr_x100 ? (meters.swr_x100 / 100).toFixed(1) : '-'));
@@ -360,7 +360,7 @@
     if (!hz || !control()) { drawLine(); if (hz) say('Take control of the radio first.'); return; }
     const st = state || session.state;
     const own = session.has2(O.Cap2.HAND) && !!(ctl && ctl.mode);   // app-hand: JS8 is on, and the radio keeps its side: the user's pick or USB
-    const usb = own || (!!st && (st.mode === 1 || st.mode === O.RADIO_MODES.indexOf('JS8')));
+    const usb = own || (!!st && (st.mode === 1 || st.mode === O.MODES.indexOf('DIG-U')));
     try { state = await session.setState(Object.assign({ rx_hz: hz, tx_hz: hz, by: O.By.KEY }, usb ? {} : { mode: 1 })); drawLine(); say('Dial ' + mhz(hz) + (usb ? '.' : ', USB.')); }
     catch (e) { drawLine(); say(e.message); }
   };
