@@ -69,6 +69,7 @@
   let rxFor = null;   // the session the three were read for
   for (const c of S.RX_ALL) rxEl[c.key] = { input: document.getElementById('rx-' + c.key), out: document.getElementById('rx-' + c.key + '-v') };
   let preWas = null;  // preamp-row: the preamp last shown; an older radio has no such row, so its list stays hidden
+  const rxMay = key => !!session && (session.has(O.Cap.SETTINGS) || (!!session.t.far && (key === 'vol' || key === 'sql')));
   const rxHold = {}, rxLater = {};   // fix-78: the control being dragged, and the push that came meanwhile
   function rxShow(f) {
     const s0 = S.rxShown(f), s = S.rxHeld(rxHold, s0), e = s && rxEl[s.key];
@@ -85,7 +86,7 @@
     e.out.textContent = s.text;
   }
   function rxRead(key) {
-    if (!session || !session.has(O.Cap.SETTINGS)) return;
+    if (!rxMay(key)) return;
     const c = S.rxCtl(key);
     session.request(O.T.SET_GET, { item: c.item }, [O.T.SETTING]).then(rxShow).catch(() => {});
   }
@@ -396,7 +397,13 @@
     if (access === O.Access.WAITING) ui['access-text'].textContent = demo
       ? 'Waiting for the radio to accept. Answer on the demo radio’s screen below.'
       : 'Waiting for the radio to accept. Answer the prompt on the radio’s own screen.';
-    if (access === O.Access.CONTROL) { ui['ptt-why'].textContent = inDash ? LATER : 'You have control.'; ui.giveback.hidden = false; ui.access.hidden = false; ui['access-text'].textContent = 'You have control of the radio.'; }
+    if (access === O.Access.CONTROL) {
+      const sends = session.has(O.Cap.PTT);   // a page that may only listen and tune says so, and nothing about control
+      $('dash-ctl').textContent = sends ? 'You have control' : 'Listen and tune';
+      ui['ptt-why'].textContent = inDash ? LATER : sends ? 'You have control.' : 'Listen and tune.';
+      ui.giveback.hidden = false; ui.access.hidden = false;
+      ui['access-text'].textContent = sends ? 'You have control of the radio.' : 'You can listen and tune here. This page can’t transmit.';
+    }
     if (access !== O.Access.CONTROL) { releasePtt(); cwStop(); }
     if (session && session.t.far) window.pmrHome.count({ access, reason, wait });
     showOperator();
@@ -430,7 +437,7 @@
     S.dock(document.body, on); if (!on) openNote(false);   // app-strip: the notices folded while control is held
     S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold
     ui.ptt.disabled = !(on && session.has(O.Cap.PTT)) && !txHub.sending();   // the one stop needs no control
-    for (const k in rxEl) if (rxEl[k].input) rxEl[k].input.disabled = !(on && session.has(O.Cap.SETTINGS));   // ctl-rx
+    for (const k in rxEl) if (rxEl[k].input) rxEl[k].input.disabled = !(on && rxMay(k));   // ctl-rx
     cwEnable();
     if (window.PmrScreen && state) window.PmrScreen.state(state);   // dash-screen: the dial, VFO, split and status line
   }
@@ -954,7 +961,7 @@
     chRadio = { model: ack.model, variant: ack.variant };
     const chans = session.has(O.Cap.CHANNELS), mems = session.has(O.Cap.MEMORIES);
     ch.read.disabled = !chans && !mems;
-    chSay(chans ? 'Read the channels to see and edit them here. Writing to the radio needs control.'
+    chSay(chans ? inDash ? 'Read the channels to see them here. They are changed at the radio or in the OpenPMR app.' : 'Read the channels to see and edit them here. Writing to the radio needs control.'
       : mems ? 'This radio’s firmware has no channel messages (protocol 1.1, capability bit 9): you can read its memories and export them as CSV, nothing more.'
         : 'This radio’s firmware has neither channel nor memory messages, so there is nothing to read.');
   }
@@ -1235,9 +1242,11 @@
   });
   kochShow();
   cwEnable();
+  $('sb-rx').onclick = () => $('sb-rx').setAttribute('aria-expanded', String(document.body.classList.toggle('rx-open')));   // inside Dashboard: Receive's controls, under the waterfall while open
   if (inDash) {
     for (const id of ['connection', 'home-radio', 'dfu', 'sweep', 'no-serial', 'no-secure']) { const e = $(id); if (e) e.hidden = true; }   // the connector has the radio's port; no update, no restore, no carrier from here
     ui['ptt-why'].textContent = LATER;
+    $('js8-count').after($('js8-band'), $('js8-autoflag'));   // of the decoder's row these two are left: they stand with the list's keys
     // Dashboard's back key: an open menu closes, then the page goes back a step, and from the first page it leaves
     const been = [];
     let here = window.location.hash, back = false;

@@ -27,7 +27,7 @@
   }
   // [ and ]: the dashboard before or after the one shown; from a page, ] gives the first and [ the last.
   function dashStep(current, dir) {
-    const a = N.DASH_TABS.map(t => t.addr), i = a.indexOf(current);
+    const a = N.kept(N.DASH_TABS).map(t => t.addr), i = a.indexOf(current);
     if (i < 0) return dir > 0 ? a[0] : a[a.length - 1];
     return a[(i + dir + a.length) % a.length];
   }
@@ -63,7 +63,8 @@
     const current = () => (N.page ? N.page.current() : null);
     const strip = () => root.PmrStrip && root.PmrStrip.wired;
     const sc = () => root.PmrScreen && root.PmrScreen.wired;
-    const els = TILES.map((t, i) => {
+    const tilesHere = N.kept(TILES);   // inside Dashboard: what works there
+    const els = tilesHere.map((t, i) => {
       const b = doc.createElement('button');
       b.type = 'button'; b.className = 'menu-tile'; b.dataset.addr = t.addr;
       if (i < 9) { const n = doc.createElement('span'); n.className = 'n'; n.textContent = String(i + 1); b.appendChild(n); }
@@ -72,7 +73,7 @@
       tiles.appendChild(b);
       return b;
     });
-    const proxies = FOOT.filter($).map(id => {
+    const proxies = FOOT.filter(id => $(id) && !N.away('radio/connection')).map(id => {   // inside Dashboard it connects by itself, and dark or light is Dashboard's
       const b = doc.createElement('button');
       b.type = 'button'; b.dataset.for = id;
       b.addEventListener('click', () => { $(id).click(); if (id === 'theme') mirror(); else close(false); });
@@ -87,7 +88,7 @@
     function open() {
       const s = strip(); if (s && s.open()) s.show(null);
       mirror();
-      const here = TILES.findIndex(t => t.addr === current());
+      const here = tilesHere.findIndex(t => t.addr === current());
       els.forEach((b, i) => (i === here ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
       pop.hidden = false; btn.setAttribute('aria-expanded', 'true');
       focus(here >= 0 ? here : 0);
@@ -117,9 +118,9 @@
       e.preventDefault(); e.stopPropagation();
       if (a.act === 'open') open();
       else if (a.act === 'close') close(true);
-      else if (a.act === 'tile') go(TILES[a.arg].addr);
-      else if (a.act === 'move') focus(move(els.includes(doc.activeElement) ? els.indexOf(doc.activeElement) : sel, a.arg));
-      else if (a.act === 'pick') go(TILES[sel].addr);
+      else if (a.act === 'tile') { if (tilesHere[a.arg]) go(tilesHere[a.arg].addr); }
+      else if (a.act === 'move') focus(move(els.includes(doc.activeElement) ? els.indexOf(doc.activeElement) : sel, a.arg, els.length));
+      else if (a.act === 'pick') go(tilesHere[sel].addr);
       else if (a.act === 'go') go(a.arg);
       else if (a.act === 'popup') {
         const b = $('sb-' + a.arg);

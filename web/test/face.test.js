@@ -285,11 +285,12 @@ test('the panel\'s PTT key shows #ptt\'s state: enabled, pressed and on as it is
   assert.ok(key.classes.has('on'));
 });
 
-test('a model with no table shows no keys around the screen, and a line naming its model and board', () => {
+test('a model with no table shows nothing around the screen, and the Front panel view names its model and board', () => {
   const pg = page(true, { bind() {} });
   pg.ctx.pmrViews.connected(session({ model: 7, variant: 2 }));
   assert.equal(keysIn(pg.id('face-l')).length + keysIn(pg.id('face-r')).length, 0);
-  assert.match(pg.id('face-l').textContent, /model 7, board 2/);
+  assert.equal(pg.id('face-l').textContent + pg.id('face-r').textContent, '');   // a column with nothing to show takes no room
+  assert.match(pg.id('pn-keys').textContent, /model 7, board 2/);
 });
 
 test('the page loads face.js before app.js and settings-ui.js, and draws the face only on Radio and the Front panel', () => {

@@ -548,7 +548,6 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.3); transform: translate(-50%, -50%) rotate(var(--turn)) translateY(-150%); }
   #face .pn-knobcap { margin: 0; font-size: 0.8125rem; color: var(--muted); text-align: center; }
   #face-why { margin: 0; max-height: 3.9em; overflow: hidden; font-size: 0.75rem; line-height: 1.3; color: var(--muted); text-align: center; }
-  #face .pn-none-line { max-width: 10rem; margin: 0; font-size: 0.875rem; color: var(--muted); }
   #pn-turn { display: none; }
 }
 @media (min-width: 40.0625rem) and (max-width: 64rem) and (orientation: landscape), (min-width: 40.0625rem) and (orientation: portrait) {
@@ -613,7 +612,9 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 .ft8-scale { display: flex; justify-content: space-between; padding: 2px var(--s3); font: 0.75rem var(--mono); color: var(--muted); border-top: 1px solid var(--line); }
 .ft8-mk { position: absolute; top: 0; bottom: 1.4rem; width: 1.7%; border: 2px solid var(--accent); border-top: 0; pointer-events: none; }
 .ft8-mk span { position: absolute; top: 2px; left: 100%; margin-left: 4px; font: 0.75rem var(--mono); background: var(--paper); padding: 0 2px; }
-.ft8-mk.t { border-color: var(--tx); border-style: dashed; } .ft8-mk.t span { top: 1.3rem; color: var(--tx); }
+.ft8-mk.t { border-color: var(--ink); border-style: dashed; } .ft8-mk.t span { top: 1.3rem; color: var(--ink); }
+:root:has(#ft8-slot.tx) .ft8-mk.t, :root:has(#js8-slot.tx) .js8-mk { border-color: var(--tx); border-style: solid; } :root:has(#ft8-slot.tx) .ft8-mk.t span, :root:has(#js8-slot.tx) .js8-mk span { color: var(--tx); }   /* red only while on the air */
+:root[data-held] :is(.ft8-mk, .js8-mk, .slot) { --tx: var(--ink); --alarm: var(--ink); }   /* inside Dashboard red is its alarms, MOB and Stop */
 @media (min-width: 40.0625rem) {
   body[data-view="digital/ft8"] main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr); }
   body[data-view="digital/ft8"] .col { overflow: hidden; }
@@ -680,8 +681,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; }
 .js8-wf canvas { width: 100%; height: 100%; min-height: 0; display: block; cursor: crosshair; }
 .js8-scale { display: flex; justify-content: space-between; padding: 2px var(--s3); font: 0.75rem var(--mono); color: var(--muted); border-top: 1px solid var(--line); }
-.js8-mk { position: absolute; top: 0; bottom: 1.4rem; width: 1.7%; border: 2px dashed var(--tx); border-top: 0; pointer-events: none; }
-.js8-mk span { position: absolute; top: 2px; left: 100%; margin-left: 4px; font: 0.75rem var(--mono); background: var(--paper); color: var(--tx); padding: 0 2px; }
+.js8-mk { position: absolute; top: 0; bottom: 1.4rem; width: 1.7%; border: 2px dashed var(--ink); border-top: 0; pointer-events: none; }
+.js8-mk span { position: absolute; top: 2px; left: 100%; margin-left: 4px; font: 0.75rem var(--mono); background: var(--paper); color: var(--ink); padding: 0 2px; }
 @media (max-width: 40rem) { .js8-dl .tm { grid-template-columns: 4.6rem minmax(0, 1fr); } .js8-dl .tm .txt, .js8-dl .tm .miss { grid-column: 1 / -1; } }
 @media (min-width: 40.0625rem) {
   body[data-view="digital/js8"] main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr); }
@@ -888,7 +889,7 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
   #app #strip .tune { order: 2; gap: var(--s2); padding-right: var(--s3); }
   #app #strip .sheet-btns { order: 3; align-self: stretch; gap: 0; }
   #app #strip .sheet-btns button { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; height: auto; min-width: 5.5rem; padding: 0 var(--s3); border: 0; border-left: 1px solid var(--rule); background: none; font: 600 1.375rem var(--semi); }
-  #sb-mode::before { content: "Mode"; } #sb-filter::before { content: "Filter"; } #sb-power::before { content: "Power"; }
+  #app #strip .sheet-btns button:is(#sb-mode, #sb-power, #sb-filter, #sb-rx) { flex-shrink: 0; } #sb-mode::before { content: "Mode"; } #sb-filter::before { content: "Filter"; } #sb-power::before { content: "Power"; }
   #app #strip .sheet-btns button::before { font: 500 0.875rem var(--semi); color: var(--ink2); }
   #app #smeter { order: 4; flex: 1 1 10rem; min-width: 8rem; padding: 0 var(--s4); border: 0; border-left: 1px solid var(--rule); background: none; }
   .sm-track { height: 1.375rem !important; border-radius: 0 !important; -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(100% / 30 - 2px), transparent 0 calc(100% / 30)); mask: repeating-linear-gradient(90deg, #000 0 calc(100% / 30 - 2px), transparent 0 calc(100% / 30)); }
@@ -1032,6 +1033,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 }
 @media (max-width: 64rem) { .ft8-act :is(.m-cols, .dec) { grid-template-columns: 4.1em 2.1em 0 2.8em minmax(0, 1fr) 5em 0; } .ft8-act :is(.m-cols, .dec) > :is(:nth-child(3), :nth-child(7)) { overflow: hidden; } #app .js8-quick { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 40rem) {
+  #sb-power[aria-label*="Step"]::before { content: "Power "; }   /* no head over the key here */
   body.held:not(.ctl-open) #app #ctl { display: none; }
   body:is([data-view="digital/ft8"], [data-view="digital/js8"]) #app .scope-col { display: none; }   /* the mode's own waterfall takes its place, over the list */
   #app #ft8:not([hidden]), #app #js8:not([hidden]) { display: flex; flex-direction: column; } #app :is(#ft8, #js8) > h2 { display: none; } #app :is(#ft8, #js8) > .wfs { order: -1; flex: none; border: 1px solid var(--rule); }
@@ -1084,8 +1086,34 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   :root[data-held] #app .col:has(:is(textarea, input):not([type=checkbox], [type=radio], [type=range]):focus) > .view:not(:has(> #ft8, > #js8)) { padding-bottom: 60vh; }   /* those two have their fields in the upper half already */
   :root[data-held] body:is([data-view="operate/cw"], [data-view="digital/keyboard"], [data-view="digital/pictures"]) #app .col:has(:is(textarea, input):not([type=checkbox], [type=radio], [type=range]):focus) > .view:not([hidden]) { flex: 0 0 calc(100% + 60vh); }   /* room to scroll under the page, not out of it */
 }
-/* Inside Dashboard (app.js, inDash): it connects by itself and can't send yet; the transmit key shows only as a Stop */
+@media (min-width: 40.0625rem) {
+  /* a radio with no front panel here: the screen takes the columns' room */
+  body[data-face=off]:is([data-view="operate/receive"], [data-view="operate/panel"]) main#app.shell { grid-template: "dash dash dash" 3.25rem "strip strip ptt" auto "side scope scope" minmax(0, 1fr) "side col col" minmax(8rem, 11.5rem) "foot foot foot" 3.5rem / var(--side-w) minmax(0, 1fr) 13rem; }
+  #app #strip .dial { flex: 0 0 auto; }   /* the keys beside it never stand on MHz */
+}
+/* Inside Dashboard (app.js, inDash): it connects by itself and can't send yet; the transmit key shows only as a Stop.
+   What the connector or the web view refuses there isn't drawn (nav.js AWAY has the pages): decoding from here,
+   everything that sends or writes, files in and out, dark or light. */
 .in-dash :is(#connect, #demo, #disconnect, #ptt:not(.on)) { display: none !important; }
+:root:not(.in-dash) #sb-rx, .in-dash body:not([data-view="operate/receive"]) #sb-rx { display: none !important; } .dash-only { display: none; } .in-dash p.dash-only { display: block; }
+.in-dash :is(.no-dash, .side, .menu-foot, #face, #st-nr, #st-nb, #look-held, #rx-pre-lab, #dsp, #scan, #ft8-clock, #js8-ask, #js8-rline,
+  #txt-rline, #txt-macros, #kbd-form, #kbd > p, #nbems > :not(h2, #nbems-partial, #nbems-got), #olivia-ctl, #olivia-form, #olivia > p, #hell-tx, #cw-form, #cw > p, #cw-side,
+  #ch-write, #ch-export, #ch-chirp, #ch-world-open, #ch-backup, #ch-tools > .ch-gap, #ch-tools > .ch-gap ~ *, #log-export, #log-pota) { display: none !important; }
+.in-dash label:has(> :is(#look-theme, #rx-rfg, #ft8-mode, #ch-import, #ch-rep-file, #ch-restore, #log-import)) { display: none !important; }
+@media (min-width: 40.0625rem) {
+  /* no transmit key, no side list: the strip and the page have the whole width; the key's column is there while it is a Stop */
+  :root.in-dash[data-look] body main#app.shell { grid-template-columns: 0 minmax(0, 1fr) auto; }
+  .in-dash #app .ptt-row:not(:has(#ptt.on)) { display: none; } .in-dash #app .ptt-row { width: 13rem; }
+  /* Radio: the waterfall has the page; Receive's controls stand under it while their key is on */
+  :root.in-dash[data-look] body[data-view="operate/receive"] main#app.shell { grid-template: "dash dash dash" 0 "strip strip ptt" auto "scope scope scope" minmax(0, 1fr) "col col col" auto "foot foot foot" 4.3125rem / 0 minmax(0, 1fr) auto; }
+  .in-dash body[data-view="operate/receive"] #app .col { max-height: 45dvh; padding-block: 0; overflow-y: auto; }
+  .in-dash body[data-view="operate/receive"]:not(.rx-open) #app .view { display: none; }
+  .in-dash body[data-view="operate/receive"] #app .scope-col .scope { grid-template-rows: minmax(4rem, 1fr) 3.25rem minmax(0, 3fr); }
+  .in-dash body[data-view="operate/receive"] #app #strip #sb-rx { display: flex; } #sb-rx::before { content: "Receive"; }
+  #app #strip .sheet-btns #sb-rx[aria-expanded=true] { background: var(--fill); color: var(--on-fill); } #app #strip .sheet-btns #sb-rx[aria-expanded=true]::before { color: inherit; }
+  .in-dash #app #sb-power:disabled { opacity: 1; color: var(--ink); }   /* a reading here, not a key */
+  .in-dash #app :is(.txt-pane, .cp-pane) { border: 0; border-radius: 0; background: none; } .in-dash #app .txt-state { padding: 0 var(--s3); } .in-dash #app #kbd-clear { align-self: flex-start; } .in-dash #app .cwd-main { grid-template-columns: minmax(0, 1fr); }
+}
 </style>
 </head>
 <body>
@@ -1152,6 +1180,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
     <button type="button" class="sheet-btn" id="sb-mode" aria-controls="sheet-mode" aria-expanded="false">Mode</button>
     <button type="button" class="sheet-btn" id="sb-filter" aria-controls="sheet-filter" aria-expanded="false">Filter</button>
     <button type="button" class="sheet-btn" id="sb-power" aria-controls="sheet-power" aria-expanded="false">Power</button>
+    <button type="button" id="sb-rx" aria-expanded="false" aria-label="Receive: volume, squelch and sound">Volume</button>
   </div>
   <div id="sheet-mode" class="sheet" role="group" aria-label="Mode and sideband">
     <p class="sheet-head">Mode</p>
@@ -1954,20 +1983,21 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 <div class="view" data-view="settings/app" hidden>
 <section id="this-app" aria-label="This app">
   <h2>This app</h2>
+  <p class="dash-only">The radio’s own settings are changed at the radio or in the OpenPMR app. Volume and squelch are on Radio, under Receive.</p>
   <label class="lab">Dark or Light <select id="look-theme"><option value="auto">As the device</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
   <label class="lab">Colour <select id="look-colour"></select></label>
   <p id="look-held" class="hint" hidden>Dark or Light follows the program this page is shown in.</p>
 <details id="keys-list" open>
   <summary>Keys</summary>
   <table class="keys">
-    <tr><td><kbd>Space</kbd> held</td><td>Transmit while held; lets go when you release it</td></tr>
+    <tr class="no-dash"><td><kbd>Space</kbd> held</td><td>Transmit while held; lets go when you release it</td></tr>
     <tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd></td><td>Tune up or down one step</td></tr>
     <tr><td><kbd>&larr;</kbd> <kbd>&rarr;</kbd></td><td>Smaller or larger step</td></tr>
     <tr><td><kbd>M</kbd></td><td>Next mode</td></tr>
     <tr><td><kbd>F</kbd></td><td>Next filter width</td></tr>
     <tr><td><kbd>G</kbd></td><td>Go to a frequency</td></tr>
-    <tr><td><kbd>C</kbd></td><td>Ask for control</td></tr>
-    <tr><td><kbd>Esc</kbd></td><td>Stop whatever is sending; the transmit button names it</td></tr>
+    <tr class="no-dash"><td><kbd>C</kbd></td><td>Ask for control</td></tr>
+    <tr class="no-dash"><td><kbd>Esc</kbd></td><td>Stop whatever is sending; the transmit button names it</td></tr>
   </table>
 </details>
 <details id="rigctld" open hidden>

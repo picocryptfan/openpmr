@@ -59,6 +59,16 @@
   // wider than 40rem, as Settings takes the radio's whole screen (docs/app-dashboard.md § 3): body[data-page="on"].
   const SCREEN_VIEWS = DASH_TABS.map(t => t.addr).concat(['operate/panel', 'digital/decoders']);
 
+  // Inside Dashboard (link.js, PageTransport) the page listens and tunes: these can do nothing there, by the connector's
+  // page_rule (settings, keys, update, sweep, front panel, beacon, pictures, GPS and satellites) or because the page
+  // reaches no internet (spots). No tab, tile or key leads to them; an address of one opens Radio.
+  const AWAY = ['operate/spots', 'operate/satellites', 'operate/panel', 'digital/wspr', 'digital/pictures', 'settings/radio',
+    'radio/connection', 'radio/update', 'radio/gps', 'radio/sweep', 'radio/keys'];
+  const inDash = () => !!root.radioPage && typeof root.radioPage.send === 'function';
+  const away = addr => inDash() && AWAY.includes(addr);
+  // A list of keys or tiles without those; Settings leads to This app.
+  const kept = list => (inDash() ? list.map(t => (t.addr === 'settings/radio' ? Object.assign({}, t, { addr: 'settings/app' }) : t)).filter(t => !away(t.addr)) : list);
+
   const VIEWS = [];
   for (const g of GROUPS) for (const v of g.views) VIEWS.push(Object.assign({ addr: g.id + '/' + v.id, group: g.id, name: v.name, sections: v.sections }, v.none ? { none: v.none } : {}));
   const byAddr = new Map(VIEWS.map(v => [v.addr, v]));
@@ -69,7 +79,7 @@
     return byAddr.has(a) ? a : null;
   }
   // The view to show: the address when it names one, else Connection before a radio and Receive with one.
-  const start = (hash, connected) => parse(hash) || (connected ? HOME : FIRST);
+  const start = (hash, connected) => { const a = parse(hash); return a && !away(a) ? a : connected || inDash() ? HOME : FIRST; };
   const view = addr => byAddr.get(addr) || null;
   const tabOf = group => PHONE_TABS.find(t => t.groups.includes(group));
   const viewsOfTab = tab => VIEWS.filter(v => tab.groups.includes(v.group));
@@ -118,8 +128,8 @@
         list.appendChild(items);
       }
       tabs.textContent = '';
-      const mine = viewsOfTab(tab);
-      tabs.hidden = mine.length < 2;
+      const mine = viewsOfTab(tab).filter(w => !away(w.addr));
+      tabs.hidden = mine.length < 2 || (inDash() && mine.every(w => BAR.some(t => t.addr === w.addr)));   // the bar has them all
       for (const w of mine) { const i = link(w.addr, w.name); if (w.addr === current) i.setAttribute('aria-current', 'page'); tabs.appendChild(i); }
       bar.textContent = '';
       for (const t of PHONE_TABS) {
@@ -129,7 +139,7 @@
       }
       if (dash) {
         dash.textContent = '';
-        for (const t of BAR) { const i = picture(doc, link(t.addr, t.name), t.name); if (t.addr === current) i.setAttribute('aria-current', 'page'); dash.appendChild(i); }
+        for (const t of kept(BAR)) { const i = picture(doc, link(t.addr, t.name), t.name); if (t.addr === current) i.setAttribute('aria-current', 'page'); dash.appendChild(i); }
       }
     }
     // A view whose every section is hidden (a capability the radio doesn't report) says so in one line.
@@ -192,7 +202,7 @@
     return { show, route, current: () => current };
   }
 
-  const api = { PICS, PHONE_PICS, GROUPS, PHONE_TABS, SCOPE_ON_PHONE, DASH_TABS, BAR, SCREEN_VIEWS, isPage, HOME, FIRST, VIEWS, parse, start, view, tabOf, viewsOfTab, sectionOwner, init };
+  const api = { AWAY, away, kept, PICS, PHONE_PICS, GROUPS, PHONE_TABS, SCOPE_ON_PHONE, DASH_TABS, BAR, SCREEN_VIEWS, isPage, HOME, FIRST, VIEWS, parse, start, view, tabOf, viewsOfTab, sectionOwner, init };
   root.PmrNav = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document !== 'undefined' && typeof window !== 'undefined' && document.getElementById('nav-list'))

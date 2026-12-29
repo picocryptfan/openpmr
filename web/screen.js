@@ -54,7 +54,7 @@
   function status(v) {
     const S = root.PmrStrip || (typeof require === 'function' ? require('./strip.js') : null);
     const l = S.labels(v), f = v.flags || 0, n = v.noise;
-    return { mode: l.mode, vfo: f & 4 ? 'VFO B' : 'VFO A', filter: l.filter, pa: l.power === 'Power' ? 'PA' : 'PA ' + l.power.replace(/^Power /, ''),
+    return { mode: l.mode, vfo: f & 4 ? 'VFO B' : 'VFO A', filter: l.filter, pa: l.power === 'Power' ? 'PA' : 'PA ' + l.power.replace(/^Step /, ''),
       nr: n ? 'NR ' + (n.nr ? 'on' : 'off') : 'NR', nb: n ? 'NB ' + (n.nb ? 'on' : 'off') : 'NB', split: f & 2 ? 'on' : 'off', vfoLetter: f & 4 ? 'B' : 'A',
       rx: v.rit ? 'RIT ' + (v.rit > 0 ? '+' : '') + v.rit : v.xit ? 'XIT ' + (v.xit > 0 ? '+' : '') + v.xit : '' };
   }

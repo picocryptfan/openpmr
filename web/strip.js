@@ -85,8 +85,8 @@
   const tapCloses = (open, inSheet, onButton, onPtt) => !!open && !inSheet && !onButton && !onPtt;
   // The phone's buttons: what each sheet holds, or its name when it holds nothing yet.
   function labels(v) {
-    const mode = [v.mode, v.sideband].filter(Boolean).join(' ');
-    return { mode: mode || 'Mode', filter: v.filter || 'Filter', power: v.power ? (v.watts ? v.power + ' W' : 'Power ' + v.power) : 'Power' };
+    const mode = [v.mode, v.sideband === v.mode ? '' : v.sideband].filter(Boolean).join(' ');   // the rows LSB and USB say their side already
+    return { mode: mode || 'Mode', filter: v.filter || 'Filter', power: v.power ? (v.watts ? v.power + ' W' : 'Step ' + v.power) : 'Power' };   // a radio that has steps: never a W that isn't one
   }
   // While keyed: a red edge, and Forward and SWR in place of Signal (CSS on #strip.tx).
   function keyed(stripEl, on) {
