@@ -32,7 +32,8 @@ Branch `away-test`: `far-road-3` (dac0bbe7c), `pair-near-2` (2fce6c1e3) and `far
 | `con-steady-closed` | | 5.6 | hears that the app at home was closed; back 1.5 after it opened |
 
 **Tests on de827de1d,** four at a time: the ordinary build, the link 279 passed, 0 failed, 5 ignored, the connector 2 passed; the link with the feature 284 passed, 0 failed, 5 ignored (three tests that hold only while the road is off are left out there). The mark is in the test's two programs and not in the ordinary connector; the app's `cargo check` passes on the same code. The home's program built for the run was started for 20 s with no network but loopback: it said that it is a test build, its two options, the text and its end, never "ready", and ended within 4 s with nothing left running.
-**Still running as this was written:** 12 broken copies and `connector/tests/run.py` on the ordinary build (Next 0). Neither has a result on any commit of this branch.
+**Broken copies** (one guard taken out at a time): 11 of 12 caught by their test, the uncounted try among them (its first run ended without a test result; run again, it was caught), and a release build with the feature is refused. **Not caught, 5 runs of 5: "one device a text"**, the swap of `claimed` in `Once::pairing`. By the code it stands before anything is kept, and once a pairing is through "used" refuses as well; the test's two devices don't reach it in the short moment between the two. A test with a slow `adopt` would show it: not written.
+**Still running as this was written:** `connector/tests/run.py` on the ordinary build (Next 0). It has no result on any commit of this branch.
 
 ## The one-time text: the first test from away
 - **The feature** `away-test` is in the crates `link` and `connector`. The app with its window refuses to compile with it, and so does a build without debug assertions. Such a build opens only `/dev/pts/` (links are followed first). `the_test_from_away_stays_out_of_every_program` reads the workflows, `tools/` and the manifests; the Windows workflow and `build-app-portable.sh` fail on the mark in a finished program (neither was run).
@@ -99,7 +100,7 @@ Asked for: `quinn` 0.11.12, `mainline` 8.0.1, and `tokio` and `futures-core`, wh
 - The page wasn't looked at in a browser, and the app's window was compiled, not opened.
 
 ## Next
-0. The last lines of `~/.cache/tmp/away-test/final2.log` (broken copies, `run.py`) go into "The joined state".
+0. The lines after "the connector's run" in `~/.local/state/openpmr/away-test/checks-de827de1d.txt` (`run.py`) go into "The joined state"; the test with a slow `adopt`.
 1. After the owner's test the feature and its code are taken out: `once.rs`, `once_tests.rs`, `remote_once.rs`, `away_home.rs`, `away_test.py`, `away_once.py`, the lab's `once-*` rows and every line at `feature = "away-test"`.
 2. `~/.cache/tmp/far-road-4/rest.sh`: 50 or so rows, the broken copies and the sizes on far-road-4's last commit; its figures go into that branch's report. Then the broken copies of far-road and far-road-3.
 3. The choice about the cost, above. The Windows half of `near.rs` run on a real VPN. IPv6. The manual, once `FAR` may be true.
