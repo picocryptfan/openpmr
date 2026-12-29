@@ -68,11 +68,11 @@ static void t_refusals(void)
             CHECK((is == 0u) == may(hz[i], s), "%u Hz, %s: %u", (unsigned)hz[i], sound[s], is);
             if (is == 0u) continue;
             /* and the words are true.  A mode the band is shut in: 70.  FM on 2 m, or on 70 cm by the IF path: 70 too, or, where narrow FM keys, what
-             * stands in the way (80, 81); 57 where the band has nothing ready for it.  Sideband from the computer: 80 where the microphone's keys */
+             * stands in the way (80, 81), the sound over all of 70 cm; 57 where the band has nothing ready for it.  Sideband from the computer: 80 where the microphone's keys */
             const unsigned says = !fm ? (s == S_USBPC && ON(two ? 2 : 4) ? 80u : 70u)
                 : two ? (ON(2) ? 70u : 76u)
                 : s == S_FM ? (ON(4) && !high ? 70u : 57u)
-                : ON(1) && high ? (s == S_WIDE ? 81u : 80u) : ON(4) ? 70u : 57u;
+                : ON(1) && high ? (s == S_WIDE ? 81u : 80u) : ON(4) ? (s == S_FMPC ? 80u : 70u) : 57u;
             CHECK(is == says, "%u Hz, %s: says %u, not %u", (unsigned)hz[i], sound[s], is, says);
         }
     /* each path has its own numbers, as the file has them */
@@ -121,7 +121,7 @@ static void t_locks(void)
             const txc_refuse_t f = txc_refused(&in);
             in.mode = TXC_SSB;
             const txc_refuse_t s = txc_refused(&in);
-            CHECK((f == TXC_NK_VU || f == TXC_NK_VU_MIC || f == TXC_NK_VU_NARROW) && (s == TXC_NK_VU_MIC) == (k >> 1), "%u Hz by the IF path, case %u: FM %d, sideband %d", (unsigned)at[i], k, (int)f, (int)s);
+            CHECK((f == TXC_NK_VU || f == TXC_NK_VU_MIC || f == TXC_NK_VU_NARROW) && (f == TXC_NK_VU_MIC) == ((k >> 1) && i > 0u) && (s == TXC_NK_VU_MIC) == (k >> 1), "%u Hz by the IF path, case %u: FM %d, sideband %d", (unsigned)at[i], k, (int)f, (int)s);
         }
     CHECK(!strcmp(txp_reason(TXP_REFUSED_VU_MODE), ON(6) ? "V/UHF: mode shut" : "V/UHF: FM only"), "the policy's short text: %s", txp_reason(TXP_REFUSED_VU_MODE));
 }
@@ -136,12 +136,22 @@ static float count_of(const meters_vu_t *m, float w)
     return w > 0.0f ? lo : 60.0f;
 }
 
-/* watts of the BK4819's own FM: straight in log watts between the three read, and what each level adds */
+/* watts of the BK4819's own FM: straight in log watts between those read (rows 12, 42, 45 and 46), at level 0 and in what each level adds.
+ * MADE UP: level 1 under 442 MHz as there, levels 2 and 3 under 446 as there, and every level over the unit's own */
+static float along(const uint32_t *at, const float *w, unsigned n, uint32_t hz)
+{
+    unsigned i = 1;
+    if (hz <= at[0]) return w[0];
+    while (i < n - 1u && hz > at[i]) i++;
+    return hz >= at[i] ? w[i] : w[i - 1u] * powf(w[i] / w[i - 1u], (float)(hz - at[i - 1u]) / (float)(at[i] - at[i - 1u]));
+}
 static float chip_w(uint32_t hz, unsigned level)
 {
-    static const float add[8] = { 1.0f, 1.81f, 2.68f, 3.24f, 3.7f, 4.0f, 4.2f, 4.3f };
-    const float x = ((float)hz - 430010000.0f) / 15990000.0f, y = ((float)hz - 446000000.0f) / 3990000.0f;
-    return add[level] * (y > 0.0f ? 2.13f * powf(1.45f / 2.13f, y) : 5.45f * powf(2.13f / 5.45f, x));
+    static const uint32_t at[7] = { 430010000u, 432010000u, 433000000u, 435000000u, 440000000u, 446000000u, 449990000u }, up[3] = { 442000000u, 446000000u, 449990000u };
+    static const float low[7] = { 5.45f, 5.27f, 5.12f, 4.763f, 3.50f, 2.13f, 1.45f };
+    static const float add[8][3] = { { 1.0f, 1.0f, 1.0f }, { 1.58f, 1.81f, 2.014f }, { 2.68f, 2.68f, 3.462f }, { 3.24f, 3.24f, 4.503f },
+                                     { 3.7f, 3.7f, 5.1f }, { 4.0f, 4.0f, 5.5f }, { 4.2f, 4.2f, 5.8f }, { 4.3f, 4.3f, 5.9f } };
+    return along(at, low, 7u, hz) * along(up, add[level], 3u, hz);
 }
 
 /* the reflected detector's own counts a watt: 0 as the number in the file has it, else this many times forward's, whatever the number says */
@@ -202,7 +212,7 @@ static run_t key_up(uint32_t hz, unsigned s, uint8_t step, float unit, float swr
 
 static void t_keyups(void)
 {
-    static const uint32_t hz[] = { 144010000u, 146520000u, 147990000u, 430010000u, 432900000u, 433000000u, 440000000u, 446000000u, 449990000u };
+    static const uint32_t hz[] = { 144010000u, 146520000u, 147990000u, 430010000u, 432900000u, 433000000u, 435000000u, 438000000u, 440000000u, 442000000u, 443500000u, 445000000u, 446000000u, 448000000u, 449990000u };
     unsigned walked = 0;
     for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++)
         for (unsigned s = 0; s <= S_USB; s++) {     /* USB: a steady tone, as a tune or a whistle */
@@ -211,6 +221,7 @@ static void t_keyups(void)
             const int chip = b->path == TXC_VU_CHIP;
             /* a level under the least is held where the next would pass 5 W (VU70_HOLD): 2.70 W */
             const float least = chip && VU70_HOLD ? TXC_VU_TOP_W / TXC_VU_UP : b->least_w, can = chip ? 9.0f : txc_vuc_w(b, txc_vuf_top(b, hz[i])) * txc_vuf_gain(b, hz[i]);
+            const float low = chip ? chip_w(hz[i], 0u) : 0.0f;      /* the BK4819's lowest level: nothing goes under it, so near the edge a strong radio is a little over 5 W, never at 6 */
             walked++;
             for (uint8_t step = 1; step <= 25u; step += 12u)
                 for (float unit = 0.9f; unit < 1.15f; unit += 0.1f) {
@@ -220,7 +231,7 @@ static void t_keyups(void)
                         continue;
                     }
                     CHECK(r.why == 0u && r.most < TXC_VU_CAP_W, "%u Hz, %s, step %u, x%.1f: ended by %u, most %.2f W", (unsigned)hz[i], sound[s], step, (double)unit, r.why, (double)r.most);
-                    CHECK(r.end >= least * 0.99f && r.end <= 5.1f && r.swr < 1.4f, "%u Hz, %s, step %u, x%.1f: settles at %.2f W, SWR %.2f", (unsigned)hz[i], sound[s], step, (double)unit, (double)r.end, (double)r.swr);
+                    CHECK(r.end >= least * 0.99f && (r.end <= 5.1f || r.end <= unit * low * 1.001f) && r.swr < 1.4f, "%u Hz, %s, step %u, x%.1f: settles at %.2f W, SWR %.2f", (unsigned)hz[i], sound[s], step, (double)unit, (double)r.end, (double)r.swr);
                 }
             if (can < least) continue;
             /* a bad load: the SWR trip at 2 ends it soon, at each step; without a load (SWR 10) too */

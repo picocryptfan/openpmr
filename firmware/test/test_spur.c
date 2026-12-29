@@ -24,7 +24,8 @@ static int fails;
 /* the glue's world, as test_txc_glue's */
 stub_ts_t ts;
 int Pmr171EepromCal_BkCal(int32_t *c) { *c = 0; return 0; }
-uint8_t Pmr171EepromCal_Plan(void) { return EEPROMCAL_PLAN_ALL; }
+static uint8_t plan_v = EEPROMCAL_PLAN_ITU2;      /* vu-70fm-rest: 70 cm asks for a region first */
+uint8_t Pmr171EepromCal_Plan(void) { return plan_v; }
 uint8_t Pmr171EepromCal_BandIndex(uint32_t hz) { (void)hz; return 5; }
 uint8_t Pmr171EepromCal_TxBandIndex(uint32_t hz, uint8_t *other) { (void)hz; (void)other; return 5; }
 int Pmr171EepromCal_FmPaLevel(uint8_t band) { (void)band; return 3; }

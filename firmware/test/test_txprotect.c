@@ -549,10 +549,10 @@ static void test_watt(void)
     watt(5.9f, 100); CHECK(!out.unkey, "VHF/UHF: under 6 W, no trip");
     watt(10.0f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "VHF/UHF: 10 W, under the HF limit, trips at 6 W");
     txpr_watt_text(&p, t, sizeof t);
-    CHECK(!strcmp(t, "WATT PROTECTION: 10.0 W > 6 W\nTX OFF: V/UHF CAP, LOWER POWER"), "the message: %s", t);
+    CHECK(!strcmp(t, "WATT PROTECTION: 10.0 W > 6 W\nTX OFF: OVER THE V/UHF LIMIT"), "the message: %s", t);
     {   /* chan-draw-2: the same in a page's one line */
         char l[48];
-        txpr_one_line(t, l, sizeof l); CHECK(!strcmp(l, "WATT TRIP: 10.0 W > 6 W, LOWER POWER"), "one line: %s", l);
+        txpr_one_line(t, l, sizeof l); CHECK(!strcmp(l, "WATT TRIP: 10.0 W > 6 W, V/UHF LIMIT"), "one line: %s", l);
         txpr_one_line(TXPR_WATT_PASS_TEXT, l, sizeof l); CHECK(!strcmp(l, "WATTS NOT KNOWN: LOWEST STEP ONLY"), "one line: %s", l);
         txpr_one_line("WATT READING NOT KNOWN > 25 W\nTX OFF: WATT PROTECTION", l, sizeof l);
         CHECK(!strcmp(l, "TX OFF: WATT READING NOT KNOWN > 25 W"), "one line: %s", l);
@@ -1486,7 +1486,7 @@ static void test_vu_uncal(void)
     /* no 99.9 W made up: the message says the reading is not known, and fits two lines of 32 */
     vu_fresh(145000000u); in.lowest_step = 0;
     vu_feed(1.2f, NAN, 25); txpr_watt_text(&p, t, sizeof t);
-    CHECK(strcmp(t, "WATT READING NOT KNOWN > 6 W\nTX OFF: V/UHF CAP, LOWER POWER") == 0, "V/UHF text: %s", t);
+    CHECK(strcmp(t, "WATT READING NOT KNOWN > 6 W\nTX OFF: OVER THE V/UHF LIMIT") == 0, "V/UHF text: %s", t);
     vu_fresh(14200000u); in.watt_w = 50;
     vu_feed(1.2f, NAN, 25); txpr_watt_text(&p, t, sizeof t);
     CHECK(strcmp(t, "WATT READING NOT KNOWN > 50 W\nTX OFF: WATT PROTECTION") == 0 && strchr(t, '\n') - t <= 32,
@@ -1507,7 +1507,7 @@ static void test_vu_uncal(void)
         CHECK(!txpr_lowest_step((uint8_t)l, 0), "outside the steps: level %u is not the lowest step", l);
     vu_fresh(145000000u); in.lowest_step = txpr_lowest_step(4, 0);   /* UHSDR's own last level */
     vu_feed(1.2f, NAN, 25); txpr_watt_text(&p, t, sizeof t);
-    CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && strcmp(t, "WATT READING NOT KNOWN > 6 W\nTX OFF: V/UHF CAP, LOWER POWER") == 0,
+    CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && strcmp(t, "WATT READING NOT KNOWN > 6 W\nTX OFF: OVER THE V/UHF LIMIT") == 0,
           "outside the steps: refused, %s", t);
     /* the SWR trip stays on through the pass */
     vu_fresh(145000000u);

@@ -15,6 +15,9 @@ the step may show (steplimit.py) sends link.py SIGTERM, which unkeys.
 Per step: set the step over the link (link.py), check the state (FM, RX = TX = FREQ, the step), key KEY_S by the
 link's PTT (it drops within 1 s if the repeats stop), read pmr171_txlast over SWD, log one record, then rest GAP_S
 from the end of the key-up before the next step.
+A key-up is KEY_S long only when the one before it, in the last 2 minutes, read an SWR under 1.5 on the radio's meter
+at 2 W shown or more (tools/swr_rule.py); any other is a test key-up, off the air within 3 s. link.py keys none over
+steplimit.test_step (about 5 W) and the run stops there: begin at that step or lower, and answer within the 2 minutes.
 The owner's meter is the real limit (pa-safety §3: SWR 2.0 on the owner's meter): after each key-up that has a next
 step, the script asks on its standard input for the owner's SWR reading of that key-up, as the coordinator relays it,
 one line naming the step and the reading ("19 1.3" for step 19), and logs it beside the record's. Over 2.0, no
@@ -50,6 +53,8 @@ S = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, S)
 import lowpower  # noqa: E402
 import steplimit  # noqa: E402
+sys.path.insert(0, os.path.join(S, ".."))
+import swr_rule as rule  # noqa: E402
 W = os.path.normpath(os.path.join(S, "..", ".."))
 LINK_TIMEOUT_S = 60
 KEYED_READ_S = 6         # a pmr171_txlast read while keyed that takes longer is a failed one
@@ -59,7 +64,8 @@ KEYED = 0x1             # METERS_TXL_KEYED: keyed now
 TXL_MAGICS = (0x54584C32, 0x54584C33, 0x54584C34)   # "TXL2"; "TXL3" and "TXL4" (pa-record-2) add words after these 14, not read here
 FWD_FLOOR_W = 0.08      # meters.c: under this forward, before the meter scale, the radio has no SWR reading
 REV_RATIO = 9          # reflected over 1/9 of forward on the record's own figure (SWR 2 there) stops the run
-OWNER_SWR_MAX = 2.0     # pa-safety §3: the limit on the owner's meter
+OWNER_SWR_MAX = rule.MOST     # pa-safety §3: the limit on the owner's meter
+TEST_KEY_S = rule.SHORT_S - 0.3    # a key-up with no SWR reading under the rule's go before it: off the air within 3 s
 POLL_S = 5.0            # pmr171_txlast read this often through the rest
 KEY_TOL_S = 1.0         # keyed time allowed off KEY_S (the link's PTT drops within 1 s of its last repeat)
 PTT_CAP_S = 50.0        # link.py's PTT_CAP
@@ -75,6 +81,7 @@ HF_TOP_HZ = 30000000     # the firmware leaves the counts curve off at V/UHF (tx
 CURVE_SYM = "pmr171_meter_curve_live"   # meters.h: rest, a, b as floats; a 0 where the counts curve is not used
 log = None
 _curve = {}
+_read = {}              # the last key-up's SWR as link.py read it: swr_rule.no_go's reading, less its frequency
 
 
 def say(*a):
@@ -190,14 +197,18 @@ def txlast(elf, timeout=90):
                 scale=scale / 100 if 50 <= scale <= 5000 and not (curve and words[2] < HF_TOP_HZ) else 1.0)
 
 
-def ptt_record(step, key_s, watch=None):
-    """Key by link.py and log its whole output as this key-up's record.
+def ptt_record(step, key_s, watch=None, read=()):
+    """Key by link.py and log its whole output as this key-up's record. read: link.py's READING, when one stands.
     Returns (keyed, why): keyed True when the radio reported on; why None when the hold ended as asked
     (link.py exit 0), else why it didn't."""
-    code, out = link("ptt", key_s, step, watch=watch)
+    code, out = link("ptt", key_s, step, *read, watch=watch)
     say("step %d: link.py ptt %s, its output:" % (step, "exit %d" % code if code is not None else "stopped"))
     for line in out.rstrip("\n").splitlines():
         say("  | " + line)
+    _read.clear()
+    m = re.search(r"^SWR while keyed (\d+\.\d+) at (\d+\.\d+) W$", out, re.M)
+    if m and code == 0:
+        _read.update(swr=float(m[1]), watts=float(m[2]), t=time.time())
     off = [line for line in out.splitlines() if line.startswith(("radio reports PTT off", "no PTT_STATE",
                                                                   "no HELLO_ACK", "port closed", "link.py did not",
                                                                   "not keyed: ", "hold ended", "steptable.py stopped"))]
@@ -331,6 +342,7 @@ def main(argv):
 
 def run_steps(elf, freq, steps, key_s, gap_s, skip_swr, last_keyups):
     base_swr = None
+    _read.clear()
     for i, step in enumerate(steps):
         code, out = link("step", step)
         m = re.search(r"'rx_hz': (\d+), 'tx_hz': (\d+), 'mode': (\d+).*'power_step': (\d+)", out)
@@ -343,8 +355,11 @@ def run_steps(elf, freq, steps, key_s, gap_s, skip_swr, last_keyups):
         if why:
             say("before step %d's key-up: %s, stopping, no later step keyed" % (step, why))
             sys.exit(6)
-        say("step %d: keying %.0f s" % (step, key_s))
-        keyed, ended = ptt_record(step, key_s, keyed_watch(elf, freq, step, last_keyups))
+        why = rule.no_go(dict(_read, hz=freq) if _read else None, freq, time.time())
+        secs = min(key_s, TEST_KEY_S) if why else key_s
+        say("step %d: keying %.1f s%s" % (step, secs, ", a test key-up: " + why if why else ""))
+        read = () if why else ("%.2f,%.1f,%d,%d" % (_read["swr"], _read["watts"], freq, _read["t"]),)
+        keyed, ended = ptt_record(step, secs, keyed_watch(elf, freq, step, last_keyups), read)
         t_end = time.time()
         r = txlast(elf)
         if not r or r["keyups"] != last_keyups + 1:
@@ -354,7 +369,7 @@ def run_steps(elf, freq, steps, key_s, gap_s, skip_swr, last_keyups):
         say("step %d: keyed %d ms at %d Hz, ours %.2f W fwd %.2f W ref SWR %.2f, step at peak %d, flags 0x%x, "
             "PA %d/%d/%d C" % (step, r["keyed_ms"], r["tx_hz"], r["fwd"], r["rev"], r["swr"], r["step"], r["flags"],
                                r["t_key"], r["t_peak"], r["t_un"]))
-        why = stop_reasons(r, freq, step, base_swr, key_s, not (skip_swr and i == 0))
+        why = stop_reasons(r, freq, step, base_swr, secs, not (skip_swr and i == 0))
         if why:
             say("stop rule met at step %d, stopping, no later step keyed: %s" % (step, "; ".join(why)))
             sys.exit(4)

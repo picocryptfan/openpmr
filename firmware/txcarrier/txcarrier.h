@@ -121,7 +121,7 @@ int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu);
 #define TXC_VU_TOP_W   5.0f
 #define TXC_VU_CAP_W   6.0f    /* txprotect's vu_watt_cap_w: from here the level drops to 0 and stays there until the next key-up */
 #define TXC_VU_SEEN_W  0.5f    /* METERS_VU_SWR_MIN_W: under it no power is read, and nothing climbs */
-#define TXC_VU_UP      1.85f   /* one level up gave at most x1.81 (70 cm, 0 to 1): it climbs only when that still fits */
+#define TXC_VU_UP      1.85f   /* one level up gave x1.81 at 446.000 and x2.01 at 449.990 (70 cm, 0 to 1): it climbs only when this still fits, so to 5.4 W at most, never 6 */
 #define TXC_VU_DOWN    1.1f    /* down a level from this much over the target */
 #define TXC_VU_STUCK   8u      /* results in a row under least_w with no level left to try, or no power read: low, about 0.4 s */
 #define TXC_VU_SETTLE  2u      /* results in a row before a climb: the first can hold reads from before the last change */

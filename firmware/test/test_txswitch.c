@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include "txswitch.h"
 #include "txpolicy.h"   /* txp_mode_t */
+#include "vu_open.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -96,6 +97,9 @@ static const keyup_row_t keyup_table[] = {
     { 1, 1, 435000000u, 14, 4, {  26,  52, 104, 196 } },
     { 1, 1, 435000000u, 15, 4, {  24,  48,  96, 200 } },
 };
+/* the image's own switch, a band each */
+#define V2  ((PMR171_VU_OPEN & VU_2M_SB) ? 1u : 0u)
+#define V70 ((PMR171_VU_OPEN & (VU_70_FM | VU_70_SB)) ? 1u : 0u)
 static txsw_cal_t keyup_cal(unsigned k)
 {
     txsw_cal_t c = { .ok = 1u, .vu_ok = 1u, .range = (uint8_t)k, .hf_power = k ? 47u : 23u, .vu_power = k ? 38u : 35u };
@@ -149,8 +153,10 @@ int main(void)
     const txsw_row_t *p = txsw_row(TXSW_PMR171, 1);
     CHECK(p != NULL, "PMR-171 row");
     /* tx-vu: VHF/UHF's drive not confirmed is its own refusal (TXR_VU_UNKNOWN); HF and no path are not */
-    CHECK(txsw_vu_unknown(p, 146520000u) == 1u && txsw_vu_unknown(p, 446000000u) == 1u
-          && txsw_vu_unknown(p, 144200000u) == 1u, "VHF/UHF: drive not confirmed");
+    /* vu-70fm-open: as it ships neither band's; with the switch (PMR171_VU_OPEN) the open band's is, and only that */
+    CHECK(p->vu_confirm == (V2 | V70 << 1), "the row's confirm bits: %u", p->vu_confirm);
+    CHECK(txsw_vu_unknown(p, 146520000u) == !V2 && txsw_vu_unknown(p, 446000000u) == !V70
+          && txsw_vu_unknown(p, 144200000u) == !V2, "VHF/UHF: drive not confirmed");
     /* fix-333-2: V/UHF keys in FM only; HF, no path and no row are not this rule's */
     /* vu-join: by the table (vu_modes), band by band and mode by mode: a mode opened there changes its line here */
 #ifndef TXSW_VU_2M_OPEN
@@ -346,6 +352,7 @@ int main(void)
 
     txsw_row_t r = *p;                      /* made up: every entry known */
     r.known = (1u << TXSW_K_COUNT) - 1u;
+    r.vu_confirm = 0u;                      /* whatever the image's switch: a bit a band is looked at below */
     r.dac_bias_ch = 2; r.dac_drive_ch = 1;
     r.dac_bias[TXSW_HF] = 100; r.dac_drive[TXSW_HF] = 200;
     r.dac_bias[TXSW_VU] = 30; r.dac_drive[TXSW_VU] = 240;
@@ -373,8 +380,8 @@ int main(void)
             n = txsw_key_path(&r, hz, 1, ops);   /* keyup-exp-2: not CW, the strobe pulsed first (0x0805cc52) */
             CHECK(txsw_refused(&r, hz) == TXSW_MAY_KEY && n == 10u && is(&ops[6], TXSW_OP_PIN, hf ? 1 : 0, hf ? 1 : 9, 0, 1)
                   && txsw_drive(&r, hz, ops) == 4u, "%lu Hz: %s", f, hf ? "PB1" : "PA9");
-            CHECK(txsw_refused(p, hz) == (hf ? TXSW_MAY_KEY : TXSW_NOT_KNOWN), "%lu Hz: the PMR-171's row: %s", f,
-                  hf ? "HF may key (filled 8 Dec 2026)" : "VHF/UHF values not known");
+            CHECK(txsw_refused(p, hz) == (hf || (hz < 300000000u ? V2 : V70) ? TXSW_MAY_KEY : TXSW_NOT_KNOWN), "%lu Hz: the PMR-171's row: %s", f,
+                  hf ? "HF may key (filled 8 Dec 2026)" : "VHF/UHF values not known, or its band open");
         }
     }
 
@@ -527,6 +534,12 @@ int main(void)
             const txsw_cal_t c = keyup_cal(t->cal);
             txsw_op_t o[TXSW_MAX_OPS];
             const unsigned m = txsw_drive_cal(t->vu ? &vu : p, t->hz, t->bi, &c, o);
+            if (!t->vu && txsw_band(p, t->hz) == TXSW_VU && (t->hz < 300000000u ? V2 : V70)) {     /* the image's row, its band open: as the confirmed one's */
+                txsw_op_t w[TXSW_MAX_OPS];
+                const unsigned mw = txsw_drive_cal(&vu, t->hz, t->bi, &c, w);
+                CHECK(m == 4u && mw == m && !memcmp(o, w, m * sizeof o[0]), "key-up table row %u: %u Hz, index %u: the open band's DACs", i, (unsigned)t->hz, t->bi);
+                continue;
+            }
             int ok = m == t->n;
             for (unsigned j = 0; ok && j < m; j++)
                 ok = is(&o[j], TXSW_OP_DAC, j < 3u ? 1u : 2u, 0, 0, t->v[j]);

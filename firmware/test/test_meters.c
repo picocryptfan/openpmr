@@ -9,6 +9,7 @@
 #include <string.h>
 #include "meters.h"
 #include "meters_rxwin.h"
+#include "vu_bench.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -943,6 +944,16 @@ static float vu_next(float f, float r)
         meters_feed_pwr_trip(&lp, (uint16_t)f, (uint16_t)(r + (i % 2u ? 0.5f : 0.0f)), 100, 100, 100, 100);
     return lp.trip_swr;
 }
+/* vu-70fm-rest: n results in receive at these counts, then keyed or not as it was */
+static void vu_rests(meters_t *m, float f, float r, unsigned n)
+{
+    meters_key(m, false);
+    for (unsigned i = 0; i < n * METERS_PWR_SAMPLES; i++) {     /* fifths of a count, spread over a result's five reads */
+        const unsigned k = i % METERS_PWR_SAMPLES;
+        meters_feed_pwr_trip(m, (uint16_t)(f + (float)k * 0.2f + 0.001f), (uint16_t)(r + (float)k * 0.2f + 0.001f), 100, 100, 100, 100);
+    }
+}
+#define VU_REST_N (METERS_VU_REST_TAIL + METERS_VU_REST_RUN)
 static void vu_low_power_test(const meters_vu_t *v7)
 {
     static const uint8_t noise[10] = { 62, 64, 63, 67, 62, 64, 66, 62, 67, 64 };
@@ -951,6 +962,7 @@ static void vu_low_power_test(const meters_vu_t *v7)
         const uint16_t f = (uint16_t)(60.0f + 30.0f * p[k].w);
         meters_init(&lp, METERS_PMR171, METERS_ANY_VARIANT);
         lp.vu = true, lp.vu_row = v7;
+        vu_rests(&lp, 60.0f, 60.0f, VU_REST_N);
         meters_key(&lp, true);
         (void)vu_next(62, 62);      /* the rise */
         for (unsigned i = 0; i < 200; i++) {
@@ -994,6 +1006,7 @@ static void vu_first_test(const meters_vu_t *v7)
         meters_txlast_t rec = { 0 };
         meters_init(&lp, METERS_PMR171, METERS_ANY_VARIANT);
         lp.vu = true, lp.vu_row = v7;
+        vu_rests(&lp, 60.0f, 60.0f, VU_REST_N);
         meters_key(&lp, true);
         meters_txlast_key(&rec, true, 0, 446000000u, 25);
         for (unsigned i = 0; i < 12u; i++) {
@@ -1029,6 +1042,7 @@ static void vu_first_test(const meters_vu_t *v7)
 /* vu-2m-next: 2 m's table rises, reads 0 at the rest, and the limits' watts are never under the straight line's: the 6 W stop comes
  * at the count it always came at, 366, a true 5.3 W here.  A detector that reads 1.5 dB low is stopped at 7.5 W as before; on the
  * table alone it would be 8.5 W */
+static int say_table;    /* an argument prints vu-70fm-rest's table */
 static void vu_table_test(void)
 {
     const meters_vu_t *v = meters_vu_band(METERS_PMR171, 2u, 146520000u);
@@ -1050,6 +1064,158 @@ static void vu_table_test(void)
     CHECK(meters_vu_fwd_w(u, 127.0f) == meters_vu_stop_w(u, 127.0f) && fabsf(meters_vu_fwd_w(u, 127.0f) - 67.0f / 30.0f) < 1e-4f, "70 cm: the line");
 }
 
+/* vu-70fm-rest: each radio's own rest comes off.  one result at these counts, to a fifth of one */
+static void vu_one(meters_t *m, float f, float r)
+{
+    const unsigned nf = (unsigned)(f * 5.0f + 0.5f), nr = (unsigned)(r * 5.0f + 0.5f);
+    for (unsigned k = 0; k < METERS_PWR_SAMPLES; k++)
+        meters_feed_pwr_trip(m, (uint16_t)((nf + k) / 5u), (uint16_t)((nr + k) / 5u), 100, 100, 100, 100);
+}
+static void vu_rest_at(meters_t *m, const meters_vu_t *v, float f, float r, unsigned n)
+{
+    m->vu = v != NULL, m->vu_row = v;
+    meters_key(m, false);
+    for (unsigned i = 0; i < n; i++) vu_one(m, f, r);
+}
+
+/* the lowest real SWR at which the trip acts: watts w, a rest of rf and rr read in receive, and kf and kr under the key-up */
+static float vu_trips_from(const meters_vu_t *v, float w, float rf, float rr, float kf, float kr, float at)
+{
+    static meters_t m;
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    if (rf > 0.0f) vu_rest_at(&m, v, rf, rr, VU_REST_N);
+    else m.vu = true, m.vu_row = v;
+    if (meters_vu_rested(&m, v) != (rf > 0.0f)) return -1.0f;
+    for (float s = 1.0f; s < 20.0f; s += 0.02f) {
+        const float q = (s - 1.0f) / (s + 1.0f);
+        meters_key(&m, false);
+        meters_key(&m, true);
+        for (unsigned i = 0; i < METERS_VU_REV_MEAN; i++) vu_one(&m, kf + w * v->fwd_counts_w, kr + w * q * q * v->rev_counts_w);
+        if (m.trip_swr > at) return s;
+    }
+    return 99.0f;
+}
+
+static void vu_rest_test(const meters_vu_t *v7, const meters_vu_t *v2, int table)
+{
+    static meters_t m;
+    const meters_vu_t *i7 = meters_vu_if(METERS_PMR171, 2u, 446000000u);
+    CHECK(METERS_VU_REST_TAIL == 10u && METERS_VU_REST_RUN == 20u, "about 0.5 s of tail and 1 s of reading");
+    /* when it is read: not before the tail and the run, not off V/UHF, not on the other band; over an unkey and the path's change it stays */
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    vu_rest_at(&m, v7, 48.0f, 50.0f, VU_REST_N - 1u);
+    CHECK(!meters_vu_rested(&m, v7), "read a result too soon");
+    vu_one(&m, 48.0f, 50.0f);
+    CHECK(meters_vu_rested(&m, v7) && meters_vu_rested(&m, i7) && !meters_vu_rested(&m, v2) && !meters_vu_rested(&m, NULL), "read, on 70 cm alone, by either path");
+    CHECK(fabsf(m.vu_rest.at[0] - 48.0f) < 0.01f && fabsf(m.vu_rest.at[1] - 50.0f) < 0.01f, "the rest %f and %f", (double)m.vu_rest.at[0], (double)m.vu_rest.at[1]);
+    meters_key(&m, true);
+    for (unsigned i = 0; i < 100u; i++) vu_one(&m, 130.0f, 50.0f);
+    CHECK(meters_vu_rested(&m, v7) && m.vu_rest.at[1] > 49.9f && m.vu_rest.at[1] < 50.1f, "nothing learned while keyed");
+    vu_rest_at(&m, v7, 66.0f, 66.0f, METERS_VU_REST_TAIL);     /* still falling after the unkey: says nothing */
+    CHECK(meters_vu_rested(&m, v7) && m.vu_rest.run == 0u && fabsf(m.vu_rest.at[0] - 48.0f) < 0.01f && fabsf(m.vu_rest.at[1] - 50.0f) < 0.01f, "the tail");
+    vu_rest_at(&m, i7, 46.0f, 47.0f, METERS_VU_REST_RUN);
+    CHECK(meters_vu_rested(&m, i7) && fabsf(m.vu_rest.at[0] - 46.0f) < 0.01f && fabsf(m.vu_rest.at[1] - 47.0f) < 0.01f, "read again, lower");
+    vu_rest_at(&m, v2, 46.0f, 47.0f, METERS_VU_REST_TAIL + 1u);
+    CHECK(!meters_vu_rested(&m, v2) && !meters_vu_rested(&m, v7), "the band changed: read anew");
+    vu_rest_at(&m, v7, 46.0f, 47.0f, VU_REST_N);
+    vu_rest_at(&m, NULL, 46.0f, 47.0f, 1u);
+    vu_rest_at(&m, v7, 46.0f, 47.0f, METERS_VU_REST_RUN);
+    CHECK(!meters_vu_rested(&m, v7), "HF in between: read anew");
+    /* a mean, not one result; one out of the window, or results too far apart, take the last one's word back until ten good ones */
+    static const struct { float f, r; int ok; } bad[] = { { 45.0f, 45.0f, 1 }, { 68.0f, 68.0f, 1 }, { 44.8f, 60.0f, 0 }, { 60.0f, 44.8f, 0 }, { 68.2f, 60.0f, 0 },
+        { 60.0f, 68.2f, 0 }, { 0.0f, 0.0f, 0 }, { 60.0f, 0.0f, 0 }, { 60.0f, 400.0f, 0 } };
+    for (unsigned c = 0; c < sizeof bad / sizeof bad[0]; c++) {
+        meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+        vu_rest_at(&m, v7, 60.0f, 60.0f, VU_REST_N);
+        vu_one(&m, bad[c].f, bad[c].r);
+        const int one = meters_vu_rested(&m, v7), near = bad[c].f >= 30.0f && bad[c].r >= 30.0f && bad[c].f <= 83.0f && bad[c].r <= 83.0f;
+        for (unsigned i = 0; i < 4u * METERS_VU_REST_RUN; i++) vu_one(&m, bad[c].f, bad[c].r);
+        CHECK(one == near && meters_vu_rested(&m, v7) == (bad[c].ok != 0), "rest %f, %f: %d, then %d", (double)bad[c].f, (double)bad[c].r, one, meters_vu_rested(&m, v7));
+    }
+    for (unsigned i = 0; i < 2u; i++) {
+        meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+        vu_rest_at(&m, v7, 60.0f, 60.0f, METERS_VU_REST_TAIL);
+        for (unsigned k = 0; k < METERS_VU_REST_RUN; k++) vu_one(&m, i ? 60.0f : k & 1u ? 64.0f : 56.0f, i ? k & 1u ? 64.0f : 56.0f : 60.0f);
+        CHECK(meters_vu_rested(&m, v7) && fabsf(m.vu_rest.at[i] - 60.0f) < 0.01f, "8 apart: their mean, %f", (double)m.vu_rest.at[i]);
+        const unsigned h = METERS_VU_REST_RUN / 2u;
+        for (unsigned k = 0; k < 2u * h; k++) vu_one(&m, i ? 60.0f : k < h ? 56.0f : 64.0f, i ? k < h ? 56.0f : 64.0f : 60.0f);
+        CHECK(meters_vu_rested(&m, v7), "its halves 8 apart: steady");
+        for (unsigned k = 0; k < 2u * h; k++) vu_one(&m, i ? 60.0f : k < h ? 64.4f : 56.0f, i ? k < h ? 64.4f : 56.0f : 60.0f);
+        CHECK(!meters_vu_rested(&m, v7), "more than 8 apart: not steady");
+    }
+    /* the noise a real radio's results have in receive, 43 to 68 with sd 4 and its tail downwards: there is a rest, near the mean, all but always */
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    uint32_t x = 2463534242u;
+    unsigned none = 0;
+    float low = 99.0f, high = 0.0f;
+    for (unsigned n = 0; n < 40000u; n++) {
+        static const float dip[16] = { 3, 3, 2, 2, 2, 2, 1, 1, 1, 0, 0, -1, -2, -4, -6, -11 };
+        x ^= x << 13, x ^= x >> 17, x ^= x << 5;
+        vu_rest_at(&m, v7, 62.0f + dip[x >> 8 & 15u], 62.0f + dip[x >> 16 & 15u], 1u);
+        if (n < VU_REST_N) continue;
+        none += !meters_vu_rested(&m, v7);
+        if (m.vu_rest.at[1] < low) low = m.vu_rest.at[1];
+        if (m.vu_rest.at[1] > high) high = m.vu_rest.at[1];
+    }
+    CHECK(none < 400u && low > 57.0f && high < 66.0f, "real noise: no rest in %u of 40000 results, taken as %f to %f", none, (double)low, (double)high);
+    /* failing reads: not known; under a key-up its own stays */
+    for (unsigned keyed = 0; keyed < 2u; keyed++) {
+        meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+        vu_rest_at(&m, v7, 52.0f, 52.0f, VU_REST_N);
+        meters_key(&m, keyed != 0u);
+        for (unsigned i = 0; i < METERS_PWR_FAIL_RUN; i++) meters_feed_pwr_trip(&m, 52, METERS_READ_FAILED, 100, 100, 100, 100);
+        CHECK(meters_vu_rested(&m, v7) == (keyed != 0u), "failing reads, keyed %u", keyed);
+    }
+    /* lifted by power from outside, or by warmth: at most 4 counts over the lowest are taken off */
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    vu_rest_at(&m, v7, 50.0f, 51.0f, VU_REST_N);
+    vu_rest_at(&m, v7, 64.0f, 66.0f, 60u);
+    CHECK(meters_vu_rested(&m, v7) && fabsf(m.vu_rest.at[0] - 54.0f) < 0.01f && fabsf(m.vu_rest.at[1] - 55.0f) < 0.01f, "lifted: %f and %f", (double)m.vu_rest.at[0], (double)m.vu_rest.at[1]);
+    vu_rest_at(&m, v2, 64.0f, 66.0f, VU_REST_N);
+    CHECK(meters_vu_rested(&m, v2) && fabsf(m.vu_rest.at[1] - 55.0f) < 0.01f, "and on the other band: %f", (double)m.vu_rest.at[1]);
+    /* the watts and the SWR are the same at any rest, on both bands, and the record keeps the counts; in receive nothing moves */
+    for (unsigned b = 0; b < 2u; b++)
+        for (float r = 45.0f; r <= 68.0f; r += 1.0f)
+            for (float up = 21.0f; up < 600.0f; up *= 1.7f) {
+                const meters_vu_t *v = b ? v2 : v7;
+                const float back = 0.3f * up;
+                static meters_t w;
+                meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT), meters_init(&w, METERS_PMR171, METERS_ANY_VARIANT);
+                vu_rest_at(&m, v, r, 113.0f - r, VU_REST_N), vu_rest_at(&w, v, 60.0f, 60.0f, VU_REST_N);
+                const float idle = m.pwr.fwd_w;
+                CHECK(fabsf(idle - (r > 60.0f ? meters_vu_fwd_w(v, r) : 0.01f)) < 0.001f || idle == 0.01f, "receive, rest %f: %f W", (double)r, (double)idle);
+                meters_key(&m, true), meters_key(&w, true);
+                vu_one(&m, r + up, 113.0f - r + back), vu_one(&w, 60.0f + up, 60.0f + back);
+                CHECK(fabsf(m.pwr.fwd_w - w.pwr.fwd_w) < 0.02f && fabsf(m.trip_fwd_w - w.trip_fwd_w) < 0.02f && fabsf(m.trip_swr - w.trip_swr) < 0.05f && (m.trip_swr > 2.0f || w.trip_fwd_w < METERS_VU_SWR_MIN_W)
+                      && fabsf(m.pwr.fwd_count - (r + up)) < 0.21f && fabsf(m.pwr.rev_count - (113.0f - r + back)) < 0.21f,
+                      "rest %f, %f counts over: %f W for %f, SWR %f for %f", (double)r, (double)up, (double)m.pwr.fwd_w, (double)w.pwr.fwd_w, (double)m.trip_swr, (double)w.trip_swr);
+            }
+    /* the trip over the whole window, at the least watts, for the counts a watt row 13 may give; d: the rest under the key-up less the one in receive */
+    static const struct { float s, w; } k[] = { { 21.0f, 3.3f }, { 30.0f, 2.31f }, { 40.5f, 1.71f } };
+    static const float most[5][2] = { { 3.0f, 4.6f }, { 2.55f, 3.9f }, { 2.05f, 3.03f }, { 1.76f, 2.9f }, { 1.3f, 2.5f } };
+    for (unsigned a = 0; a < 3u; a++) {
+        meters_vu_t v = *v7;
+        v.rev_counts_w = k[a].s;
+        for (unsigned d = 0; d < 5u; d++)
+            for (unsigned t = 0; t < 2u; t++) {
+                float lo = 99.0f, hi = 0.0f;
+                for (float r = METERS_VU_REST_LO; r <= METERS_VU_REST_HI; r += 1.0f)
+                    for (float o = -8.0f; o <= 8.0f; o += 8.0f) {       /* forward's own difference, any way */
+                        if (d == 2u && o != 0.0f) continue;
+                        const float from = vu_trips_from(&v, k[a].w, 113.0f - r, r, 113.0f - r + o, r + 4.0f * (float)d - 8.0f, t ? 3.0f : 2.0f);
+                        if (from < lo) lo = from;
+                        if (from > hi) hi = from;
+                    }
+                CHECK((lo > 1.4f || d == 4u) && hi <= most[d][t], "%.1f counts a watt, %.2f W, %+d counts, trip %u: from SWR %.2f to %.2f", (double)k[a].s, (double)k[a].w, 4 * (int)d - 8, t + 2u, (double)lo, (double)hi);
+                if (table) printf("  %4.1f counts a watt, %.2f W, reflected's rest %+d keyed, trip %u: acts from SWR %.2f to %.2f\n", (double)k[a].s, (double)k[a].w, 4 * (int)d - 8, t + 2u, (double)lo, (double)hi);
+            }
+        /* a key-up with no rest read, which nothing lets through: never later than with the right one, whatever the radio's rest */
+        for (float r = METERS_VU_REST_LO; r <= METERS_VU_REST_HI; r += 1.0f)
+            for (unsigned t = 2; t < 4u; t++)
+                CHECK(vu_trips_from(&v, k[a].w, 0.0f, 0.0f, r, r, (float)t) <= vu_trips_from(&v, k[a].w, r, r, r, r, (float)t) + 0.03f, "no rest, a real one of %f, trip %u", (double)r, t);
+    }
+}
+
 static void vu_rows_test(void)
 {
     vu_table_test();
@@ -1059,10 +1225,12 @@ static void vu_rows_test(void)
     meters_t m;
     const meters_vu_t *v2 = meters_vu_band(METERS_PMR171, 2u, 146520000u), *v7 = meters_vu_band(METERS_PMR171, 2u, 446000000u);
     CHECK(v2 && v7 && v2 != v7, "the two rows");
-    CHECK(!meters_vu_known(v2) && !meters_vu_known(v7) && !meters_vu_known(NULL), "known with no reflected reading");
+    CHECK(!meters_vu_known(v2) && meters_vu_known(v7) == (VU70_CHIP_REV_LINE > 0.0f) && !meters_vu_known(NULL), "known with no reflected reading");
+    CHECK(meters_vu_known(v7) || !(PMR171_VU_OPEN & VU_70_FM), "70 cm open: its reflected reading is in");
     meters_vu_t k = *v7;
     k.rev_counts_w = 30.0f;
     CHECK(meters_vu_known(&k), "both slopes in: known");
+    vu_rest_test(v7, v2, say_table);
     for (unsigned model = 0; model < 8; model++)
         for (unsigned va = 0; va < 8; va++)
             CHECK((meters_vu_band((uint8_t)model, (uint8_t)va, 146520000u) != NULL) == (model == METERS_PMR171 && va == 2u), "model %u variant %u", model, va);
@@ -1130,8 +1298,10 @@ static void vu_rows_test(void)
     CHECK(m.pwr.fwd_w < 1.0f, "HF with a row left over: %f", (double)m.pwr.fwd_w);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    (void)argv;
+    say_table = argc > 1;
     if (x1_shown() != 0) { printf("FAIL x1_shown\n"); return 1; }
     test_rx_window();
     test_temp_row();

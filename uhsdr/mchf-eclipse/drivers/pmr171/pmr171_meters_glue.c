@@ -157,6 +157,11 @@ int Pmr171Meters_VuKnown(uint32_t hz)
     return meters_vu_known(vu_row(hz));
 }
 
+int Pmr171Meters_VuRested(uint32_t hz)
+{
+    return meters_vu_rested(Pmr171Meters_State(), vu_row(hz));
+}
+
 float Pmr171Meters_SwrGateW(void)
 {
     return meters_swr_gate_w(&Pmr171Meters_State()->pwr);

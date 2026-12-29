@@ -202,6 +202,7 @@
   TX_CHECKS_MORE[80] = '70 cm sends the microphone\'s sound only: set the TX audio source to the microphone'; // vu-2m-numbers (firmware/txrefuse)
   TX_CHECKS_MORE[81] = '70 cm keys in narrow FM only: turn the 5 kHz deviation off'; // vu-2m-numbers (firmware/txrefuse)
   TX_CHECKS_MORE[83] = 'the Watt protection limit is under the least power this band sends: raise the limit, or use another band'; // vu-watts-3 (firmware/txrefuse)
+  TX_CHECKS_MORE[85] = 'the radio reads its power meter at rest first, about a second after a band change: wait, then press again. If it stays, another transmitter may be near, or the meter is faulty'; // vu-70fm-rest (firmware/txrefuse)
   TX_CHECKS_MORE[73] = 'the PTT command came too late: press again';
   // the text for a TX check code; a code with no text shows its number
   function txCheckText(code) { return TX_CHECKS[code] || TX_CHECKS_MORE[code] || 'check ' + code; }

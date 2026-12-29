@@ -24,11 +24,11 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 | Bit | Number, today | Row | Wrong high | Wrong low |
 |---|---|---|---|---|
 | 1 | `VU70_CHIP_REV_LINE`, 0 counts a watt | 13 | SWR reads low: **the trip comes late or never** | good antennas trip |
-| 1 | `VU70_CHIP_LEAST_W`, 3.0 W | 13, worked out | over 3.2 a level up could reach the 6 W stop | **SWR 2 doesn't show at the least power** |
-| 1 | `VU70_HZ_CHIP`, 432000000 Hz | 42 | a stretch stays shut that needn't | its lowest level is over 5 W there: key-ups end at the 6 W stop |
-| 1 | `VU70_HOLD`, 0 | 42 | 1 for nothing: 2.7 to 3 W stands, SWR 2 shows from about 2.1 | level 0 just under 3 W: level 1 follows, up to 5.4 W |
-| 1 | `VU70_EDGE_W`, 0 W: level 0 at `VU70_HZ_CHIP` itself | 42 | a stretch stays shut that needn't | key-ups at the edge end at the 6 W stop at 13.8 V |
-| 1 | `VU70_EDGE_HZ`, 0 Hz: the frequency `VU70_EDGE_W` and `VU70_FM_EDGE_DBM` were read at, typed in digits | 42 | the build stops unless it is `VU70_HZ_CHIP` | the same |
+| 1 | `VU70_CHIP_LEAST_W`, 3.0 W | 13, worked out | over 2.92 W 449.990 settles at level 2, 5.02 W: the build stops there until its stray signal is typed in | **SWR 2 doesn't show at the least power** |
+| 1 | `VU70_HZ_CHIP`, 435000000 Hz: in | 42 | a stretch stays shut that needn't | its lowest level is over 5 W there: key-ups end at the 6 W stop |
+| 1 | `VU70_HOLD`, 0: confirmed | 46 | 1 for nothing: 2.7 to 3 W stands, SWR 2 shows from about 2.1 | level 0 just under the least: level 1 follows, 4.7 W at 442 MHz (read) |
+| 1 | `VU70_EDGE_W`, 4.763 W: level 0 at `VU70_HZ_CHIP` itself: in | 42 | a stretch stays shut that needn't | key-ups at the edge end at the 6 W stop at 13.8 V |
+| 1 | `VU70_EDGE_HZ`, 435000000 Hz, in: the frequency `VU70_EDGE_W` and `VU70_FM_EDGE_DBM` were read at, typed in digits | 42 | the build stops unless it is `VU70_HZ_CHIP` | the same |
 | 2 | `VU2M_REV_LINE`, 0 counts a watt | 14 | as bit 1's | as bit 1's |
 | 2 | `VU2M_LEAST_W`, 2.0 W | 14, worked out | 79 ("too little power here") where the drive is short | as bit 1's |
 | 2 | `VU2M_TONES_READ`, 0 | 43 | sideband opens unseen | - |
@@ -47,10 +47,10 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 
 | Bit | Name | Row, watts | Ours | Stock's |
 |---|---|---|---|---|
-| 1 | `VU70_FM_EDGE_DBM` | 42, at `VU70_HZ_CHIP` itself, `VU70_EDGE_W` | **not read** | -11.0 (446.000, 6.8 W) |
-| 1 | `VU70_FM_LOW_DBM` | 42, above it to 440 MHz, about 4.85 | **not read** | -11.0 |
+| 1 | `VU70_FM_EDGE_DBM` | 42, at `VU70_HZ_CHIP` itself, 4.763 | -15.4 | -11.0 (446.000, 6.8 W) |
+| 1 | `VU70_FM_LOW_DBM` | 42, 440.000, 3.50 | -20.1 | -11.0 |
 | 1 | `VU70_FM_446_DBM` | 3, 446.000, 3.95 | -17.1 | -11.0 |
-| 1 | `VU70_FM_449_DBM` | 42, 449.990, at the level the radio settles on. Until read the list has `VU70_CHIP_LEAST_W` for its watts: the analyzer's replace it | **not read** | -11.0 |
+| 1 | `VU70_FM_449_DBM` | 45, 449.990, 2.92, where a least of 1.5 to 2.92 W settles (level 2, for a least over that: -15.9 at 5.02) | -19.6 | -11.0 |
 | 2 | `VU2M_SB_WEAK_DBM` | the three key-ups asked after row 42, 146.520, 0.32 | **not read** | +4.8 (146.520 USB) |
 | 2 | `VU2M_SB_1W_DBM`, `VU2M_SB_3W_DBM`, `VU2M_SB_5W_DBM` | 27 and 28 Dec, 146.520, 1.18, 2.99, 5.03 | +4.5, +2.5, -2.5 | +4.8 |
 | 2 | `VU2M_SB_LO_1W_DBM`, `VU2M_SB_LO_3W_DBM` | 44, 144.010, 1.2 and 3 | **not read** | +4.8 |
@@ -63,13 +63,13 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 ## 3. What the build doesn't wait for
 | What | Where | Row | What it decides |
 |---|---|---|---|
-| 2 m FM by the BK4819 itself | `vu_chip_w` (`txcarrier.c:317`, 0 W) and a row of its own in `vu_bands` | 30, 31 | a cleaner 2 m FM. At 9 to 11 W it needs the higher limits first (question 195) |
+| 2 m FM by the BK4819 itself | `vu_chip_w` (`txcarrier.c`, 0 W) and a row of its own in `vu_bands` | 30, 31 | a cleaner 2 m FM. At 9 to 11 W it needs the higher limits first (question 195) |
 | 70 cm's top end | `VU70_DRIVE_C`, `VU70_LAST_C` | 38 | the least at 449.990 (section 2) |
 | Each band's most power | `vu_tops`, `TXC_VU_TOP_W` 5, `TXC_VUF_AIM_W` 3.5, `TXC_VUF_TOP_W` 4.2, `TXC_VU_CAP_W` 6, `vu_watt_cap_w` 6, and curves past 5 W | the stock's and ours at 12.0 to 15.0 V | too high: over what the PA or a supply can give; too low: less than the stock |
 
 ## 4. The order on the day
 1. The step's numbers and stray signals go into `vu_bench.h`, with their rows. `make run-vuopen` in `firmware`: the made-up numbers still pass, a step that has all its own is keyed on them, and one that hasn't lists what it waits on.
-2. `PMR171_VU_OPEN` up by the step's bit. `test_vu_open_own` then runs the switch as it stands on the file's own numbers. In a copy with made-up numbers typed in, `make run-vuopen` passed with bit 1 and with bit 2. What fails then is what tells of the image as shipped: `test_keyup_ops`, `test_meters`, `test_txrefuse`, `test_txswitch_2m`, `test_txswitch_70`, `test_unknown_board`; with bit 2 also `test_spur`, `test_linktxoff_glue`, `test_tuneoff`, `test_txp_glue`, `test_txpolicy`. Those are changed to the new step, never dropped. With bit 4 the review tried it: `run-vuopen` passes, and seven programs fail, all on what the shipped image says: `test_keyup_ops`, `test_txp_glue`, `test_txpolicy`, `test_txrefuse`, `test_txswitch_2m`, `test_txswitch_70` and `test_unknown_board` (its shipped-image part alone: an unknown board is still refused). Eight others didn't build in that copy, with the switch at 0 either, for want of libraries.
+2. `PMR171_VU_OPEN` up by the step's bit. `test_vu_open_own` then runs the switch as it stands on the file's own numbers. In a copy with made-up numbers typed in, `make run-vuopen` passed with bit 1 and with bit 2. With bit 1 nothing fails since 29 Dec 2026: the tests of the image as shipped hold bit 1's answers beside today's ([vu-rows-29dec.md](vu-rows-29dec.md)). Before that, what told of the image as shipped failed: `test_keyup_ops`, `test_meters`, `test_txrefuse`, `test_txswitch_2m`, `test_txswitch_70`, `test_unknown_board`; with bit 2 also `test_spur`, `test_linktxoff_glue`, `test_tuneoff`, `test_txp_glue`, `test_txpolicy`. Those are changed to the new step, never dropped. With bit 4 the review tried it: `run-vuopen` passes, and seven programs fail, all on what the shipped image says: `test_keyup_ops`, `test_txp_glue`, `test_txpolicy`, `test_txrefuse`, `test_txswitch_2m`, `test_txswitch_70` and `test_unknown_board` (its shipped-image part alone: an unknown board is still refused). Eight others didn't build in that copy, with the switch at 0 either, for want of libraries.
 3. The words (vu-open-words.md), the transmit review, the firmware build and its merge check.
 4. **The step's own pull request stays unmerged until O1 to O3 have passed on the image of its own head.** They are the first proof that the SWR trip acts. O3 failing means the step goes back to off.
 5. The rest of section 5, then the second radio. The next step only after they pass.
@@ -81,11 +81,11 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 |---|---|---|
 | O1 | Before any RF: a PTT in each sound the step leaves shut, on both bands; with bit 1 narrow FM at 430.010 too | each refused with its own words, no RF |
 | O2 | The step's own sound (sideband: TUNE) at its two ends and middle, the least and the most watts, 3 s | within 10 % of the watts on the screen, never 6 W, no trip |
-| O3 | The 3:1 with the SWR trip at 2, at the least watts, then at the most, in the step's own mode | each trips within 1 s, and the PA is off. **Fails: back to off** |
+| O3 | The 3:1 with the SWR trip at 2, at the least watts, then at the most, in the step's own mode; then the trip at 3, the default, with a load over 3.1 on the VNA (a 3:1 itself may not trip) | each trips within 1 s, and the PA is off. **Fails: back to off** |
 | O4 | Watt protection at 2 W, then a key-up that needs more | refused, "watt limit 2W, needs 3W" on 70 cm |
 | O5 | The TX timer at 40 s, 70 cm, the PA's temperature written down | ends at 40 s |
 | O6 | Keyed, the dial across `VU70_HZ_CHIP` (bit 1) and to the other band | the key-up ends |
-| O7 | 13.8 V: O2 at the frequency that gives the most (`VU70_HZ_CHIP`, 430.010 or 147.990) | under 6 W |
+| O7 | 13.8 V: O2 at the frequency that gives the most (`VU70_HZ_CHIP`, 430.010 or 147.990). For bit 1 also 14.4 and 14.8 V at 435.000 | under 6 W, and the key-up goes on. If it ends, the edge goes up to 436 or 437 MHz, with its own watts and stray signal read |
 | O8 | Bits 2 and 4: speech, 3 s, with the wide sweep | no line stronger than the stock's strongest on that band |
 
 **Then on a second radio, on an antenna that reads under 2:** O1, O2 at the least watts, and one contact or a second receiver that hears a clean signal on each band. How far two radios differ is not known, and this is the first row that shows it.
@@ -98,7 +98,7 @@ Numbers in `firmware/meters/vu_bench.h`, lists in `vu_open.h`. The bench reads, 
 - **The second review's mends (28 Dec):** 24 of 24 broken copies caught, each mend undone alone. WSPR's and A-CALL's pre-checks for Hell got their tests from the third review.
 - **The third review's mends (29 Dec):** SSTV asks the band's own rule first, so with the switch at 0 it says 76's words on 2 m and 70's on 70 cm. A picture armed on HF and then tuned to where sideband is the microphone's alone is dropped with "SSTV dropped: mic only here", so the microphone keys; while the band is shut to every sound it stays armed, as before. A PTT within the main loop's one pass after the dial moved can still be refused once with 80. `VU70_EDGE_HZ`, the two tighter bounds and 449.990 on bit 1's list are in section 2. 11 of 11 broken copies caught, each mend undone alone (`feec58e82`).
 - **Still builds with a wrong number:** a wrong sign, the highest of several sweeps that scatter, and 70 cm's stock typed in too high. The review looks at the sweeps.
-- **Not checked:** which level the BK4819 settles on at 449.990. Level 0 gave 1.46 W there (row 4), under the least.
+- **449.990 settles at level 1,** 2.92 W, with a least of 1.5 to 2.92 W (row 45, `test_txcarrier`).
 
 ## 7. The bench image after its next merge of master
 Today's bench image isn't touched. Once its branch takes this one in, 70 cm is refused there (57), and so are FM by the IF path (70) and sideband from the computer (80): rows 14, 36 to 41, 43 and 44 can't key. It then needs three switches in its build: `PMR171_VU_CONFIRM` 3, `PMR171_VU_FM_IF` 1 and `PMR171_VU_SB_SOUND` 1. Two files conflict in that merge (the review's trial). They belong to the bench image alone, never to a release.

@@ -11,6 +11,8 @@
 #define ON(bit) ((PMR171_VU_OPEN & (bit)) != 0)
 
 static const txsw_row_t *row(void) { return txsw_row(TXSW_PMR171, 2u); }
+static int rested = 1;      /* vu-70fm-rest: the meter's own rest read on the band */
+int Pmr171Meters_VuRested(uint32_t hz) { (void)hz; return rested; }
 static const txc_vu_t *rule(uint32_t hz) { return txc_vu_row(6u, 2u, hz, Pmr171TxCarrier_VuNarrow(hz)); }
 /* as pmr171_txswitch_glue.c, pmr171_txpolicy_glue.c and the meters' glue have them (test_txrxswitch and test_txc_glue hold those) */
 static int Pmr171TxSwitch_VuRefused(uint32_t hz)
@@ -174,6 +176,38 @@ int main(void)
         if (word[i].bits >= 0 && word[i].bits != PMR171_VU_OPEN) continue;
         sound(word[i].s);
         CHECK(keys(by_line, word[i].hz, word[i].hz) == 0 && why == word[i].says, "%s at %u Hz says %u, not %u", snd[word[i].s].nm, (unsigned)word[i].hz, why, word[i].says);
+    }
+    /* vu-70fm-rest: with the meter's rest not read nothing keys on either band, by any way, and the open steps' own say so (85) */
+    for (unsigned r = 0; r < 2u; r++) {
+        rested = (int)r;
+        unsigned said = 0;
+        for (unsigned i = 0; i < AT; i++)
+            for (unsigned s = 0; s < N; s++)
+                for (unsigned w = 0; w < WAYS; w++) {
+                    sound(s);
+                    const int is = keys(way[w].ask, at[i], at[i]);
+                    CHECK(is == (r != 0u && may(at[i], s)) && (r != 0u || !may(at[i], s) || why == TXR_VU_REST), "rest read %u, %s, %s at %u Hz: %d, reason %u", r, way[w].nm, snd[s].nm, (unsigned)at[i], is, why);
+                    said += why == TXR_VU_REST && !is;
+                }
+        CHECK((said != 0u) == (r == 0u && PMR171_VU_OPEN != 0), "rest read %u: said %u times", r, said);
+        for (uint32_t h = 1800000u; h <= 54000000u; h += 100000u) { sound(USB); (void)keys(by_line, h, h); CHECK(why != TXR_VU_REST, "HF asks for V/UHF's rest"); }
+    }
+    /* with no ITU region picked the BK4819's own FM goes out at watts nobody has read: a region first (3); sideband by the IF path is as it was */
+    for (unsigned i = 0; i < AT; i++)
+        for (unsigned s = 0; s < N; s++) {
+            const int fm = s == FM && may(at[i], FM);
+            for (plan_v = 0; plan_v <= EEPROMCAL_PLAN_ITU3; plan_v++) {
+                sound(s);
+                const int is = keys(by_line, at[i], at[i]);
+                CHECK(is == (may(at[i], s) && (!fm || plan_v != EEPROMCAL_PLAN_ALL)) && (is || !fm || why == TXR_NO_REGION), "region %u, %s at %u Hz: %d, reason %u", plan_v, snd[s].nm, (unsigned)at[i], is, why);
+            }
+            plan_v = EEPROMCAL_PLAN_ITU2;
+        }
+    /* an own send in FM (an SSTV picture) reads one text over all of 70 cm, at every sum: it isn't the microphone's */
+    for (uint32_t h = 430000000u; h <= 450000000u; h += 5000u) {
+        sound(FM);
+        const uint8_t no = Pmr171TxCarrier_OwnNo(h);
+        CHECK(no == TXR_VU_MIC, "a send in FM at %u Hz: %u", (unsigned)h, no);
     }
     printf("vu ways, steps %d: %u keyed, %u refused, %u moves taken, %d failed\n", (int)PMR171_VU_OPEN, keyed, refused, moves, fails);
     return fails != 0;

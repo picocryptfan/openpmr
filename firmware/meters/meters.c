@@ -462,10 +462,71 @@ void meters_key(meters_t *m, bool keyed)
         m->keyed = keyed;
         meters_pwr_restart(m);
         m->vu_rev_n = m->vu_rev_at = 0;
+        m->vu_rest.tail = m->vu_rest.run = 0;
 #if PMR171_SWR_REST
         m->rest_tail = m->rest_run = 0;
 #endif
     }
+}
+
+bool meters_vu_rested(const meters_t *m, const meters_vu_t *v)
+{
+    return v != NULL && m->vu_rest.ok && m->vu_rest.band == v->lo_hz;
+}
+
+/* vu-70fm-rest: a result in receive, on the row's band or (v NULL) off V/UHF: the radio's own rest (METERS_VU_REST_LO) */
+static void vu_rest_track(meters_t *m, const meters_vu_t *v, float fwd_avg, float rev_avg)
+{
+    const uint32_t band = v != NULL ? v->lo_hz : 0u;
+    const float c[2] = { fwd_avg, rev_avg };
+    if (band != m->vu_rest.band) {
+        m->vu_rest.band = band;
+        m->vu_rest.ok = false;
+        m->vu_rest.tail = m->vu_rest.run = 0;
+    }
+    if (v == NULL)
+        return;
+    if (m->vu_rest.tail < METERS_VU_REST_TAIL) {
+        m->vu_rest.tail++;
+        return;
+    }
+    const bool first = m->vu_rest.run == 0u, last = ++m->vu_rest.run >= METERS_VU_REST_RUN;
+    bool good = true;
+    for (unsigned i = 0; i < 2u; i++) {
+        m->vu_rest.sum[i] = first ? c[i] : m->vu_rest.sum[i] + c[i];
+        if (m->vu_rest.run == METERS_VU_REST_RUN / 2u)
+            m->vu_rest.half[i] = m->vu_rest.sum[i];
+        good = good && c[i] >= METERS_VU_REST_LO - METERS_VU_REST_FAR && c[i] <= METERS_VU_REST_HI + METERS_VU_REST_FAR;
+        if (last) {
+            const float a = m->vu_rest.sum[i] / METERS_VU_REST_RUN, d = (m->vu_rest.sum[i] - 2.0f * m->vu_rest.half[i]) / (METERS_VU_REST_RUN / 2u);
+            good = good && a >= METERS_VU_REST_LO && a <= METERS_VU_REST_HI && d <= METERS_VU_REST_SPREAD && d >= -METERS_VU_REST_SPREAD;
+        }
+    }
+    if (!good) {
+        m->vu_rest.ok = false;
+        m->vu_rest.run = 0;
+        return;
+    }
+    if (!last)
+        return;
+    m->vu_rest.run = 0;
+    for (unsigned i = 0; i < 2u; i++) {
+        const float a = m->vu_rest.sum[i] / METERS_VU_REST_RUN;
+        if (!(m->vu_rest.least[i] > 0.0f) || a < m->vu_rest.least[i])
+            m->vu_rest.least[i] = a;
+        const float most = m->vu_rest.least[i] + METERS_VU_REST_OVER;
+        m->vu_rest.at[i] = a < most ? a : most;
+    }
+    m->vu_rest.ok = true;
+}
+
+/* a keyed count as the bench's radio would read it.  With no rest read (every key-up is refused then) the lowest any may have: too much
+ * reflected power, never too little.  In receive as it is */
+static float vu_over_rest(const meters_t *m, unsigned i, float count)
+{
+    if (!m->keyed)
+        return count;
+    return count - (meters_vu_rested(m, m->vu_row) ? m->vu_rest.at[i] : METERS_VU_REST_LO) + METERS_VU_REST;
 }
 
 /* vu-join: the reflected count a V/UHF result is worked out from (METERS_VU_REV_SURE) */
@@ -501,6 +562,10 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
              * stays lifted until a full result, and the result holds only reads after the failures */
             m->pwr_bad = true;
             meters_pwr_restart(m);
+            if (!m->keyed) {        /* a key-up under way keeps its own */
+                m->vu_rest.run = 0;
+                m->vu_rest.ok = false;
+            }
 #if PMR171_SWR_REST
             m->rest_run = 0;        /* what the detectors rest at is not known now */
             m->rest_ok = false;
@@ -512,10 +577,14 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     m->rev_sum += rev_count;
     if (++m->pwr_n < METERS_PWR_SAMPLES)
         return false;
-    const float fa = m->fwd_sum / METERS_PWR_SAMPLES, ra = m->rev_sum / METERS_PWR_SAMPLES;
+    const float fc = m->fwd_sum / METERS_PWR_SAMPLES, rc = m->rev_sum / METERS_PWR_SAMPLES;
+    if (!m->keyed)
+        vu_rest_track(m, m->vu ? m->vu_row : NULL, fc, rc);
     if (m->vu && m->vu_row != NULL) {       /* vu-drive: the row's own watts, one figure for the meter, the limit and the trip */
+        const float fa = vu_over_rest(m, 0, fc), ra = vu_over_rest(m, 1, rc);
         meters_power_vu(m->vu_row, m->b->swr_max, fa, vu_rev_use(m, fa, ra), &m->pwr);
-        m->pwr.rev_count = ra;              /* the key-up's record keeps the result's own */
+        m->pwr.fwd_count = fc;              /* the key-up's record keeps the result's own */
+        m->pwr.rev_count = rc;
         m->trip_swr = m->pwr.swr;           /* the trip takes every result */
         m->pwr.swr_none = m->vu_early || (ra < METERS_VU_REV_SURE && m->vu_rev_n < METERS_VU_REV_FIRST);
         if (m->pwr.swr_none)
@@ -533,6 +602,7 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         return true;
     }
     m->pwr.swr_none = false;
+    const float fa = fc, ra = rc;
     /* meter-fit-4 (review of #198, 6): the counts curve is an HF fit; at V/UHF (m->vu) the row's stock path */
     meters_board_t nb;
     const meters_board_t *b = m->b;

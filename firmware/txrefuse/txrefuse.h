@@ -68,6 +68,7 @@ typedef enum {
     TXR_VU_MIC = TXR_AT(80), /* vu-2m-numbers: 70 cm, FM from another sound than the microphone (TXC_NK_VU_MIC): 80 */
     TXR_VU_NARROW = TXR_AT(81), /* vu-2m-numbers: 70 cm, FM with the 5 kHz deviation (TXC_NK_VU_NARROW): 81 */
     TXR_VU_WATT = TXR_AT(83), /* vu-watts-3: 2 m or 70 cm, the user's Watt protection under the least that goes out there (txr_vu_watt): 83 */
+    TXR_VU_REST = TXR_AT(85), /* vu-70fm-rest: 2 m or 70 cm, the power meter's own rest not read there yet, not steady or out of its window (meters_vu_rested): 85 */
     TXR_COUNT
 } txr_reason_t;
 

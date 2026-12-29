@@ -614,7 +614,7 @@ void txpr_watt_text(const txpr_t *p, char *buf, unsigned n)
         return;
     /* fix-134-2: a reading not known on HF, or the pass's time out: no advice to lower or raise */
     const char *what = (p->watt_read_dw == TXPR_WATT_READ_NONE && (!p->watt_vu || p->watt_timed)) ? "TX OFF: WATT PROTECTION"
-                     : p->watt_vu ? "TX OFF: V/UHF CAP, LOWER POWER" : "TX OFF: LOWER PWR OR RAISE LIMIT";
+                     : p->watt_vu ? TXPR_WATT_VU_TEXT : "TX OFF: LOWER PWR OR RAISE LIMIT";
     if (p->watt_read_dw == TXPR_WATT_READ_NONE)   /* vu-uncal: never a made-up 99.9 W */
         snprintf(buf, n, "WATT READING NOT KNOWN > %u W\n%s", (unsigned)p->watt_limit, what);
     else
@@ -633,7 +633,8 @@ void txpr_one_line(const char *txt, char *buf, unsigned n)
     else if (strcmp(txt, TXPR_WATT_PASS_TEXT) == 0)
         snprintf(buf, n, "WATTS NOT KNOWN: LOWEST STEP ONLY");
     else if (strncmp(txt, trip, sizeof trip - 1u) == 0)
-        snprintf(buf, n, "WATT TRIP: %.*s, LOWER POWER", (int)(nl - txt - (long)(sizeof trip - 1u)), txt + sizeof trip - 1u);
+        snprintf(buf, n, "WATT TRIP: %.*s, %s", (int)(nl - txt - (long)(sizeof trip - 1u)), txt + sizeof trip - 1u,
+                 strcmp(nl + 1, TXPR_WATT_VU_TEXT) == 0 ? "V/UHF LIMIT" : "LOWER POWER");
     else
         snprintf(buf, n, "TX OFF: %.*s", (int)(nl - txt), txt);
 }

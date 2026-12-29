@@ -335,10 +335,12 @@ txpr_reason_t txpr_keyup(const txpr_t *p);   /* the last tick's answer */
 uint8_t txpr_duty_ahead(const txpr_t *p, uint32_t ms);
 const char   *txpr_text(txpr_reason_t r);    /* the status text, as the stock names it */
 /* The last watt trip's message, two lines split by '\n', each at most 32 characters:
- * "WATT PROTECTION: 24.3 W > 21 W" and "TX OFF: LOWER PWR OR RAISE LIMIT" (the V/UHF cap: "TX OFF: V/UHF CAP, LOWER POWER"). */
+ * "WATT PROTECTION: 24.3 W > 21 W" and "TX OFF: LOWER PWR OR RAISE LIMIT" (the V/UHF cap: TXPR_WATT_VU_TEXT). */
+/* vu-70fm-rest: it names no lower power: at 435 MHz the BK4819 is at its lowest level already */
+#define TXPR_WATT_VU_TEXT "TX OFF: OVER THE V/UHF LIMIT"
 void          txpr_watt_text(const txpr_t *p, char *buf, unsigned n);
 /* chan-draw-2: a status text for a page's one line, at most 47 characters: a two-line one shortened
- * ("WATT TRIP: 24.3 W > 21 W, LOWER POWER"), any other as it is. */
+ * ("WATT TRIP: 24.3 W > 21 W, LOWER POWER", or ", V/UHF LIMIT"), any other as it is. */
 void          txpr_one_line(const char *txt, char *buf, unsigned n);
 /* watt-protect: the watt protection's limit at freq_hz, W: the setting, at or under the row's V/UHF cap from
  * vu_from_hz and with the frequency unknown (0). A setting out of range or no row: TXPR_WATT_MIN (sooner, never later). */

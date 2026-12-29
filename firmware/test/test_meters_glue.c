@@ -692,7 +692,9 @@ static void t_vu_rows(void)
         pmr171_meter_scale = 200;
         ts.txrx_mode = TRX_MODE_RX;
         set_pwr(60, 62);
-        (void)updates(2 * METERS_PWR_SAMPLES);
+        CHECK(!Pmr171Meters_VuRested(dial_hz), "case %u: rested too soon", c);
+        (void)updates((METERS_VU_REST_TAIL + METERS_VU_REST_RUN + 1u) * METERS_PWR_SAMPLES);
+        CHECK(Pmr171Meters_VuRested(dial_hz) == (c == 0) && !Pmr171Meters_VuRested(446000000u) && !Pmr171Meters_VuRested(14200000u), "case %u: the rest", c);
         ts.txrx_mode = TRX_MODE_TX;
         meters_txlast_key(&pmr171_txlast, true, 1000, dial_hz, 25);
         /* the rise, then 10.4 W; a result can hold reads of both */
@@ -719,6 +721,7 @@ static void t_vu_rows(void)
 
 /* vu-join: 146.520 MHz as the bench read it: about 15 W from the first result, 10.4 W once settled.  The first
  * 250 ms are marked as settling, and give no SWR to show or keep; on 70 cm nothing waits */
+#define VU_REST_READS ((METERS_VU_REST_TAIL + METERS_VU_REST_RUN + 1u) * METERS_PWR_SAMPLES)     /* vu-70fm-rest: receive, until the rest is read */
 static void t_vu_settle(void)
 {
     const uint32_t was = dial_hz;
@@ -729,7 +732,7 @@ static void t_vu_settle(void)
         vu_if = c == 2;
         ts.txrx_mode = TRX_MODE_RX;
         set_pwr(60, 62);
-        (void)updates(2 * METERS_PWR_SAMPLES);
+        (void)updates(VU_REST_READS);
         ts.txrx_mode = TRX_MODE_TX;
         Pmr171TxProtect_DriveOn();
         const uint32_t t0 = now_ms;
@@ -769,7 +772,7 @@ static void t_vu_settle(void)
         dial_hz = at[c];
         ts.txrx_mode = TRX_MODE_RX;
         set_pwr(60, 62);
-        (void)updates(2 * METERS_PWR_SAMPLES);
+        (void)updates(VU_REST_READS);
         ts.txrx_mode = TRX_MODE_TX;
         Pmr171TxProtect_DriveOn();
         const uint32_t t0 = now_ms;

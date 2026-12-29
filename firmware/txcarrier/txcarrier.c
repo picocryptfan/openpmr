@@ -335,14 +335,19 @@ static const struct { uint8_t model, variant, band; float w; } vu_tops[] = {
     { 6u, 2u, TXC_VU_2M, 5.0f },
     { 6u, 2u, TXC_VU_70, 5.0f },
 };
-/* The watts the BK4819's own narrow FM gave at each of its levels, read near one frequency; 0: not read yet */
+/* The watts the BK4819's own narrow FM gave at each of its levels, read near one frequency; 0: not read yet.
+ * Read too, and left out, as the screen would offer watts no key-up settles at while the least is 2.92 W or under (TXC_VU_UP): 449.990's level 2,
+ * 5.02 W, and level 3, 6.53 (row 45); 442.000's level 1, 4.695 (row 46), whose level 0, about 3.0 W, isn't read */
 static const struct { uint8_t model, variant, band; uint32_t hz; float w; } vu_chip_w[] = {
     { 6u, 2u, TXC_VU_70, 430010000u, 5.45f },   /* level 0; vu-bench row 12, 26 Dec 2026.  Over the top: no narrow FM by it there (VU70_HZ_CHIP) */
-    { 6u, 2u, TXC_VU_70, 446000000u, 2.13f },   /* level 0, the same row */
+    { 6u, 2u, TXC_VU_70, 435000000u, 4.763f },  /* level 0; row 42, 28 Dec 2026 */
+    { 6u, 2u, TXC_VU_70, 440000000u, 3.50f },   /* level 0, the same row */
+    { 6u, 2u, TXC_VU_70, 446000000u, 2.13f },   /* level 0; row 12 */
     { 6u, 2u, TXC_VU_70, 446000000u, 3.86f },   /* level 1; docs/reports/vu-drive.md, as the next two */
     { 6u, 2u, TXC_VU_70, 446000000u, 5.7f },    /* level 2 */
     { 6u, 2u, TXC_VU_70, 446000000u, 6.9f },    /* level 3 */
-    { 6u, 2u, TXC_VU_70, 449990000u, 1.45f },   /* level 0; row 12.  The levels over it aren't read */
+    { 6u, 2u, TXC_VU_70, 449990000u, 1.45f },   /* level 0; row 12 */
+    { 6u, 2u, TXC_VU_70, 449990000u, 2.92f },   /* level 1; row 45, 28 Dec 2026 */
     { 6u, 2u, TXC_VU_2M, 146520000u, 0.0f },    /* WAITS on vu-bench-10's row 30 (question 195: 9 to 11 W, or a way under it) */
 };
 
@@ -868,9 +873,12 @@ txc_refuse_t txc_refused(const txc_in_t *in)
     {
         return TXC_NK_MODE;
     }
-    /* vu-open: FM by the IF path on 2 m and 70 cm, in no step; told as what stands in the way where narrow FM keys, else as the mode (70) */
+    /* vu-open: FM by the IF path on 2 m and 70 cm, in no step; told as what stands in the way where narrow FM keys, else as the mode (70).
+     * vu-70fm-rest: on 70 cm another sound than the microphone's is told so (80) from end to end, open or not: it is FM already */
     if (!PMR171_VU_FM_IF && in->vu_path == TXC_VU_IF && in->mode == TXC_FM)
     {
+        if (in->dsp_sound && in->dial_hz >= VU70_HZ_A)
+            return TXC_NK_VU_MIC;
         return !TXC_VU_70_CHIP_READY || in->dial_hz < VU70_HZ_CHIP ? TXC_NK_VU : in->dsp_sound ? TXC_NK_VU_MIC : TXC_NK_VU_NARROW;
     }
     /* and sideband there from any sound but the microphone's (80) */

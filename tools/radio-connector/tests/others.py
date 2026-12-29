@@ -167,6 +167,8 @@ def killed():
 def main():
     global bad
     alone()
+    offers = {s["id"]: s.get("suggest") for s in ABOUT["settings"]}
+    say("its settings, and the two that Dashboard has a list for", offers == {"model": "hamlib-radios", "port": "serial-ports", "speed": None, "more": None, "address": None}, offers)
     why({}, "No radio is chosen", "no settings: it says what to do")
     why({"model": "99999"}, "Hamlib can't open radio 99999", "a number that no radio has")
     why({"model": "3073", "port": "/dev/no-such-cable"}, "There is no /dev/no-such-cable", "a cable that isn't there")
