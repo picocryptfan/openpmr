@@ -885,7 +885,7 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
   #app #strip, body[data-view] #app #strip { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0; margin: 0; padding: 0; min-height: 6.25rem; background: var(--sheet); border: 0; border-radius: 0; border-bottom: 1px solid var(--edge); box-shadow: none; }
   #app #strip > * { align-self: center; }
   #app #strip .dial { padding: 0 var(--s4); } #app #dial { font: 600 clamp(2.5rem, 5.2vw, 4.25rem)/1 var(--tall); }
-  #app .scr-status { order: 5; flex: 0 0 auto; gap: 0; padding: 0; border: 0; } #app :is(#st-mode, #st-vfo, #st-filter, #st-pa, #st-bat) { display: none; }
+  #app .scr-status { order: 5; flex: 0 0 auto; gap: 0; margin: 0; padding: 0; border: 0; } #app :is(#st-mode, #st-vfo, #st-filter, #st-pa, #st-bat) { display: none; }
   #app #strip .tune { order: 2; gap: var(--s2); padding-right: var(--s3); }
   #app #strip .sheet-btns { order: 3; align-self: stretch; gap: 0; }
   #app #strip .sheet-btns button { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; height: auto; min-width: 5.5rem; padding: 0 var(--s3); border: 0; border-left: 1px solid var(--rule); background: none; font: 600 1.375rem var(--semi); }
@@ -1096,6 +1096,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   #app #strip .dial { padding: 0 var(--s2); } #app #strip .sheet-btns button { min-width: 0; padding: 0 var(--s2); font-size: 1.125rem; }
   #app #smeter { min-width: 6rem; padding: 0 var(--s2); } #app #strip > .slot { min-width: 0; padding: 0 var(--s2); }
 }
+@media (min-width: 64.0625rem) and (max-width: 76rem) { :root:not(.in-dash) #app #strip :is(.scr-status, .scr-sub:not(.split)) { display: none; } }   /* Radio's keys have them */
 @media (min-width: 40.0625rem) and (max-width: 52rem) and (orientation: landscape) { #app #strip #smeter { display: none; } }
 @media (min-width: 40.0625rem) and (max-width: 48rem) and (orientation: landscape) { #app #strip .unit { display: none; } }
 @media (min-width: 40.0625rem) and (max-width: 44rem) and (orientation: landscape) { body[data-view] #app #strip > .slot { display: none !important; } }

@@ -504,7 +504,7 @@ const SHEET = (n, step) => `(() => {
   }
   if (ours.some(s => s[0] === 1024)) {   // from 640 up nothing in the band stands on anything else
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
-    for (const w of [641, 700, 768, 853, 920, 960, 1100]) for (const h of [378, 1100]) {
+    for (const w of [641, 700, 768, 853, 920, 960, 1100, 1217, 1280]) for (const h of [378, 1100]) {
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
       for (const view of ['operate/receive', 'digital/ft8', 'digital/js8', 'digital/keyboard']) {
         await evaluate(`location.hash = '#${view}'`); await wait(120);
