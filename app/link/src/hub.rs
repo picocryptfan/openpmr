@@ -1707,6 +1707,13 @@ impl Hub {
     #[allow(dead_code)] // the connector's
     pub fn in_way(&self) -> Option<u8> { lock(&self.inner).in_the_way((self.clock)()) }
 
+    /// Whether a row of `STARTS_TX` is on, or None while the radio hasn't said: for a tuning that would let it begin.
+    #[allow(dead_code)] // the connector's
+    pub fn left_on(&self, row: u16) -> Option<bool> {
+        let g = lock(&self.inner);
+        if g.unknown.contains(&row) { None } else { Some(g.self_send.get(&row).map_or(false, |v| *v != 0)) }
+    }
+
     /// How many programs are connected to rigctld: with one there, a paired device gets no control.
     pub fn programs(&self, n: usize) { lock(&self.inner).programs = n; }
 

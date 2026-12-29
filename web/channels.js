@@ -70,6 +70,12 @@
     if (!inUse(c)) return '';
     return JSON.stringify(FIELDS.map(k => (k === 'watts_dw' ? c[k] || 0 : k === 'power_step' && c.watts_dw ? null : c[k] instanceof Uint8Array ? O.toHex(c[k]) : c[k] === undefined ? null : c[k])).concat(c.raw ? O.toHex(c.raw) : null));
   }
+  // A file's row for the channel the radio holds there: the radio's own when the row says the same, so it isn't a change. A row says
+  // 'none' for what this radio doesn't list (DCS on the PMR-171), and can't hold its raw bytes. Power 0 is a level, not none.
+  function overStored(c, now) {
+    const said = x => key(Object.assign(Object.fromEntries(Object.entries(x).filter(([k, v]) => k === 'power' || (v !== 0 && v !== ''))), { tx_hz: x.tx_hz || x.rx_hz, raw: undefined }));
+    return inUse(now) && said(c) === said(now) ? Object.assign({}, now) : c;
+  }
   // Channels first to first + count - 1. The radio answers for every one, empty ones too, so one that is missing was lost on the
   // way (seen twice in about 130 reads, 25 Dec 2026): it is asked for again, and never taken for an empty channel.
   async function readRange(session, first, count) {
@@ -118,7 +124,7 @@
     const out = { stored: [], errors: [] };
     for (const c of changed(stored, work)) {
       try { const b = await writeOne(session, c, proto, info); stored[c.index] = b; out.stored.push(b); }
-      catch (e) { out.errors.push({ index: c.index, error: M.refusal(e) }); }
+      catch (e) { if (e && e.held) { out.stopped = e.why; break; } out.errors.push({ index: c.index, error: M.refusal(e) }); }   // held (link.js): the next ones too
     }
     return out;
   }
@@ -421,7 +427,7 @@
     });
     return plan;
   }
-  const api = { readAll, readRange, writeOne, writeChanged, changed, bulkSet, move, insert, copy, clear, band, filter, sortBy, exportCsv,
+  const api = { readAll, readRange, writeOne, writeChanged, changed, overStored, bulkSet, move, insert, copy, clear, band, filter, sortBy, exportCsv,
     parseCsv, exportChirp, watts, powerValue, setPower, backup, restorePlan, changeText, notKept, crc32, inUse, COLUMNS, CHIRP_COLUMNS, dcs, dcsOf,
     steps, powerOptions, bulkPower, bulkPowerLabel, stepRange };
   root.OprotoChan = api;

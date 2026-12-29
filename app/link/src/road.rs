@@ -54,14 +54,20 @@ fn ticks(hub: &Arc<Hub>, stop: &Arc<AtomicBool>) -> Result<(), String> {
     })
 }
 
-/// The radio on this computer's cable. RTS then DTR are set before any byte (the RTS rule, docs/protocol.md §6.5). A
-/// pseudo-terminal, which is what a simulated radio has on Linux, has neither line.
-pub fn cable(path: &str, baud: u32, dtr: bool, rts: bool) -> Result<Road, String> {
+/// The port at `path`, and nobody else's while it is open. RTS then DTR are set before any byte (the RTS rule,
+/// docs/protocol.md §6.5). A pseudo-terminal, which is what a simulated radio has on Linux, has neither line.
+pub fn open_port(path: &str, baud: u32, dtr: bool, rts: bool) -> Result<Box<dyn serialport::SerialPort>, String> {
     let mut port = serialport::new(path, baud).timeout(Duration::from_millis(100)).open().map_err(|e| format!("{path}: {e}"))?;
-    if !path.starts_with("/dev/pts/") {
+    if !std::fs::canonicalize(path).map_or(false, |p| p.starts_with("/dev/pts")) {
         port.write_request_to_send(rts).map_err(|e| format!("{path}: RTS: {e}"))?;
         port.write_data_terminal_ready(dtr).map_err(|e| format!("{path}: DTR: {e}"))?;
     }
+    Ok(port)
+}
+
+/// The radio on this computer's cable.
+pub fn cable(path: &str, baud: u32, dtr: bool, rts: bool) -> Result<Road, String> {
+    let port = open_port(path, baud, dtr, rts)?;
     let reader = port.try_clone().map_err(|e| format!("{path}: {e}"))?;
     let port = Arc::new(Mutex::new(port));
     let w = port.clone();

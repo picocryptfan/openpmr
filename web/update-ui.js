@@ -86,6 +86,7 @@
     keptPlan = plan; if (window.pmrFwChoice) window.pmrFwChoice.refresh();
   }
   // ---- the serial update: the radio's own writer, over this page's link (serial-update.js) ----
+  const P = window.OprotoLink.PageTransport;
   let upd = null, updBusy = false, updStep = 'backup', stockFw = null;
   const serialPath = () => S.pathFor(session) === 'serial';
   const serialReady = () => !!upd && (serialPath() || (upd.waiting() && serialOpen()));
@@ -127,7 +128,8 @@
     updSay(text + ': ' + Math.round(100 * (d || 0) / (t || 1)) + '%');
   }
   const onStep = p => {
-    if (p.total) updProgress(STEP_WORDS[p.step], p.done, p.total);
+    if (p.why) { $('upd-progress').hidden = true; updSay(p.why); }
+    else if (p.total) updProgress(STEP_WORDS[p.step], p.done, p.total);
     else { $('upd-progress').hidden = true; updSay(p.step === 'confirm' && upd.job && upd.job.stock ? STOCK_CONFIRM : STEP_WORDS[p.step]); }
   };
   async function updRun(work) { updBusy = true; updDraw(); try { await work(); } finally { updBusy = false; update(); } }
@@ -138,6 +140,7 @@
       updSay('Backed up: ' + rec.name + ' is in your Downloads folder and kept in this browser' +
         (store.persistent ? '' : ' until the tab closes') + (rec.bootable ? '' : ' (not startable: ' + rec.why + ')') + '.');
       await drawKept();
+      if (fw && fw.ok) await upd.prepare(fw.img, { release: fw.release });
     } catch (e) { $('upd-progress').hidden = true; updSay('The backup failed: ' + e.message + '. Press "Back up again".'); }
   }
   async function updWrite(go) {
@@ -310,7 +313,9 @@
   I.openStore(window.indexedDB).then(async s => {
     store = s;
     upd = new S.SerialUpdate({ store: s, session: () => window.PmrRelink.updateSession(window, session), bluetooth, save: rec => link(rec).click(),
-      reconnect: window.PmrRelink.updateReconnect(window), hold: () => window.PmrRelink.hold() });
+      reconnect: window.PmrRelink.updateReconnect(window), hold: () => window.PmrRelink.hold(), door: () => P.firmware() });
+    // inside Dashboard: the connector carries on with an update that this page didn't start, or left
+    P.stray = m => { if (m.update && m.update.step && !updBusy) { updShow(true); updStep = 'write'; upd.job = null; updRun(() => updWrite(() => upd.follow(onStep, m))); } };
     await upd.load();
     await drawKept();                                    // the kept backups survive a closed tab
     if (upd.waiting()) {

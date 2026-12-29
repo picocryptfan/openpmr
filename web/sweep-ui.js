@@ -82,7 +82,7 @@
       li.appendChild(lab);
       for (const [text, fn] of [['Show', () => { cur = s; $('sweep-name').value = s.name || ''; show(); }], ['Download CSV', () => download(s)],
         ['Delete', () => { st.remove(s.id); compare.delete(s.id); saved(); draw(); say('Deleted ' + (s.name || 'the sweep') + '.'); }]]) {
-        const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.addEventListener('click', fn); li.appendChild(b);
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (text === 'Download CSV') b.className = 'saves'; b.addEventListener('click', fn); li.appendChild(b);
       }
       ul.appendChild(li);
     });

@@ -96,7 +96,7 @@ The lists and their sources are in [world-channels.md](../world-channels.md). Te
 
 ## Channels from a file
 
-Import on the Channels page reads a CSV saved by this app or by CHIRP into the table. Nothing goes to the radio until you write it.
+Import on the Channels page reads a CSV saved by this app or by CHIRP into the table. Nothing goes to the radio until you write it. A row that says what the radio already holds isn't a change, so only the rows you edited are written.
 
 The PMR-171 doesn't keep everything such a file can hold. A DCS code and a tuning step aren't written with a channel. Power is kept in watts up to 20 W or as a step, but not as another model's power level. After the import the page says what will be left out and for how many channels, and the list you check before writing says it beside each channel. Tested on a computer.
 
@@ -138,12 +138,29 @@ While a device is connected, every page of the app says who. Turn the knob or ch
 
 The app's page can run inside Dashboard. It connects by itself. What it shows depends on where the radio is.
 
-- **The radio on this computer's cable:** you can do nearly everything the app does. Change the radio's settings, change and write channels, set the power, RF gain, noise reduction, AGC, split, RIT and XIT, scan, start FT8 and JS8 decoding, set the clock and your own call and grid, receive pictures, and follow satellites. The front panel is a picture there: the pale keys are pressed at the radio.
+- **The radio on this computer's cable:** you can do nearly everything the app does. Change the radio's settings, change and write channels, set the power, RF gain, noise reduction, AGC, split, RIT and XIT, scan, start FT8 and JS8 decoding, set the clock and your own call and grid, receive pictures, and follow satellites. You can save and open files too: see below. The front panel is a picture there: the pale keys are pressed at the radio.
 - **The radio at home, from somewhere else:** you can listen, tune, set volume and squelch, and read FT8.
 
-Transmitting, the firmware update, encryption keys, spots, and saving or opening files don't work there yet. Use the app or the radio for those. Hold to transmit shows only as a Stop while the radio sends.
+Transmitting, the firmware update, encryption keys and spots don't work there yet. Use the app or the radio for those. Hold to transmit shows only as a Stop while the radio sends.
 
-Something left on at the radio may transmit by itself: the CW beacon, the APRS beacon, the KISS TNC, VOX or PTT by USB RTS. While one is on, nothing you change from Dashboard goes to the radio. A line says which one it is. **Turn it off** in that line turns it off; then make your change again. These, and RS-232 CAT, can be turned off from Dashboard but not on.
+**Files, with the radio on this computer's cable.** The same keys as in the app save and open the same files:
+
+- Channels: Export CSV, Export for CHIRP, Import CSV, Import repeater list, Back up and Restore. Once you have read the settings too, Back up puts them in the same file.
+- Settings: Back up and Restore.
+- Log: Export ADIF, Import ADIF, Export POTA and Export Cabrillo.
+- Pictures, SWR sweep and Satellites: save a picture, save and open a sweep, open a file of orbits.
+
+Dashboard asks where a saved file goes. This needs a Dashboard newer than its beta 8. With an older one these keys are hidden, and a line says so.
+
+A restore shows what it will change and waits for your tap. Nothing is written while the radio transmits, or while something left on may transmit by itself: the page says why. Open the file again after that. A settings file can't turn on there what lets the radio transmit by itself, such as VOX or a beacon: the page names what it left out. If the connection is lost, channel changes you haven't written are gone, and a line says how many.
+
+Something left on at the radio may transmit by itself: the CW beacon, the APRS beacon, the KISS TNC, VOX or PTT by USB RTS. While one is on, nothing you change on this page goes to the radio. A line says which one it is. **Turn it off** in that line turns it off; then make your change again. These, and RS-232 CAT, can be turned off from Dashboard but not on.
+
+On Dashboard's own Radio page you can still tune while one is on, but not to where it would begin to send: to FM with the APRS beacon or the KISS TNC on, to CW with the CW beacon on, or from CW or data to a voice mode with VOX on. Dashboard then says which one it is.
+
+Hold to talk on that page is refused while the radio would send on another frequency than the one shown, as with split, XIT or a repeater's shift. Send from the radio then.
+
+Writing channels, clearing or replacing stored things, restarting the radio, and changing TX lock, TX range or Watt protection need a finger on the key; the Enter key alone doesn't do it. A setting that is newer than the app in Dashboard can be read there but not changed.
 
 ## Other programs: the hub and rigctld
 

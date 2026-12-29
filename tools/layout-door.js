@@ -7,7 +7,7 @@
 // LISTS, HAND, REMOTE_CAPS: page.rs and hub.rs. Model 1, board 0 is the pretended radio's: one we have no front panel for.
 'use strict';
 const door = () => {
-  const root = window, d = { onmessage: null, onback: null };
+  const root = window, d = { onmessage: null, onback: null, files: true };   // files: a newer Dashboard's word; from away the page shows none all the same
   let radio = null, dec = null, open = false;
   const say = m => setTimeout(() => { if (d.onmessage) d.onmessage(m); }, 0);
   const b64 = b => { let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); };
@@ -34,7 +34,7 @@ const door = () => {
     if (f.type === T.TEXT_SEND) return p[1] === O.TS.CLEAR ? null : [O.Err.NOT_ON_LINK, 2];
     if (f.type === T.KEY) return [O.Err.NOT_ON_LINK, 2];
     if (set && SELF.concat(16822).includes(u16)) return f.type === T.SET_VALUE && !(p[2] | p[3] | p[4] | p[5]) ? null : [O.Err.NOT_ON_LINK, 2];
-    if (!set && ![T.STATE_SET, T.MEM_SET, T.CHAN_SET, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.JS8_CTL, T.VFO_CTL, T.SCAN_CTL, T.SAT_SET, T.SAT_CTL].includes(f.type)) return null;
+    if (!set && ![T.STATE_SET, T.MEM_SET, T.CHAN_SET, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.JS8_CTL, T.VFO_CTL, T.SCAN_CTL, T.SAT_SET, T.SAT_CTL, T.TIME_SET, T.LOG_ADD, T.SAT_CLEAR, T.TUNER_MEM_CLEAR, T.RESTART].includes(f.type)) return null;
     const on = SELF.findIndex(i => { const m = radio.menu.find(x => x.item === i); return !!m && !!m.value; });
     return on < 0 ? null : [O.Err.BUSY, 0xE8 + on];
   };

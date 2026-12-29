@@ -34,7 +34,7 @@
       const c = document.createElement('canvas'), cap = document.createElement('span');   // the gallery: a picture each
       paint(c, r); c.setAttribute('aria-label', r.name + ' picture');
       cap.textContent = new Date(r.time).toLocaleString() + ', ' + r.name + ', ' + r.rowsIn + ' of ' + r.rows + ' rows ';
-      const s = document.createElement('button'); s.textContent = 'PNG'; s.onclick = () => png(r, fname(r));
+      const s = document.createElement('button'); s.textContent = 'PNG'; s.className = 'saves'; s.onclick = () => png(r, fname(r));
       const d = document.createElement('button'); d.textContent = 'Delete'; d.onclick = async () => { await store.remove(r.id); listSaved(); };
       li.append(c, cap, s, ' ', d); ul.append(li);
     }

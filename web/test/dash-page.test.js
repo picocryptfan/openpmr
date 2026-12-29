@@ -129,13 +129,17 @@ test('a change held back by something left on says what it is and what turns it 
   for (detail = 0xE8; detail <= 0xEC; detail++) await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), /on and may transmit by itself, so nothing was changed/);
   assert.deepEqual(left.map(l => [l.item, l.key]), rows.map(r => [r, 'Turn it off']));
   detail = 0xE5;
-  await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), /sending/);
+  await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), e => e.held === true && /sending/.test(e.message));   // held: a restore stops at it
   assert.equal(left[5].stop, true);
   detail = 0xE4;
   await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), /Not known yet/);
   assert.equal(left[6].key, undefined);
+  detail = 0xEB;   // the page's clock goes by itself every 30 s: its refusal is nobody's change, so no line
+  const n = left.length;
+  con.frame(T.ERROR, 9, { code: O.Err.BUSY, about_type: T.TIME_SET, about_seq: 9, detail });
+  assert.equal(left.length, n);
   detail = 0;   // the radio's own "busy" is no such thing
-  await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), /The radio refused/);
+  await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), e => !e.held && /The radio refused/.test(e.message));
   assert.equal(left.length, 7);
   await s.close();
 });

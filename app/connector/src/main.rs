@@ -9,6 +9,7 @@
 // list for paired devices (hub::remote_rule), and over the line the computer at home holds it to the same one.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod firmware;
 mod page;
 
 use openpmr_link::{hub, remote, rigctld, road, serial, sound};
@@ -48,7 +49,7 @@ struct Model {
     sends: &'static [[u32; 2]],
 }
 const MODELS: &[Model] = &[Model {
-    id: 1,
+    id: 6, // FW_MODEL_PMR171 (firmware/fwwriter/fwwriter.h)
     name: "PMR-171",
     maker: "Guohe",
     hears: &[[100_000, 2_000_000_000]],
@@ -80,6 +81,9 @@ enum Ev {
     /// A frame for our own page's client at the hub (page.rs).
     Page(u32, Frame),
     Lost(u32),
+    /// The radio's firmware is being written (firmware.rs): how far it is, and how it ended.
+    Step(openpmr_link::update::Step),
+    Wrote(openpmr_link::update::End),
 }
 
 /// Lines for Dashboard, written by a thread of their own. When it reads too slowly, streams are dropped, nothing else.
@@ -222,6 +226,8 @@ struct Key {
 #[derive(Default, Clone, PartialEq)]
 struct Now {
     hz: u32,
+    /// Where a key-up sends: with split, XIT or a repeater's shift it isn't `hz`.
+    tx: u32,
     mode: usize,
     width: u16,
     sending: bool,
@@ -283,6 +289,7 @@ struct Con {
     line: String,
     seq: u8,
     page: page::Page,
+    firm: firmware::Firm,
 }
 
 fn at() -> f64 { (SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as f64) / 1000.0 }
@@ -309,7 +316,7 @@ impl Con {
         Con {
             out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, why: String::new(), done: None,
             want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, sound_no: None, sound_again: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None, off_first: false,
-            ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0, page: page::Page::default(),
+            ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0, page: page::Page::default(), firm: firmware::Firm::default(),
         }
     }
     fn tell(&self, v: Value) { self.out.put(false, &v) }
@@ -399,6 +406,9 @@ impl Con {
     fn open(&mut self) {
         self.gen += 1;
         self.try_at = None;
+        if self.firm_first() {
+            return;
+        }
         let (gen, set, tx, listen) = (self.gen, self.set.clone(), self.tx.clone(), self.listen);
         std::thread::spawn(move || {
             let up = match open(&set) {
@@ -594,6 +604,9 @@ impl Con {
                 u.ack = p.to_vec();
                 u.control = p[10] == CONTROL;
                 self.try_at = None;
+                if openpmr_link::update::Radio::read(p).map_or(false, |r| r.updater()) {
+                    return self.firm_waits();
+                }
                 if self.may_send() {
                     self.ask_control(); // before all else: the radio answers in turn, so a press that comes on its first state finds it
                 }
@@ -605,7 +618,7 @@ impl Con {
             }
             t::STATE if p.len() >= 12 => {
                 let ours = self.settled(t::STATE_SET, f.seq);
-                let new = Now { hz: u32le(p, 0), mode: p[8] as usize, width: u16le(p, 10), sending: p[9] & 1 != 0 };
+                let new = Now { hz: u32le(p, 0), tx: u32le(p, 4), mode: p[8] as usize, width: u16le(p, 10), sending: p[9] & 1 != 0 };
                 let Some(u) = &mut self.up else { return };
                 if u.ack.is_empty() {
                     return;
@@ -919,9 +932,26 @@ impl Con {
             None | Some(Value::Null) => None,
             Some(w) => Some(w.as_f64().filter(|w| (50.0..=20_000.0).contains(w)).ok_or("The radio has no filter of that width.")? as u16),
         };
+        if let Some(no) = self.now().and_then(|n| self.frees(n.mode, mode.map_or(n.mode, usize::from))) {
+            let why = self.placed(hub::busy(no));
+            self.answer(id, Some(&why));
+            return Ok(());
+        }
         let p = hub::state_set(&rigctld::SetFields { rx_hz: Some(hz as u32), mode, filter_hz, ..Default::default() });
         self.change(id, t::STATE_SET, p, Some(hz as u32));
         Ok(())
+    }
+    /// On this computer's own cable: what was left on and could begin to send by a tuning from mode `was` to `to`, as ERROR 7's
+    /// detail. The CW beacon sends in CW alone, the APRS beacon in FM on a quiet channel, so there any tuning can free
+    /// them; the KISS TNC in FM; VOX in the voice modes. Over the line, and with --listen-only, the hub that takes the change
+    /// holds it back itself.
+    fn frees(&self, was: usize, to: usize) -> Option<u8> {
+        let hub = &self.up.as_ref().filter(|_| self.whole())?.road.hub;
+        let (cw, fm, voice) = (|m| m == 2 || m == 3, |m| m == 5, |m: usize| matches!(m, 0 | 1 | 4 | 5));
+        let may = [cw(to), fm(to), fm(to) && !fm(was), !cw(to) && !voice(was)]; // in STARTS_TX's order
+        let rows = || hub::STARTS_TX.iter().zip(may).enumerate().filter(|(_, (_, m))| *m).map(|(i, (row, _))| (i as u8, hub.left_on(*row)));
+        let on = rows().find(|r| r.1 == Some(true)).map(|r| hub::why::ROW + r.0);
+        on.or_else(|| rows().any(|r| r.1.is_none()).then_some(hub::why::NOT_KNOWN))
     }
     fn set_row(&mut self, m: &Value, id: Option<i64>) -> Result<(), &'static str> {
         let name = m.get("control").and_then(Value::as_str).ok_or(WRONG)?;
@@ -961,7 +991,15 @@ impl Con {
         if self.key.is_some() || self.now().map_or(true, |n| n.sending) {
             return Err("The radio is sending already.");
         }
-        if !inside(self.model().sends, self.now().map_or(0, |n| n.hz)) {
+        let (hz, tx) = self.now().map_or((0, 0), |n| (n.hz, n.tx));
+        if tx != hz {
+            // Dashboard shows `hz` alone, so a press would go out where the person can't see it
+            let mhz = |hz: u32| if hz % 1000 == 0 { format!("{:.3}", hz as f64 / 1e6) } else { format!("{:.6}", hz as f64 / 1e6) };
+            let why = format!("The radio would send on {} MHz, not on the {} MHz shown here. Turn split, XIT or the shift off, or send from the radio.", mhz(tx), mhz(hz));
+            self.answer(id, Some(&why));
+            return Ok(false);
+        }
+        if !inside(self.model().sends, tx) {
             return Err("The radio can't send on this frequency.");
         }
         if !self.up.as_ref().map_or(false, |u| u.control) {
@@ -989,22 +1027,25 @@ impl Con {
             self.send(t::PTT, &[0]);
         }
     }
-    /// Ends whatever is sent, whoever started it. Over the line, and with --listen-only, one PTT off goes out: the one frame
-    /// of that kind on a paired device's list. The hub at the radio does the rest, and only the radio's own word that it is
-    /// off answers this. With nothing sent, or no line, it is answered at once.
+    /// Ends whatever is sent, whoever started it, and whatever goes on by itself between two sends: it goes out whether or not
+    /// the radio is known to send now. Over the line, and with --listen-only, that is one PTT off: the one frame of that kind
+    /// on a paired device's list. The hub at the radio does the rest, and only the radio's own word that it is off answers
+    /// this. With nothing sent, or no line, it is answered at once.
     fn stop(&mut self, id: Option<i64>) {
         let sending = self.now().map_or(false, |n| n.sending);
-        if self.may_send() && self.up.is_some() && (sending || self.key.is_some()) {
-            self.unkey("stop");
-            self.word = Some("stop");
+        if self.may_send() {
+            if sending || self.key.is_some() {
+                self.unkey("stop");
+                self.word = Some("stop");
+            }
             for (ty, p) in hub::stops() {
                 self.send(ty, &p);
             }
-        }
-        if sending && !self.may_send() {
-            self.stopping.push((id, Instant::now() + ANSWER));
+        } else {
             self.send(t::PTT, &[0]);
-            return;
+            if sending {
+                return self.stopping.push((id, Instant::now() + ANSWER));
+            }
         }
         self.answer(id, None);
         if !sending {
@@ -1043,6 +1084,22 @@ impl Con {
             self.say_state();
         }
         self.page_flush(false);
+        self.firm_tick();
+    }
+
+    /// A firmware that is being written is finished, though whoever asked for it is gone. Nothing else goes on.
+    fn run_out(&mut self, rx: &Receiver<Ev>) {
+        self.firm_leave();
+        let end = Instant::now() + firmware::ALONE;
+        while self.flashing() && Instant::now() < end {
+            match rx.recv_timeout(Duration::from_millis(20)) {
+                Ok(Ev::Say(m)) if m.get("type").and_then(Value::as_str) == Some("ping") => self.say(&m),
+                Ok(Ev::Step(s)) => self.firm_step(s),
+                Ok(Ev::Wrote(_)) => return self.tell(json!({"type": "busy", "on": false})),
+                _ => {}
+            }
+            self.firm_tick();
+        }
     }
 
     fn run(&mut self, rx: &Receiver<Ev>) -> i32 {
@@ -1061,6 +1118,8 @@ impl Con {
                 Ok(Ev::Down(g, f)) if g == self.gen => self.down(f),
                 Ok(Ev::Frame(g, f)) if g == self.gen => self.frame(f),
                 Ok(Ev::Page(g, f)) if g == self.gen => self.page_own(&f),
+                Ok(Ev::Step(s)) => self.firm_step(s),
+                Ok(Ev::Wrote(e)) => self.firm_over(e),
                 Ok(Ev::Lost(g)) if g == self.gen && self.up.is_some() => {
                     let f = self.up.as_ref().and_then(|u| u.road.end.lock().unwrap().clone());
                     self.down(f.unwrap_or_else(|| later(road::BROKE)));
@@ -1072,6 +1131,7 @@ impl Con {
                 break; // on purpose: Dashboard starts it again when a person wants it
             }
         }
+        self.run_out(rx);
         if let Some(u) = self.up.take() {
             let hub: Arc<Hub> = u.road.hub; // its close unkeys, says BYE and lets the port go
             let (tx, rx) = channel();
@@ -1086,6 +1146,8 @@ impl Con {
         code
     }
 }
+/// With the commit it was built from (build.rs); pack.sh reads it out of the file too, whose program may be another computer's.
+const VERSION: &str = concat!("openpmr-connector ", env!("CARGO_PKG_VERSION"), " from ", env!("OPENPMR_COMMIT"), ".");
 const SILENT: &str = "The radio does not answer. Does it run OpenPMR's own firmware?";
 
 fn hello() -> Vec<u8> {
@@ -1096,7 +1158,8 @@ fn hello() -> Vec<u8> {
 }
 
 /// SIGTERM, SIGINT and SIGHUP come as `Ev::End`. Call it before any thread starts: they are held back in all of them. If
-/// the loop hangs, the program ends all the same 4 s later, and the radio's own rule ends what it sends.
+/// the loop hangs, the program ends all the same 4 s later, and the radio's own rule ends what it sends. A firmware that is
+/// being written is finished first, `firmware::ALONE` at the longest; how long the system waits is the system's.
 #[cfg(target_os = "linux")]
 fn ends(tx: Sender<Ev>) {
     let mut set: libc::sigset_t = unsafe { std::mem::zeroed() };
@@ -1115,6 +1178,11 @@ fn ends(tx: Sender<Ev>) {
         if unsafe { libc::sigwait(&set, &mut s) } == 0 {
             let _ = tx.send(Ev::End(s));
             std::thread::sleep(Duration::from_secs(4));
+            let end = Instant::now() + firmware::ALONE;
+            while firmware::FLASHING.load(std::sync::atomic::Ordering::Relaxed) && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            std::thread::sleep(Duration::from_secs(1)); // the loop's own way out
             unsafe { libc::_exit(128 + s) }
         }
     });
@@ -1125,7 +1193,7 @@ fn ends(_: Sender<Ev>) {}
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version") {
-        println!("openpmr-connector {}", env!("CARGO_PKG_VERSION"));
+        println!("{VERSION}");
         return;
     }
     let (tx, rx) = channel();

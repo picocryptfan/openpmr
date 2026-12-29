@@ -79,7 +79,7 @@
         for (const [, label, v] of f.fields) dl.append(el('dt', '', label), el('dd', '', v));
         d.append(dl);
       } else d.append(el('pre', '', r.text));
-      const b = el('button', '', 'Save file'); b.type = 'button'; b.dataset.k = k;
+      const b = el('button', 'saves', 'Save file'); b.type = 'button'; b.dataset.k = k;
       d.append(b); box.append(d);
     }
     if (!got.length) box.append(el('p', '', 'No forms received yet.'));

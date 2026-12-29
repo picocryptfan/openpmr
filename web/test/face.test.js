@@ -235,7 +235,7 @@ function appPtt(st) {
   const lines = app.split('\n').filter(l => /^ {2}let pttHeld\b/.test(l) || /^ {2}window\.pmrPtt = /.test(l) ||
     /^ {2}for \(const ev of .*\) document\.addEventListener\(ev, pttPointerEnd\);/.test(l));
   assert.ok(lines.some(l => /window\.pmrPtt = /.test(l)), 'window.pmrPtt in app.js');
-  const fns = ['stopFirst', 'pressPtt', 'releasePtt', 'bindPtt'].map(n => fn(n, true)).concat(['letGoPanelPtt', 'pttPointerEnd'].map(n => fn(n, false)));
+  const fns = ['ownPtt', 'stopFirst', 'pressPtt', 'releasePtt', 'bindPtt'].map(n => fn(n, true)).concat(['letGoPanelPtt', 'pttPointerEnd'].map(n => fn(n, false)));
   vm.runInContext(fns.concat(lines).join('\n') + '\nthis.bindPtt = bindPtt;', ctx);
   ctx.docFire = (t, ev) => (docOn[t] || []).forEach(f => f(Object.assign({ type: t, pointerId: 1 }, ev)));
   return ctx;

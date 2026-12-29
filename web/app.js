@@ -162,7 +162,7 @@
       } else if (inDash) {
         transport = new PageTransport();
         transport.onWait = transport.onSay = say;
-        transport.onWhole = w => { document.documentElement.classList.toggle('dash-whole', w); $('sweep').hidden = !w; window.PmrNav.dash(w); };
+        transport.onWhole = w => { document.documentElement.classList.toggle('dash-whole', w); document.documentElement.classList.toggle('dash-files', w && window.radioPage.files === true); $('sweep').hidden = !w; window.PmrNav.dash(w); };
         lastPort = transport.port;
         demo = null;
       } else if (native) {
@@ -797,7 +797,9 @@
   let stopLine = '', stopNote = '', stopNo = 0;
   const stopShown = () => [stopLine, stopNote].filter(Boolean).join(' ');
   function stopSay(line) { stopLine = line; ui['ptt-why'].textContent = stopShown(); }
-  txHub.listen(showPttButton).source('ptt', () => { releasePtt(); return true; });
+  // false: PTT_STATE tells of a key-up that isn't this page's, but another program's or Dashboard's
+  function ownPtt() { return !session || !session.keep || session.keep.held; }
+  txHub.listen(showPttButton).source('ptt', () => { if (!ownPtt()) return session.connected && session.stopAny(); releasePtt(); return true; });
   txHub.link = () => session;   // stop-takes-back: a start still waiting in the session's queue counts, and the stop takes it back
   txHub.source('remote', () => !!(session && session.connected) && session.stopAny());   // what this page didn't start
   function oneStop() { stopLine = stopNote = ''; stopNo++; txHub.stop(); releasePtt(); }
@@ -827,7 +829,7 @@
   });
   // a press while something other than held PTT sends is a stop, never a key-up. The CW queue's end by the page's clock
   // reaches the hub only on its 50 ms timer, so it is read again first: a send that has just ended is not stopped.
-  function stopFirst() { cwShowQueue(); const c = txHub.current(); if (!c || c.id === 'ptt') return false; oneStop(); return true; }
+  function stopFirst() { cwShowQueue(); const c = txHub.current(); if (!c || (c.id === 'ptt' && ownPtt())) return false; oneStop(); return true; }
   function pressPtt() {
     pttClient = false;
     if (!control() || !session.pttOn()) return;
@@ -839,8 +841,9 @@
   function releasePtt() {
     pttClient = false;
     pttHeld = null;
+    const own = ownPtt();
     if (session) session.pttOff();
-    txHub.report('ptt', false);
+    if (own) txHub.report('ptt', false);   // another's key-up ends when the radio says so
   }
   function showPtt(p) {
     txHub.report('ptt', !!p.on);
@@ -985,11 +988,17 @@
   function chLink(ack) {
     if (!ack) { ch.read.disabled = true; return; }
     chRadio = { model: ack.model, variant: ack.variant };
+    let gone = 0;
+    if (inDash) {   // the page stays while Dashboard goes to another radio: one radio's channels are never written to the next
+      gone = C.changed(chStored, chWork).length;
+      chStored = []; chWork = []; chSel.clear(); chErrors([]); chPending = null;
+      ch.table.hidden = ch.tools.hidden = ch.plan.hidden = true;
+    }
     const chans = session.has(O.Cap.CHANNELS), mems = session.has(O.Cap.MEMORIES);
     ch.read.disabled = !chans && !mems;
-    chSay(chans ? inDash && !wholeDash() ? 'Read the channels to see them here. They are changed at the radio or in the OpenPMR app.' : 'Read the channels to see and edit them here. Writing to the radio needs control.'
+    chSay((gone ? gone + (gone === 1 ? ' change' : ' changes') + ' not yet written ' + (gone === 1 ? 'is' : 'are') + ' gone: the connection was lost, and this page can\'t tell whether this is the same radio. ' : '') + (chans ? inDash && !wholeDash() ? 'Read the channels to see them here. They are changed at the radio or in the OpenPMR app.' : 'Read the channels to see and edit them here. Writing to the radio needs control.'
       : mems ? 'This radio’s firmware has no channel messages (protocol 1.1, capability bit 9): you can read its memories and export them as CSV, nothing more.'
-        : 'This radio’s firmware has neither channel nor memory messages, so there is nothing to read.');
+        : 'This radio’s firmware has neither channel nor memory messages, so there is nothing to read.'));
   }
   ch.read.addEventListener('click', async () => {
     ch.read.disabled = true;
@@ -1100,8 +1109,10 @@
     for (const b of out.stored) chWork[b.index] = clone(b);
     chErrors(out.errors.map(x => 'Channel ' + x.index + ': ' + x.error));
     chShow();
+    if (out.stopped && !out.stored.length) { chSay(out.stopped + ' Your changes are still in the table.'); return; }
     chSay('Wrote ' + out.stored.length + ' channel' + (out.stored.length === 1 ? '' : 's')
-      + (out.errors.length ? '; the radio refused ' + out.errors.length + ', listed below with the reason.' : '.'));
+      + (out.errors.length ? '; the radio refused ' + out.errors.length + ', listed below with the reason.' : '.')
+      + (out.stopped ? ' Then it stopped, as the radio sends or may send by itself. The rest is still in the table.' : ''));
   }
   ch.write.addEventListener('click', () => {
     const list = C.changed(chStored, chWork);
@@ -1137,7 +1148,7 @@
     ch.import.value = '';
     if (!file) return;
     const rows = C.parseCsv(await file.text(), chInfo, state), good = rows.filter(r => r.chan), bad = rows.filter(r => r.error);
-    for (const r of good) chWork[r.chan.index] = r.chan;
+    for (const r of good) chWork[r.chan.index] = C.overStored(r.chan, chStored[r.chan.index]);
     chErrors(bad.map(r => 'Line ' + r.line + ': ' + r.error));
     chShow();
     chSay('Put ' + good.length + ' of ' + rows.length + ' rows in the table' + (bad.length ? '; the rows that failed are listed with the reason' : '')
