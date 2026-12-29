@@ -27,6 +27,9 @@ fn settings(first: Vec<SocketAddrV4>) -> Config {
 }
 
 pub struct Lookup(AsyncDht);
+/// So many nodes start the library, those that answered last. It asks all it was started with again in every walk until it
+/// knows as many others: each costs about 1 kB, and the answers of 180 at once are more than a socket holds.
+pub const FIRST: usize = 16;
 /// So many of the new nodes start the day's library, which asks them all again in every walk until it knows more.
 const FRESH: usize = 16;
 
@@ -50,8 +53,17 @@ impl Lookup {
     /// are asked for a place that means nothing, and only nodes that they name ever hear of today's. Where they name too
     /// few (a network of a few nodes), they have to do.
     pub async fn start_fresh(ok: &Allowed, known: &[SocketAddrV4]) -> io::Result<Lookup> {
-        let a = Lookup::start(ok, known).await?;
-        let _ = tokio::time::timeout(Duration::from_secs(8), a.0.bootstrapped()).await;
+        let known: Vec<SocketAddrV4> = known.iter().copied().filter(|a| outside(*a)).collect();
+        let mut a = Lookup::start(ok, &known[..known.len().min(FIRST)]).await?;
+        let up = |a: &Lookup| {
+            let a = a.0.clone();
+            async move { tokio::time::timeout(Duration::from_secs(8), a.bootstrapped()).await.unwrap_or(false) }
+        };
+        // those may all be gone by now: then all there are
+        if !up(&a).await && known.len() > FIRST {
+            a = Lookup::start(ok, &known).await?;
+            up(&a).await;
+        }
         let mut new: Vec<SocketAddrV4> = a.known().await.into_iter().filter(|n| !known.contains(n)).collect();
         if new.len() < super::port::MEET {
             return Ok(a);

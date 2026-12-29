@@ -179,6 +179,14 @@ fn a_run_begins_only_as_agreed() {
     assert!(go(45.0, true, true, 0).is_err() && go(45.0, true, true, 2).is_err(), "one device, and no other");
 }
 
+/// The time in which a device gets in is over no sooner than the run, and is no longer than it has to be.
+#[test]
+fn the_home_stays_reachable_for_as_long_as_the_run() {
+    let h = |h: f64| stays(Some(Duration::from_secs_f64(h * 3600.0)));
+    assert_eq!([0.75, 5.9, 6.0, 23.0, 24.0, 167.0, 168.0, 8760.0].map(h), [6, 6, 24, 24, 168, 168, 0, 0]);
+    assert_eq!(stays(None), 0);
+}
+
 #[test]
 fn no_other_port_is_taken_for_a_radio() {
     for p in ["/dev/null", "/dev/ptmx", "", "COM5", "/dev/pts/../null"] {

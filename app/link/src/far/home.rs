@@ -5,6 +5,7 @@ use super::book::{Book, Handed, Pair, DEVICES, HAND};
 use super::lookup::Lookup;
 use super::many::{self, Search, Turn};
 use super::port::{choose, expect, places, Got, Meet, Port};
+use super::tries::Tale;
 use super::record::{Keys, Note, Say, Side, Way};
 use super::{day, gate, lock, pipe, quic, Allowed, Clock};
 use crate::remote::Own;
@@ -34,6 +35,10 @@ const RENEW: Duration = Duration::from_secs(4);
 /// Until then, or until the device is heard there, the home's words from that second port are short ones (gate.rs): the
 /// device's router may be of the same kind, and must hear its own end first.
 const SHY: Duration = Duration::from_secs(20);
+/// The same for the first port, for as long as a device may take to read where the home is. A full word that comes before the
+/// device has spoken makes such a router send all of the device's later words from another port, those to the home's second
+/// port too, and no note names that one.
+const SHY_FIRST: Duration = Duration::from_secs(12);
 /// While the device was heard so lately, a search waits: its handshake is on the way.
 const HEARD: Duration = Duration::from_secs(3);
 /// The device's last address stays open this long after its line.
@@ -165,7 +170,15 @@ impl Home {
     #[cfg(feature = "away-test")]
     pub fn adopt(&self, p: Pair) -> io::Result<()> {
         let key = p.key.clone();
-        lock(&self.sh.book).put(p)?;
+        {
+            // as the tick does it: the time begins now if it wasn't running, and without it nobody would get in
+            let mut b = lock(&self.sh.book);
+            b.put(Pair { away: false, ..p })?;
+            if let Err(e) = b.tick(&key, true, self.sh.clock.now()) {
+                let _ = b.remove(&key);
+                return Err(e);
+            }
+        }
         self.begin(&key); // no `halt`: this may be the thread that would have to end what runs
         Ok(())
     }
@@ -182,7 +195,7 @@ impl Home {
     fn begin(&self, key: &str) {
         let Some(rt) = &self.rt else { return };
         let (sh, k) = (self.sh.clone(), key.to_string());
-        let a = rt.spawn(async move { pair(sh, k).await }).abort_handle();
+        let a = rt.spawn(async move { while_open(sh, k).await }).abort_handle();
         if let Some(old) = lock(&self.pairs).insert(key.into(), a) {
             old.abort();
         }
@@ -194,7 +207,7 @@ impl Home {
         }
         let mut b = lock(&self.sh.book);
         let was = b.get(key).map_or(false, |p| p.away);
-        b.set(key, |p| p.away = true)?;
+        b.tick(key, true, self.sh.clock.now())?;
         drop(b);
         if !was || !lock(&self.pairs).contains_key(key) {
             self.begin(key);
@@ -221,6 +234,12 @@ impl Home {
             keys.iter().for_each(|k| self.begin(k));
         }
         done
+    }
+    /// "Stay reachable from away", from now on: hours, 0 for always. The devices' tasks see it within a second.
+    pub fn set_stay(&self, hours: u32) -> io::Result<()> { lock(&self.sh.book).set_stay(hours, self.sh.clock.now()) }
+    pub fn stay(&self) -> (Option<super::book::Stay>, bool) {
+        let b = lock(&self.sh.book);
+        (b.stay(), b.open(self.sh.clock.now()))
     }
     pub fn round_on(&self) -> bool { lock(&self.sh.book).round() }
     /// A device that has just been paired could not keep its secret: gone here too, with nothing to tell it.
@@ -324,7 +343,7 @@ fn over(l: Vec<AbortHandle>) {
 /// greetings to the nodes. The next tick starts a new one (`look`).
 async fn rest(sh: &Shared) {
     let mut l = sh.looks.lock().await;
-    if sh.words.load(Ordering::Acquire) == 0 && !lock(&sh.book).pairs().iter().any(|p| p.away) {
+    if sh.words.load(Ordering::Acquire) == 0 && !lock(&sh.book).waits(sh.clock.now()) {
         l.clear();
     }
 }
@@ -382,8 +401,26 @@ struct Call {
     began: Instant,
     until: Instant,
     renewed: bool,
-    /// The port whose words are short ones.
+    /// The second port, while its words are short ones, and the ports at which the device was heard.
     shy: Option<u32>,
+    heard: Vec<u32>,
+    /// The try's line in the file, and how many ports were tried.
+    tale: Tale,
+    tried: u32,
+}
+impl Call {
+    fn over(mut self, why: &str) {
+        if self.tried > 0 {
+            self.tale.say(format!("{} ports of the device tried", self.tried));
+        }
+        self.tale.over(why);
+    }
+    /// Whether port `no`, whose way is `mine`, speaks so that only this end's router hears it. An end whose port changes gets
+    /// full words at once: there nothing is lost by them, and they may be the only ones that get in.
+    fn short(&self, no: u32, mine: Option<&Way>, now: Instant) -> bool {
+        let keep = mine.map_or(true, |w| w.kept) && self.ways.iter().all(|w| w.kept);
+        !self.heard.contains(&no) && (self.shy == Some(no) || (keep && now.duration_since(self.began) < SHY_FIRST))
+    }
 }
 
 enum News {
@@ -427,6 +464,47 @@ struct Before {
 }
 
 /// Everything for one device, until it is aborted: what it owns closes with it.
+/// A ticked device's task: `pair` for as long as this home stays reachable. At the end of that time the line, the socket and
+/// the question end as if the tick went off, and the device is told; the tick stays, for when the time is begun again.
+async fn while_open(sh: Arc<Shared>, key: String) {
+    // a one-time text has a time of its own, a quarter of an hour, whatever was chosen for the devices
+    #[cfg(feature = "away-test")]
+    if key == super::once::KEY {
+        return pair(sh, key).await;
+    }
+    let turn = || tokio::time::sleep(Duration::from_secs(1));
+    let open = || lock(&sh.book).open(sh.clock.now());
+    loop {
+        while !open() {
+            turn().await;
+        }
+        let over = async {
+            while open() {
+                // a full disk: the time is known until the app ends
+                let _ = lock(&sh.book).saw(sh.clock.now());
+                turn().await;
+            }
+        };
+        tokio::select! {
+            _ = pair(sh.clone(), key.clone()) => return,
+            _ = over => {}
+        }
+        lock(&sh.round).remove(&key);
+        #[cfg(feature = "away-test")]
+        lock(&sh.stands).remove(&key);
+        let on_its_way = Counted::new(&sh.words);
+        let word = {
+            let mut b = lock(&sh.book);
+            b.next(&key, sh.clock.now(), 0).ok().and_then(|n| Some((b.get(&key)?.secret, n)))
+        };
+        if let Some((secret, n)) = word {
+            last_word(&sh, &secret, Say::Off, n).await;
+        }
+        drop(on_its_way);
+        rest(&sh).await;
+    }
+}
+
 async fn pair(sh: Arc<Shared>, key: String) {
     let Some(p) = lock(&sh.book).get(&key).cloned() else { return };
     let of_day = |d| (Arc::new(Keys::of(&p.secret, Side::Home, d)), Arc::new(Keys::of(&p.secret, Side::Device, d)));
@@ -516,8 +594,11 @@ async fn pair(sh: Arc<Shared>, key: String) {
                     if door.as_ref().and_then(|d| d.quiet(&key)).map_or(false, |q| q < HEARD) {
                         continue;
                     }
-                    match (door, s.next(now), &call) {
-                        (Some(d), Some(a), Some(c)) => d.send(a, &mine.word(c.number)),
+                    match (door, s.next(now), &mut call) {
+                        (Some(d), Some(a), Some(c)) => {
+                            c.tried += 1;
+                            d.send(a, &mine.word(c.number));
+                        }
                         _ => {
                             say!("search over after {:?}", s.began().elapsed());
                             rest.push((s.ip(), s.began()));
@@ -556,8 +637,9 @@ async fn pair(sh: Arc<Shared>, key: String) {
             // the device at its last address, or in a call: it hears the same number back, no more than it sent
             Some(News::Port(Got::Word { no, from, number })) => {
                 say!("port {no}: word {number} from {from}");
-                if let Some(c) = call.as_mut().filter(|c| c.shy == Some(no)) {
-                    c.shy = None;
+                if let Some(c) = call.as_mut().filter(|c| !c.heard.contains(&no)) {
+                    c.tale.step("device heard at");
+                    c.heard.push(no);
                 }
                 if let Some(p) = ports.iter().find(|p| p.no == no) {
                     p.door.send(from, &mine.word(number));
@@ -605,12 +687,25 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         }
                         // a device that has heard nothing leaves its call again: from the same address that is one call
                         let same = |c: &Call| c.ways.iter().map(|w| w.ip).eq(x.ways.iter().map(|w| w.ip));
-                        let (began, renewed, shy) = call.take().filter(same).map_or((now, false, None), |c| (c.began, c.renewed, c.shy));
+                        let was = match call.take() {
+                            Some(c) if same(&c) => Some(c),
+                            Some(c) => {
+                                c.over("the device calls from another place: ended");
+                                None
+                            }
+                            None => None,
+                        };
                         // the device is somewhere else now: nobody is left at the old address
                         if let Some((_, s)) = search.take_if(|(_, s)| x.ways.iter().all(|w| w.ip != s.ip())) {
                             rest.push((s.ip(), s.began()));
                         }
-                        call = Some(Call { number: n, ways: x.ways, began, until: now + CALL, renewed, shy });
+                        let mut c = was.unwrap_or_else(|| Call { number: n, ways: vec![], began: now, until: now, renewed: false, shy: None, heard: vec![],
+                            tale: Tale::new(lock(&sh.book).dir(), "home: a device calls", sh.clock.now()), tried: 0 });
+                        if !x.ways.iter().all(|w| w.kept) {
+                            c.tale.step("the device's port changes, seen at");
+                        }
+                        (c.number, c.ways, c.until) = (n, x.ways, now + CALL);
+                        call = Some(c);
                     }
                     Rung::Unwritten => {
                         say!("a call that can't be written down");
@@ -633,6 +728,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
             #[cfg(feature = "away-test")]
             Some(News::Line { no: _, c, mut send, mut recv }) if once.is_some() => {
                 // the call stays: it may be another device's, at the same address
+                call.iter_mut().for_each(|c| c.tale.step("a line for the pairing by the text at"));
                 rest.extend(search.take().map(|(_, s)| (s.ip(), now)));
                 let nodes = lock(&sh.book).known().iter().copied().take(HAND).collect();
                 if let (Some(o), Some(shown)) = (once.clone(), quic::shown(&c)) {
@@ -647,7 +743,8 @@ async fn pair(sh: Arc<Shared>, key: String) {
                 #[cfg(feature = "away-test")]
                 lock(&sh.stands).insert(key.clone(), (c.clone(), search.is_some()));
                 say!("line at port {no} from {}", c.remote_address());
-                (call, search) = (None, None);
+                call.take().into_iter().for_each(|c| c.over("a line"));
+                search = None;
                 rest.clear();
                 let before = line.take().map(|(_, old, gone)| {
                     old.close(0u32.into(), b"");
@@ -734,9 +831,10 @@ async fn pair(sh: Arc<Shared>, key: String) {
                 }
                 if let Some(c) = &mut call {
                     let old = now.duration_since(c.began);
+                    c.tale.port(ports[0].way().as_ref());
                     if now >= c.until {
                         rest.extend(search.take().map(|(_, s)| (s.ip(), s.began())));
-                        call = None;
+                        call.take().into_iter().for_each(|c| c.over("the device was not reached: given up"));
                         ports.truncate(1);
                     } else {
                         // another port here is no help to a device whose own port changes, and would mislead its many
@@ -747,6 +845,9 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         if let Some(w) = c.ways.first().filter(|_| tries && steady && search.is_none()).filter(rested) {
                             search = Turn::take(&sh.turn).and_then(|t| Search::new(w, t, now).ok()).map(|s| (ports[0].no, s));
                             say!("search begins: {}", search.is_some());
+                            if search.is_some() {
+                                c.tale.step("search begun at");
+                            }
                         }
                         if old >= RENEW && !c.renewed && !tries {
                             c.renewed = true;
@@ -765,7 +866,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         let mut to: Vec<SocketAddrV4> = Vec::new();
                         c.ways.iter().flat_map(|w| w.places()).for_each(|a| if to.len() < super::record::PORTS && !to.contains(&a) { to.push(a) });
                         for a in to {
-                            ports.iter().for_each(|p| if c.shy == Some(p.no) { p.door.send_short(a, &w) } else { p.door.send(a, &w) });
+                            ports.iter().for_each(|p| if c.short(p.no, p.way().as_ref(), now) { p.door.send_short(a, &w) } else { p.door.send(a, &w) });
                         }
                     }
                 }

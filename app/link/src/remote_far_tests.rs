@@ -198,6 +198,16 @@ fn the_addresses_at_home_come_first_and_then_the_line_from_away() {
     assert!(r.away && steps.len() == 2 && steps[1].1 == Step::Away(device::longest()) && steps[1].0 < 1.0, "{steps:?}");
     assert!(p.r.status(&p.h.0).unwrap().devices[0].here, "the link inside is past its hello");
     closed(r);
+    // paired by a text, it has no address at home: nobody is told of a look there
+    let (r, steps, _) = p.reach("", &Stop::default());
+    let r = r.unwrap_or_else(|f| panic!("{f:?}"));
+    assert!(r.away && steps == [(steps[0].0, Step::Away(device::longest()))], "{steps:?}");
+    closed(r);
+    let told = |who: &str| std::fs::read_to_string(if who == "home" { &p.h.0 } else { &p.d.0 }.join(crate::far::tries::FILE)).unwrap();
+    for who in ["home", "device"] {
+        let l = told(who);
+        assert!(l.lines().count() == 2 && l.lines().all(|l| l.contains("; a line after ")) && !l.contains("127.0"), "{who}: {l}");
+    }
     // somebody there who says nothing: 1.5 s ahead, no more
     let mute = TcpListener::bind("127.0.0.1:0").unwrap();
     let (r, steps, _) = p.reach(&mute.local_addr().unwrap().to_string(), &Stop::default());
@@ -496,4 +506,31 @@ fn cutting_off_takes_the_tick_off_every_device() {
     assert_eq!(p.call().map(|_| ()), Err(No::Said(Say::Off)));
     p.r.away(&p.h.0, &p.who(), true).unwrap();
     assert!(p.call().is_ok(), "ticked again, it gets in as before");
+}
+
+/// The app at home was only started again, or the device was removed: the way from away must not hide either.
+#[test]
+fn while_it_looks_from_away_the_home_at_its_address_is_heard() {
+    let p = Pairing::new(); // without the tick nobody answers from away
+    let (at, home) = (nobody(), p.here());
+    let a2 = at.clone();
+    let opens = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(4));
+        let l = TcpListener::bind(a2).unwrap();
+        let (a, _) = l.accept().unwrap();
+        let b = std::net::TcpStream::connect(home).unwrap();
+        let (mut a2, mut b2) = (a.try_clone().unwrap(), b.try_clone().unwrap());
+        let (mut a, mut b) = (a, b);
+        std::thread::spawn(move || { let _ = std::io::copy(&mut a, &mut b); let _ = b.shutdown(std::net::Shutdown::Both); });
+        std::thread::spawn(move || { let _ = std::io::copy(&mut b2, &mut a2); let _ = a2.shutdown(std::net::Shutdown::Both); });
+    });
+    let (r, steps, took) = p.reach(&at, &Stop::default());
+    let r = r.unwrap_or_else(|f| panic!("{f:?}"));
+    assert!(!r.away && steps.len() == 2 && (4.0..9.0).contains(&took), "{took} s, {steps:?}");
+    opens.join().unwrap();
+    closed(r);
+    p.r.remove(&p.h.0, &p.who()).unwrap();
+    let (r, steps, took) = p.reach(&p.here(), &Stop::default());
+    let f = why(r);
+    assert!(!f.again && f.why.contains("doesn't know this device") && took < 1.5 && steps.len() == 1, "{f:?} after {took} s, {steps:?}");
 }

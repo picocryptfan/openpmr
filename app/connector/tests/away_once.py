@@ -7,6 +7,7 @@ Both ends are what the real run uses: away_test.py with openpmr-away-home in the
 the network `tab`, both built with the feature `away-test`. Neither knows a lookup node: they begin with the names, as a
 real first run does. The device gets the text in place of an address and a code. The last line says how it went.
 """
+import json
 import os
 import pathlib
 import signal
@@ -180,6 +181,11 @@ def main(program, connector, kind, far, log):
         ok(bool(home.says("ready", 38)), "home was there before midnight")
         time.sleep(max(0, 55 - (time.time() + int(os.environ["FAR_CLOCK"]) + 40) % 86400))
         ok(0 < (time.time() + int(os.environ["FAR_CLOCK"])) % 86400 < 60, "it is after midnight now")
+    cut = Tablet(connector, str(far / "device-cut"), home.text[:-1])
+    ended = cut.c.p.wait(10)
+    time.sleep(0.3)
+    said = [m["type"] for _, m in list(cut.c.got) if "isn't whole" in json.dumps(m)]
+    ok(ended == 0 and said == ["note"], f"a text without its last letter is said to be cut short, once: {said}")
     d = Tablet(connector, device, home.text)
     paired = d.note("Paired with the computer at home", 220)
     took = time.monotonic() - d.t0

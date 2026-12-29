@@ -62,6 +62,7 @@ fn run() {
                 let mut b = Book::load(at, name).unwrap();
                 b.put(Pair { key, ..p.clone() }).unwrap();
                 b.keep_known(known.clone()).unwrap();
+                b.set_stay(0, 0).unwrap();
             }
         }
         "home" => {

@@ -6,7 +6,7 @@
 //! holds it to `hub::remote_rule`: listening, tuning, and ending what is sent, never sending. Pairing is a code of 8 digits through SPAKE2,
 //! bound to the TLS session it runs in. A connection that closes, stalls or falls behind is dropped, and the hub takes
 //! back all it held.
-use crate::far::book::{Book as FarBook, DEVICES};
+use crate::far::book::{Book as FarBook, DEVICES, STAY};
 use crate::far::record::Say;
 use crate::hub::{frame, t, Clock, Decoder, Delivery, Frame, Hub, Level, Sink, Slot, STREAM_AUDIO};
 use crate::sound::{Heard, Talker, BETTER, FORMAT, MARK, PACK, PAYLOAD};
@@ -1310,6 +1310,8 @@ pub struct Remote {
     pub why: String,
 }
 
+/// Before an error that came once the computer had shown who it is: with a pin, it is the right one that says no.
+pub(crate) const SHOWN: &str = "after the handshake: ";
 impl Remote {
     #[cfg(test)]
     pub fn connect(addr: SocketAddr, pin: Option<&str>, own: &Own) -> Result<Remote, String> {
@@ -1340,7 +1342,7 @@ impl Remote {
             s.conn.complete_io(&mut s.sock).map_err(|e| e.to_string())?;
         }
         // The computer refuses an unknown key after this side's last handshake message: it shows in the next read.
-        let (ws, _) = tungstenite::client("ws://openpmr/remote", s).map_err(|e| e.to_string())?;
+        let (ws, _) = tungstenite::client("ws://openpmr/remote", s).map_err(|e| format!("{SHOWN}{e}"))?;
         Ok(Remote { ws, me: own.pin(), why: String::new() })
     }
     fn ask(&mut self, a: &Ask) -> Result<Answer, String> {
@@ -1508,6 +1510,17 @@ pub struct Status {
     /// The tick "round the VPN"; there only while a VPN carries this computer's way out, or the tick is on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub round: Option<bool>,
+    /// "Stay reachable from away"; not there while `far::FAR` is false.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stay: Option<Staying>,
+}
+#[derive(Serialize)]
+pub struct Staying {
+    /// As chosen, 0 for always, and its end in Unix s.
+    pub hours: u32,
+    pub until: i64,
+    /// Whether ticked devices get in now.
+    pub on: bool,
 }
 
 /// A device as the page lists it.
@@ -1628,7 +1641,16 @@ impl Remotes {
         if let Some(h) = server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
             return h.away(who, on).map_err(|e| e.to_string());
         }
-        FarBook::load(dir, DEVICES).and_then(|mut b| b.set(who, |p| p.away = on)).map_err(|e| e.to_string())
+        FarBook::load(dir, DEVICES).and_then(|mut b| b.tick(who, on, crate::far::clock())).map_err(|e| e.to_string())
+    }
+    /// "Stay reachable from away", for all ticked devices: so many hours from now, 0 for always.
+    pub fn stay(&self, dir: &Path, hours: u32) -> Result<(), String> {
+        crate::far::allowed().ok_or("off")?;
+        let server = lock(&self.server);
+        if let Some(h) = server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
+            return h.set_stay(hours).map_err(|e| e.to_string());
+        }
+        FarBook::load(dir, DEVICES).and_then(|mut b| b.set_stay(hours, crate::far::clock())).map_err(|e| e.to_string())
     }
     /// The tick "round the VPN", for all devices; off until the person at the computer sets it.
     pub fn go_round(&self, dir: &Path, on: bool) -> Result<(), String> {
@@ -1692,18 +1714,19 @@ impl Remotes {
         let stopped = server.as_ref().map(|s| s.stopped()).unwrap_or_default();
         let g = lock(&st);
         let mut rounds = HashMap::new();
-        let (ticks, round, away) = match server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
+        let (ticks, round, away, stay) = match server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
             Some(h) => {
                 rounds.extend(g.list().into_iter().filter_map(|p| Some((h.round(&p.key_hash)?, p.key_hash))).map(|(r, k)| (k, r)));
-                (h.ticks(), h.round_on(), "ready")
+                (h.ticks(), h.round_on(), "ready", h.stay())
             }
             None if crate::far::allowed().is_some() => {
                 let b = FarBook::load(dir, DEVICES);
                 let away = if b.is_err() || server.is_some() { "trouble" } else { "ready" };
-                b.map(|b| (b.pairs().iter().map(|p| (p.key.clone(), p.away)).collect(), b.round(), away)).unwrap_or((HashMap::new(), false, away))
+                b.map(|b| (b.pairs().iter().map(|p| (p.key.clone(), p.away)).collect(), b.round(), away, (b.stay(), b.open(crate::far::clock())))).unwrap_or((HashMap::new(), false, away, (None, false)))
             }
-            None => (HashMap::new(), false, ""),
+            None => (HashMap::new(), false, "", (None, false)),
         };
+        let stay = (!away.is_empty()).then(|| Staying { hours: stay.0.map_or(STAY, |s| s.hours), until: stay.0.map_or(0, |s| s.until), on: stay.1 });
         let round = (!away.is_empty() && (round || crate::near::vpn(sent_from()))).then_some(round);
         let devices = g.list().into_iter().map(|rec| Seen { away: ticks.get(&rec.key_hash).copied(), round: rounds.get(&rec.key_hash).copied(), here: here.contains(&rec.key_hash), tuning: holds.as_ref() == Some(&rec.key_hash), rec });
         Ok(Status {
@@ -1723,6 +1746,7 @@ impl Remotes {
             devices: devices.collect(),
             away,
             round,
+            stay,
         })
     }
 }

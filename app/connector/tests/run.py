@@ -263,6 +263,8 @@ def line_works(a):
         c.ask(type="want", list=["meter", {"stream": "spectrum", "points": 200, "per_second": 10}, "heard", "supply"])
         for kind in ("meter", "spectrum", "heard", "supply"):
             r.ok(bool(c.wait(lambda m, k=kind: m["type"] == k)), f"{kind} comes over the line")
+        first = [m["hz"] for _, m in list(c.got) if m["type"] == "state"][:3]
+        r.ok(bool(first) and all(first), f"no state before the radio has said where it is: {first}")
         t0 = time.monotonic()
         time.sleep(4)
         rows = sum(1 for at, m in list(c.got) if m["type"] == "spectrum" and at > t0)
@@ -482,6 +484,12 @@ def codes(a):
     with Row("codes and addresses", a) as r:
         c = r.talk("")
         r.ok("isn't paired" in c.radio(False)["why"] and c.p.wait(5) == 0, "without a code it says how to pair")
+        if "ONE-TIME TEST BUILD" in subprocess.run([a.connector, "--version"], capture_output=True, text=True).stdout:
+            c = r.talk("A" * 111)               # a one-time text that lost a letter (link/src/far/once.rs)
+            ended = c.p.wait(5)
+            time.sleep(0.3)
+            said = [m["type"] for _, m in list(c.got) if "isn't whole" in json.dumps(m)]
+            r.ok(ended == 0 and said == ["note"], f"a one-time text that isn't whole is said so once: {said}")
         code = r.home.do("code")
         wrong = f"{(int(code) + 1) % 10**8:08}"
         c = r.talk(wrong)

@@ -12,7 +12,8 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 /// Off: the owner hasn't been asked yet. Off at both ends, so the device opens no 256 sockets that nobody looks for.
-pub const MANY: bool = false;
+/// In the test from away it is an option of the command at home, which says so (ASKED).
+pub const MANY: bool = super::FAR && !super::AWAY_TEST;
 
 pub fn on() -> bool {
     #[cfg(test)]

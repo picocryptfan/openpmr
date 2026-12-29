@@ -192,12 +192,15 @@ pub(crate) fn after_knock(e: String) -> Fault {
     if e.contains("pin mismatch") {
         never("Another computer answers at that address than the one this device was paired with. Pair again if it is yours.")
     } else if e.contains("fatal alert") {
-        never(UNKNOWN)
+        never(if e.starts_with(crate::remote::SHOWN) { UNKNOWN } else { STRANGER })
     } else {
         later("The line broke while connecting.")
     }
 }
-const UNKNOWN: &str = "The computer at home doesn't know this device, or has removed it. Pair it at home, with a new code.";
+/// It broke off before it had shown who it is.
+const STRANGER: &str = "The computer that answers at that address refuses the connection and doesn't show that it is yours. Is the address right?";
+/// Said by the computer with the right pin alone.
+pub(crate) const UNKNOWN: &str = "The computer at home doesn't know this device, or has removed it. Pair it at home, with a new code.";
 
 /// The home end's last word (`remote::Answer::why`).
 pub fn last_word(why: &str) -> Fault {

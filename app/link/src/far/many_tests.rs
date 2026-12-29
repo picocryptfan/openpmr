@@ -9,7 +9,7 @@ fn turn() -> Turn { Turn::take(&Arc::default()).unwrap() }
 
 #[test]
 fn off_until_the_owner_says_yes() {
-    const { assert!(!MANY, "the many ports have a switch of their own (Q223)") };
+    const { assert!(!MANY, "the many ports are part of the line (Q223), and go on with it") };
     assert!(!on());
 }
 

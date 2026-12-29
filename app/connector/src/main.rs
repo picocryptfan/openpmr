@@ -27,6 +27,14 @@ const HOLD: Duration = Duration::from_millis(1000);
 const ANSWER: Duration = Duration::from_secs(4);
 /// Pauses before the road is tried again; back to the first once a radio was there.
 const PAUSES: [u64; 5] = [3, 5, 10, 30, 60];
+/// The wait before the next try. Where no lookup node answered there was most likely no network, and it may be back any
+/// moment: never more than 10 s then.
+fn pause(fails: usize, why: &str) -> u64 { PAUSES[fails.min(if why == reach::NO_LOOKUP { 2 } else { PAUSES.len() - 1 })] }
+#[test]
+fn a_device_that_was_long_without_a_network_is_back_soon() {
+    assert_eq!([0, 1, 2, 9].map(|n| pause(n, reach::NO_LOOKUP)), [3, 5, 10, 10]);
+    assert_eq!([0, 3, 9].map(|n| pause(n, reach::NOWHERE)), [3, 30, 60]);
+}
 const HOME: &str = "My radio at home";
 /// The radio's modes (STATE's coding) by the names Hamlib gives them. CW reverse reads as CW (docs/protocol.md §5).
 const MODES: [&str; 8] = ["LSB", "USB", "CW", "CW", "AM", "FM", "PKTLSB", "PKTUSB"];
@@ -259,6 +267,8 @@ struct Con {
     up: Option<Up>,
     try_at: Option<Instant>,
     fails: usize,
+    /// The last `state` said where the radio is.
+    placed: std::cell::Cell<bool>,
     /// Ends the attempt that runs now.
     stop: reach::Stop,
     pace: Arc<reach::Pace>,
@@ -310,7 +320,7 @@ const LISTENS: &str = "This device may only listen. Someone at the computer at h
 impl Con {
     fn new(out: Arc<Out>, tx: Sender<Ev>, listen: bool) -> Con {
         Con {
-            out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, stop: reach::Stop::default(), pace: Arc::default(), looks: false, why: String::new(), over: None,
+            out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, placed: Default::default(), stop: reach::Stop::default(), pace: Arc::default(), looks: false, why: String::new(), over: None,
             want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, sound_no: None, sound_again: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None,
             ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0,
         }
@@ -378,9 +388,12 @@ impl Con {
         };
         CONTROLS.iter().filter_map(row).collect()
     }
+    /// Nothing before the radio has said where it is. When it is gone after that, once that nothing is sent any more.
     fn say_state(&self) {
-        let Some(n) = self.now() else {
-            return self.tell(json!({"type": "state", "at": at(), "hz": 0, "mode": "", "sending": false}));
+        let now = self.now();
+        let had = self.placed.replace(now.is_some());
+        let Some(n) = now else {
+            return if had { self.tell(json!({"type": "state", "at": at(), "hz": 0, "mode": "", "sending": false})) };
         };
         let mut s = json!({"type": "state", "at": at(), "hz": n.hz, "mode": MODES.get(n.mode).unwrap_or(&""), "width": n.width, "sending": n.sending});
         if n.sending {
@@ -477,6 +490,9 @@ impl Con {
         self.word = None;
         self.rows.clear();
         let news = self.why != f.why || told == Some(true);
+        // the note says it, and the end follows: once is enough
+        #[cfg(feature = "away-test")]
+        let news = news && f.why != reach::CUT_SHORT;
         self.why = f.why.clone();
         if news {
             self.say_radio();
@@ -488,7 +504,7 @@ impl Con {
             self.fails = 0;
         }
         if f.again {
-            let pause = if moved { 0 } else { PAUSES[self.fails.min(PAUSES.len() - 1)] };
+            let pause = if moved { 0 } else { pause(self.fails, &f.why) };
             self.try_at = Some(Instant::now() + Duration::from_secs(pause));
             self.fails += usize::from(!moved);
             if self.looks {
@@ -992,6 +1008,7 @@ impl Con {
         }
         self.answer(id, None);
         if !sending {
+            self.placed.set(true); // a stop is answered with a state always, also where there is none
             self.say_state();
         }
     }
@@ -1079,12 +1096,26 @@ fn hello() -> Vec<u8> {
     p
 }
 
+/// What this connector reaches on the internet, for "internet" in its connector.json, which Dashboard shows before a person
+/// says yes. The program says it itself, since the line from away is switched on for each system alone. Nothing while it is off.
+const INTERNET: [&str; 2] = ["your computer at home, straight, when you are away", "BitTorrent's public lookup network, to find it"];
+fn internet() -> &'static [&'static str] { if openpmr_link::far::FAR { &INTERNET } else { &[] } }
+#[test]
+fn while_the_line_from_away_is_off_nothing_names_the_internet() {
+    assert_eq!(internet().is_empty(), !openpmr_link::far::FAR);
+    assert!(!include_str!("../connector.json").contains("\"internet\""), "pack.sh writes it from --internet, once");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version") {
         println!("openpmr-connector {}", env!("CARGO_PKG_VERSION"));
         #[cfg(feature = "away-test")]
         println!("{}", openpmr_link::far::once::MARK);
+        return;
+    }
+    if args.iter().any(|a| a == "--internet") {
+        println!("{}", json!(internet()));
         return;
     }
     let (tx, rx) = channel();
