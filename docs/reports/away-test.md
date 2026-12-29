@@ -48,10 +48,32 @@ No real port was opened. A tune from away moves the transmit frequency with it, 
 - **The lab on f66aeb30d,** two rows at a time: 12 of 12 right, no stray. `once-steady`, `-twice`, `-late`, `-again`, `-real`, `-midnight`; the hotspot's `once-hotspot`, `-moves`, `-gap`, `once-vpn-hotspot`; `both-open`, `hotspot-open`. On 6b66ec425: `once-steady-real`, 28 of 28 points.
 - **Begun on 6b66ec425, no result yet when this was written:** the lab once more, the ordinary build's tests, the broken copies (the column above says how many there are, not that they were caught), the app's check.
 
+## C. The join with far-road-7 (ae12ec819, 3d84f9169, and the third security review's mends, df710f958)
+- **"Stay reachable from away" and a run's length:** `openpmr-away-home` sets that time anew at each start, the shortest choice that is longer than the run (`real::stays`), so it never ends before the run does. The folder is the test's alone, so the program's end still ends everything. Without it a folder of an older build let nobody in.
+- **A text** has its quarter of an hour, whatever that time says; the device it lets in begins the time as a tick does.
+- **The port search** stays an option of the test's command here (`--search`). In the finished app it goes with the line.
+- **A text that isn't whole** is said to be so once, in the `note` before the end.
+- **What was tried,** a line each, is in `remote-far-tries.txt` in both ends' folders: no address, key or text in it.
+- **The real radio's safeguards:** `real.rs` gained `stays` and lost nothing. All of the tests in B's table passed on 3d84f9169.
+- **The third review** (findings 1 to 4; its report is local). Its one conflict was in `Pace::reach`: a home without an address goes on trying too. Finding 5, a clock set back again and again, is another job's.
+
+**An older pairing goes on.** Lab, a pair made by fda4be076 (home) and 6543633b4 (device), then both programs started again with the same folders:
+
+| Then new | Fixed port | Hotspot |
+|---|---|---|
+| Both ends | 5.9 s | 14.7 s |
+| Home alone | 5.9 s | 6.0 s |
+| The device alone | 5.7 s | 8.1 s |
+
+(The time from the device's start to its line, no text. One run each, no stray packet.) The real radio's row with that old pair and both ends new: 28 of 28 points, a line after 4.1 s. A text made by one build and used by the other: not run yet. The new side was df710f958 at home and b397ef664 on the device.
+
+## Checks of C
+- **The link with the feature,** on 3d84f9169: 337 passed, 0 failed, 6 ignored. Not run yet with the third review's mends.
+- **A crash in the owner's run at home** (fda4be076, after 16:49 UTC on 29 Dec): `far/port.rs`, `Meet::next`, "attempt to add with overflow". The count of a lookup node's unanswered questions was a `u8`, and its 256th in a row ended the home's task for that device. By reading, the program goes on and nobody gets in until it is started again. A release build would have counted on from 0. `far-road-7` has the same line. Mended with `saturating_add`; test `a_node_that_is_silent_for_hours_ends_nothing`, not run yet.
+- **Waiting for a merge check to end:** all of the link's tests on the last commit, with and without the feature; the broken copies; the lab's 13 rows on the last build; `run.py` with the feature, `home_closes` and `home_ends` first; the app's check; the folder that `pack.sh` makes.
+
 ## Next
-1. The results of the checks above; a copy that isn't caught needs a better test.
-2. One line per try at both ends, without an address: note found, call sent, own port steady or changing, search begun and its tries, why it ended. Planned: kept in `far/`, printed by `openpmr-away-home`, and in a file in the connector's folder.
-3. A home without an address, as one paired by a text, says "looking at home" for a moment: `reach.rs`, `reach()`, should begin with the way from away when `h.address` is empty.
-4. A text that isn't whole gives its sentence twice, as `radio.why` and as a note: `main.rs`, where a fault that ends the tries is told.
-5. Lab rows for a move between two networks (now it is always the hotspot, with a new address), and its program started again on the other one. A second router for the device, at 36.51.100.140, and a change of its card, would do it.
-6. For the finished app, behind `FAR`: the ticks for the VPN and the port search; "Stay reachable from away" (6 hours, 24 hours at first, 7 days, always); `FAR` per system, so that Linux need not wait for Windows. `FAR` stays false.
+1. The checks that wait, and mend what they show.
+2. The mend of `Meet::next` in `far-road-7` too, or the join of this branch's commit.
+3. **What changes in the run's steps at home:** the commit and the program's path, in "The program" and in the script that starts home again. "Both ends must be of this commit" no longer holds: a pair made by fda4be076 and 6543633b4 goes on, so the folders stay and no new text is needed. Nothing is to be ticked or set: each start begins the time to stay reachable. When a line doesn't come, `remote-far-tries.txt` in the home's folder says why, and it is deleted with that folder.
+4. **What changes for the device's end:** the commit; the same folder as before, with an empty `code`; no `road` with way "home" after the pairing any more; no `state` before the radio is there, and one with hz 0 when it has gone; "That text isn't whole" comes as a `note` alone; `remote-far-tries.txt` in its folder may be sent, but it holds the hours of the last 50 tries. `connector.json` names what is reached on the internet, so Dashboard asks its person again.

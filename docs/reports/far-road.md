@@ -60,7 +60,7 @@
 
 ### Next
 1. `~/.cache/tmp/far-road-7/seventh.sh` when no merge check runs, about 20 minutes: the last connector's whole `run.py`, and the rows before the mend with the right program. Then that folder goes.
-2. Merge `far-road-7` into `away-test` (its own list has the rest: a text that isn't whole says its sentence twice). There `--hours` and "Stay reachable from away" meet in `home.rs` and `book.rs`: a pair of the test needs its time begun (`set_stay`), or nobody gets in.
+2. Merged into `away-test` on 29 Dec (ae12ec819), with the third security review's mends (df710f958): `away-test.md`, C.
 
 ## Before the line may be switched on for everybody
 
