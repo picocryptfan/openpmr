@@ -334,6 +334,32 @@ fn tries_in_a_row_ask_the_public_network_less_often() {
     assert_eq!(steps.get(), n + 1, "and so does a person");
 }
 
+/// The nodes known from before are silent, as they are without a network: that try is none of the five.
+#[test]
+fn a_try_that_no_lookup_node_answered_does_not_count() {
+    ON_HERE.set(true);
+    let d = Dir::new();
+    let own = Own::load(Some(&d.0)).unwrap();
+    let h = road::Home { name: "House".into(), address: nobody(), pin: "ab".repeat(32), code: String::new() };
+    let silent: Vec<std::net::UdpSocket> = (0..4).map(|_| std::net::UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let known = silent.iter().map(|s| if let std::net::SocketAddr::V4(a) = s.local_addr().unwrap() { a } else { unreachable!() });
+    let mut b = FarBook::load(&d.0, HOMES).unwrap();
+    b.put(Pair::new(&h.pin).unwrap()).unwrap();
+    b.keep_known(known).unwrap();
+    let (pace, steps, stop) = (reach::Pace::default(), std::cell::Cell::new(0), Stop::default());
+    let go = |stopped: bool| {
+        stop.store(stopped, Ordering::SeqCst); // a stopped try is over at once, and counts
+        let f = why(pace.reach(&h, &own, &d.0, &stop, &|s| if stopped || matches!(s, Step::Away(_)) { steps.set(steps.get() + 1) }));
+        (f.why, steps.get())
+    };
+    for i in 1..=4 {
+        assert_eq!(go(true), ("Stopped.".to_string(), i));
+    }
+    assert_eq!(go(false), (reach::NO_LOOKUP.to_string(), 5));
+    assert_eq!(go(true), ("Stopped.".to_string(), 6), "the fifth that counts is still to come");
+    assert_eq!(go(true).1, 6, "and after it the lookup network rests");
+}
+
 #[test]
 fn a_pairing_that_could_not_keep_its_secret_says_so_at_both_ends() {
     let p = Pairing::new();

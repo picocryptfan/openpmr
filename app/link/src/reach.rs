@@ -33,7 +33,7 @@ const STOPPED: &str = "Stopped.";
 const UNREAD: &str = "This device can't read the file it needs to connect from away.";
 /// Home off, sharing off and the tick off look the same from here.
 pub const NOWHERE: &str = "The computer at home was not found, on this network or from away. From here nobody can tell why. It may be off or asleep, its app closed, sharing switched off, or \"May connect from away\" not ticked for this device. Some networks also let no such line through.";
-const NO_LOOKUP: &str = "The computer at home was not found on this network, and the public lookup network that finds it from away did not answer. Is this device on the internet? Some networks block it.";
+pub const NO_LOOKUP: &str = "The computer at home was not found on this network, and the public lookup network that finds it from away did not answer. Is this device on the internet? Some networks block it.";
 const NOT_KEPT: &str = "This device can't write the file it needs to connect from away. Is its disk full?";
 pub const TURNED_OFF: &str = "Connecting from away was turned off at the computer at home: sharing the radio, or \"May connect from away\" for this device. Someone there can turn it on again.";
 
@@ -241,7 +241,9 @@ pub fn reach(h: &Home, own: &Own, dir: &Path, away: bool, stop: &Stop, step: &dy
 }
 
 /// After so many tries in a row without a line, the public lookup network is asked only this often: each time costs about
-/// 0.2 MB, on a device that may be on mobile data. The addresses at home are tried every time.
+/// 0.2 MB, on a device that may be on mobile data. The addresses at home are tried every time. A try in which nobody of
+/// that network answered doesn't count: nothing came in, and a device that was long without a network must not wait
+/// once it has one again.
 const TRIES: u32 = 5;
 const REST: Duration = Duration::from_secs(300);
 
@@ -269,6 +271,7 @@ impl Pace {
         let mut p = self.now();
         match &r {
             Ok(_) => *p = Past::default(),
+            Err(f) if away && f.why == NO_LOOKUP => p.why = Some(f.clone()),
             Err(f) if away && has(dir, &h.pin) => *p = Past { misses: p.misses + 1, last: Some(Instant::now()), why: Some(f.clone()) },
             // (a home paired from away has no address to try in the meantime)
             Err(f) if !away && (f.again || h.address.trim().is_empty()) => return Err(p.why.clone().unwrap_or(f.clone())),
