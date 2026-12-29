@@ -42,7 +42,8 @@
       $('rxa-play').disabled = !ok;
       $('rxa-better-lab').hidden = !(ok && s.t && s.t.far && !s.t.near);
       $('rxa-note').textContent = !can ? 'Browsers play sound only from a secure page: open this page over https, or use the OpenPMR app.'
-        : ok && s.t && s.t.far && !s.t.near ? 'Plays what the radio at home hears, up to a second late. The radio\'s own volume stays as it is.'
+        : ok && s.t && s.t.far && !s.t.held ? 'Plays what the radio at home hears, up to a second late. The radio\'s own volume stays as it is.'
+        : ok && s.t && s.t.held ? 'Dashboard plays the radio\'s sound itself. Play here comes on top of that.'
         : ok ? 'Plays what the radio hears. The radio\'s own volume stays as it is.'
         : R.none(s);
     },

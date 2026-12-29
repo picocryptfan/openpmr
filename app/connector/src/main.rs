@@ -74,7 +74,7 @@ enum Ev {
     /// The system ends this program, by this signal.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     End(i32),
-    Up(u32, road::Road, u32),
+    Up(u32, road::Road, u32, Option<Opener>),
     Down(u32, Fault),
     Frame(u32, Frame),
     Lost(u32),
@@ -225,9 +225,17 @@ struct Now {
     sending: bool,
 }
 
+/// Who opened the radio's session for a program that only listens on the cable, and the radio's own HELLO_ACK to it. It sends
+/// nothing after that but the SUBSCRIBE of the I/Q, which no paired device may ask for (page.rs).
+struct Opener {
+    id: u32,
+    ack: Vec<u8>,
+}
+
 struct Up {
     road: road::Road,
     client: u32,
+    opener: Option<Opener>,
     ack: Vec<u8>,
     now: Option<Now>,
     control: bool,
@@ -398,9 +406,19 @@ impl Con {
             // To listen on the cable, the program is a paired device of its own hub, and what isn't on that list never
             // reaches the port. Somebody must open the radio's session for it.
             let far = up.hub.is_far();
+            let mut opener = None;
             if listen && !far {
-                let opener = up.hub.attach(Role::Local, Box::new(|_| true));
-                up.hub.from_client(opener, &hub::frame(t::HELLO, 1, &hello()));
+                let ack = Arc::new(Mutex::new(Vec::new()));
+                let its = ack.clone();
+                let id = up.hub.attach(Role::Local, Box::new(move |d| {
+                    if let Delivery::Bytes(b) = d {
+                        if b.len() > 8 && b[4] == t::HELLO_ACK {
+                            *its.lock().unwrap() = b[6..b.len() - 2].to_vec();
+                        }
+                    }
+                    true
+                }));
+                up.hub.from_client(id, &hub::frame(t::HELLO, 1, &hello()));
                 let end = Instant::now() + ANSWER;
                 while !up.hub.session_open() {
                     if Instant::now() > end {
@@ -409,6 +427,9 @@ impl Con {
                     }
                     std::thread::sleep(Duration::from_millis(20));
                 }
+                std::thread::sleep(Duration::from_millis(20)); // the hub hands the answer on after it has noted it
+                let ack = ack.lock().unwrap().clone();
+                opener = Some(Opener { id, ack });
             }
             let (dec, sink_tx) = (Mutex::new(Decoder::default()), tx.clone());
             let sink: hub::Sink = Box::new(move |d| match d {
@@ -416,7 +437,7 @@ impl Con {
                 Delivery::Lost(_) => sink_tx.send(Ev::Lost(gen)).is_ok(),
             });
             let client = if listen && !far { up.hub.attach_remote(Level::Tune, sink) } else { up.hub.attach(Role::Local, sink) };
-            let _ = tx.send(Ev::Up(gen, up, client));
+            let _ = tx.send(Ev::Up(gen, up, client, opener));
         });
     }
     fn down(&mut self, f: Fault) {
@@ -458,12 +479,12 @@ impl Con {
             self.done = Some(f.why);
         }
     }
-    fn came(&mut self, road: road::Road, client: u32) {
+    fn came(&mut self, road: road::Road, client: u32, opener: Option<Opener>) {
         let over = road.end.lock().unwrap().clone();
         if let Some(f) = over {
             return self.down(f); // it closed before it was here
         }
-        self.up = Some(Up { road, client, ack: Vec::new(), now: None, control: false, asked: None, streams: HashMap::new(), told: false });
+        self.up = Some(Up { road, client, opener, ack: Vec::new(), now: None, control: false, asked: None, streams: HashMap::new(), told: false });
         self.off_first = false; // a new session
         self.send(t::HELLO, &hello());
         self.try_at = Some(Instant::now() + ANSWER); // silence: see tick
@@ -496,7 +517,11 @@ impl Con {
         for s in (1..=STREAM_AUDIO).chain([page::STREAM_IQ]) {
             let had = self.up.as_ref().and_then(|u| u.streams.get(&s).cloned());
             if had.as_ref() != l.get(&s) {
-                self.send(t::SUBSCRIBE, l.get(&s).unwrap_or(&vec![s, 0, 0, 0]));
+                let p = l.get(&s).cloned().unwrap_or_else(|| vec![s, 0, 0, 0]);
+                match self.up.as_ref().and_then(|u| Some((u, u.opener.as_ref()?))).filter(|_| s == page::STREAM_IQ) {
+                    Some((u, o)) => drop(u.road.hub.from_client(o.id, &hub::frame(t::SUBSCRIBE, 0, &p))),
+                    None => drop(self.send(t::SUBSCRIBE, &p)),
+                }
             }
         }
         if let Some(u) = &mut self.up {
@@ -1028,8 +1053,8 @@ impl Con {
                     code = 128 + s; // not 0: nobody at Dashboard asked for it, so it may start it again
                     break;
                 }
-                Ok(Ev::Up(g, r, c)) if g == self.gen => self.came(r, c),
-                Ok(Ev::Up(_, r, _)) => r.hub.close(),
+                Ok(Ev::Up(g, r, c, o)) if g == self.gen => self.came(r, c, o),
+                Ok(Ev::Up(_, r, ..)) => r.hub.close(),
                 Ok(Ev::Down(g, f)) if g == self.gen => self.down(f),
                 Ok(Ev::Frame(g, f)) if g == self.gen => self.frame(f),
                 Ok(Ev::Lost(g)) if g == self.gen && self.up.is_some() => {

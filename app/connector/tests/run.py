@@ -1077,7 +1077,24 @@ class Page:
     """Our own page as Dashboard holds it: window.radioPage at one end, the connector's `page` messages at the other."""
 
     def __init__(self, c):
-        self.c, self.seq, self.since = c, 0, time.monotonic()
+        self.c, self.seq, self.since, self.asleep = c, 0, time.monotonic(), False
+        threading.Thread(target=self.tell, daemon=True).start()
+
+    def tell(self):
+        """As link.js does: how much it has got since the last {"up"}. Not while it is `asleep`."""
+        told = 0
+        while self.c.p.poll() is None:
+            time.sleep(0.05)
+            n = 0
+            with self.c.cond:
+                for _, m in reversed(self.c.got):
+                    if m["type"] == "page" and isinstance(m["data"], dict) and m["data"].get("up"):
+                        break
+                    if m["type"] == "page" and isinstance(m["data"], str):
+                        n += len(m["data"])
+            if n != told and not self.asleep:
+                told = n
+                self.c.say(type="page", data={"got": n})
 
     def frames(self, since=None):
         """(time, kind, number, payload) of every frame that came, in order. A message holds whole frames only."""
@@ -1183,6 +1200,14 @@ def page(a):
             t0 = time.monotonic()
             r.radio.order("decode CQ TEST AA00")
             r.ok(soon(lambda: any(k == R.FT8_LIST and b.endswith(b"CQ TEST AA00") for _, k, _, b in p.frames(t0)), 3), "a decoded FT8 line comes")
+            p.asleep = True                     # a page that falls behind: its web view takes the messages and does nothing
+            t0 = time.monotonic()
+            soon(lambda: False, 6 if home else 3)
+            n, _, line = rates(p, 1.5)
+            a_ = p.ask(R.STATE_GET)
+            r.ok((home or not n.get(R.IQ)) and (home or n.get(R.AUDIO, 0) > 40) and a_ and a_[0] == R.STATE, f"a page that falls behind: {line:.0f} B/s of it are left, sound {n.get(R.AUDIO, 0):.0f}/s, pictures {n.get(R.IQ, 0) + n.get(R.SPECTRUM, 0):.0f}/s, and it is still answered")
+            p.asleep = False
+            r.ok(soon(lambda t0=time.monotonic(): any(k == R.SPECTRUM for _, k, _, _ in p.frames(t0)), 3), "awake again: the pictures are back")
             for word in ({"shown": False}, None):
                 c.say(type="page", data=word) if word else c.say(type="page", shown=False)
                 time.sleep(0.7)
@@ -1220,11 +1245,15 @@ def page_rules(a):
     may = {R.HELLO, R.PING, R.CONTROL, R.STATE_GET, R.STATE_SET, R.SUBSCRIBE, R.SET_GET, R.SET_VALUE, R.BYE, R.PONG, 0x60, 0x63, 0x65}
     for words, home in (((), False), (("--listen-only",), False), ((), True)):
         with Row("what our page may not send, " + ("over the line" if home else "on the cable" + " ".join(("",) + words)), a, home=home) as r:
+            r.radio.caps2 = 1 << 9
             c = r.paired() if home else r.talk(words=words)
             c.radio()
             p = Page(c)
             r.ok(bool(p.open()), "it is connected")
             tunes(r, p, 7_075_000, 1)
+            if not home:
+                r.ok(p.want(FINE) and soon(lambda: any(k == R.IQ for _, k, _, _ in p.frames())), "the I/Q comes on the cable")
+                p.want((7, 0, 0))
             time.sleep(0.3)
             mark = len(r.radio.log)
             for kind in range(256):

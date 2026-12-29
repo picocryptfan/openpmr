@@ -238,7 +238,9 @@
     constructor(o) { this.o = o; this.now = o.now || (() => (root.performance ? root.performance.now() : Date.now())); this.to = null; this.view = ''; this.centre = 0; this.seen = this.asked = this.came = -1e9; this.on = this.no = false; this.busy = 0; this.start(); }
     start() {
       const out = l => { if (l.busy !== undefined) this.busy = l.busy; else if (this.to) this.to.lines(l); };
-      if (this.o.worker !== false && root.Worker && root.Blob && root.URL && root.URL.createObjectURL) {
+      if (this.o.worker !== false && root.Worker && root.radioPage) {   // inside Dashboard a worker comes from a file, never from a blob: address
+        try { this.w = new root.Worker('iq-worker.js'); this.w.onmessage = e => out(e.data); this.w.onerror = () => { this.w = null; this.local(out); }; return; } catch (e) { this.w = null; }
+      } else if (this.o.worker !== false && root.Worker && root.Blob && root.URL && root.URL.createObjectURL) {
         try { const url = root.URL.createObjectURL(new root.Blob(['(' + serve + ')(self,(' + make + ')())'], { type: 'text/javascript' })); this.w = new root.Worker(url); root.URL.revokeObjectURL(url); this.w.onmessage = e => out(e.data); this.w.onerror = () => { this.w = null; this.local(out); }; return; } catch (e) { this.w = null; }
       }
       this.local(out);

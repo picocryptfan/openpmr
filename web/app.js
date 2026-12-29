@@ -728,6 +728,11 @@
   // The keep-alive ticks from a worker: a hidden tab slows page timers to once a second (§6.3).
   function startTicker() {
     if (ticker) return;
+    if (inDash) {   // no worker from a blob: address there, and nothing to hold: PING may come late
+      const t = setInterval(() => session && session.pttTick(), 250);
+      ticker = { stop: () => clearInterval(t) };
+      return;
+    }
     try {
       const src = 'let t = setInterval(() => postMessage(0), 50); onmessage = () => clearInterval(t);';
       const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
@@ -1236,7 +1241,7 @@
     // Dashboard's back key: an open menu closes, then the page goes back a step, and from the first page it leaves
     const been = [];
     let here = window.location.hash, back = false;
-    window.addEventListener('hashchange', () => { if (!back) been.push(here); back = false; here = window.location.hash; });
+    window.addEventListener('hashchange', () => { if (!back && here && here !== window.location.hash && !here.endsWith('/connection')) been.push(here); back = false; here = window.location.hash; });
     PageTransport.door().onback = () => {
       const menu = $('dash-menu');
       if (menu && menu.getAttribute('aria-expanded') === 'true') { menu.click(); return true; }

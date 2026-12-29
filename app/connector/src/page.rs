@@ -1,6 +1,6 @@
 //! Our own page (web/) inside Dashboard: the radio's protocol in the `data` of `page` messages, both ways ("Pages of your
 //! own" in tools/radio-connector/design.md). A text is base64 of whole frames. An object is a word: from the page
-//! {"open": true} and {"shown": true or false}, to it {"up": true, "home"}, {"up": false, "why"} and {"say"}.
+//! {"open": true}, {"shown": true or false} and {"got": characters of these texts since {"up"}}, to it {"up": true, "home"}, {"up": false, "why"} and {"say"}.
 //!
 //! The page is no client of the hub: it speaks through the connector's own one, so that it and Dashboard's Radio page
 //! share one line, one control and one set of streams, and Hold to talk stays Dashboard's alone. `page_rule` is the one
@@ -13,11 +13,15 @@ use hub::{remote_rule, why, ERR_BAD_VALUE};
 pub const STREAM_IQ: u8 = 7;
 /// The capability bits of FT8's and JS8's lists: a paired device gets them, and HELLO_ACK from home doesn't name them.
 const LISTS: u32 = 1 << 13 | 1 << 17;
-/// Sound and pictures go this often, and never more than fits in one line as base64.
-const GATHER: Duration = Duration::from_millis(40);
+/// Sound and pictures go this often, in small pieces, and never more than fits in one line as base64.
+const GATHER: Duration = Duration::from_millis(20);
 const MOST: usize = 40_000;
 /// Pictures are dropped while this many streams wait for Dashboard, sound only at `STREAMS_WAITING`.
 const PICTURES_WAITING: usize = 8;
+/// Nothing between here and the page drops or slows anything, so the page says what it has got: pictures are dropped while
+/// this many characters are on their way to it (half a second of all it can ask for), and sound while this many are.
+const PICTURES_BEHIND: u64 = 150_000;
+const SOUND_BEHIND: u64 = 400_000;
 const ROUTE_AGE: Duration = Duration::from_secs(5);
 
 struct Route {
@@ -46,6 +50,9 @@ pub struct Page {
     sound: Vec<u8>,
     pictures: Vec<u8>,
     since: Option<Instant>,
+    /// Characters sent to it since {"up"}, and those it has said it got.
+    sent: u64,
+    got: u64,
 }
 
 impl Page {
@@ -103,10 +110,12 @@ impl Con {
     }
     /// The radio's I/Q can come: on the cable, from a radio that has it.
     fn fine(&self) -> bool {
-        let Some(u) = self.up.as_ref().filter(|_| !self.set.home && !self.listen) else { return false };
-        let at = 12 + u.ack.get(11).copied().unwrap_or(0) as usize;
-        u.ack.len() >= at + 4 && u32le(&u.ack, at) >> 9 & 1 != 0
+        let a = self.whole_ack();
+        let at = 12 + a.get(11).copied().unwrap_or(0) as usize;
+        !self.set.home && a.len() >= at + 4 && u32le(a, at) >> 9 & 1 != 0
     }
+    /// The radio's own HELLO_ACK. With --listen-only this program's is a paired device's, which doesn't name everything.
+    fn whole_ack(&self) -> &[u8] { self.up.as_ref().map_or(&[], |u| u.opener.as_ref().map_or(&u.ack, |o| &o.ack)) }
 
     /// A `page` message from Dashboard.
     pub fn page_said(&mut self, m: &Value) {
@@ -127,10 +136,16 @@ impl Con {
             }
             Some(Value::Object(o)) => {
                 self.page.seen = true;
+                if let Some(n) = o.get("got").and_then(Value::as_u64) {
+                    self.page.got = n;
+                    return;
+                }
                 if let Some(on) = o.get("shown").and_then(Value::as_bool) {
                     self.page.hidden = !on;
                 }
                 if o.get("open") == Some(&Value::Bool(true)) {
+                    self.page_flush(true);
+                    (self.page.sent, self.page.got) = (0, 0);
                     self.page.open = self.now().is_some();
                     self.page_word();
                 }
@@ -230,7 +245,7 @@ impl Con {
         let Some(u) = &self.up else { return Vec::new() };
         let mut a = u.ack.clone();
         hub::remote_caps(false, &mut a);
-        let lists = if self.set.home { LISTS } else { u32le(&u.ack, 6) & LISTS };
+        let lists = if self.set.home { LISTS } else { self.whole_ack().get(6..10).map_or(0, |w| u32le(w, 0) & LISTS) };
         a[6..10].iter_mut().zip(lists.to_le_bytes()).for_each(|(b, l)| *b |= l);
         if self.fine() {
             a[12 + u.ack[11] as usize + 1] |= 2;
@@ -314,20 +329,27 @@ impl Con {
     }
     /// Words go at once and are never dropped; sound before the pictures, and the pictures are the first to go.
     pub fn page_flush(&mut self, all: bool) {
-        let send = |stream: bool, b: &mut Vec<u8>| {
+        let g = &mut self.page;
+        let send = |stream: bool, b: &mut Vec<u8>, sent: &mut u64| {
             if !b.is_empty() {
-                self.out.put(stream, &json!({"type": "page", "data": base64(b)}));
+                let data = base64(b);
+                *sent += data.len() as u64;
+                self.out.put(stream, &json!({"type": "page", "data": data}));
                 b.clear();
             }
         };
-        send(false, &mut self.page.words);
-        if self.page.since.map_or(false, |s| all || s.elapsed() >= GATHER) {
-            self.page.since = None;
-            send(true, &mut self.page.sound);
-            if self.out.waiting() >= PICTURES_WAITING {
-                self.page.pictures.clear();
+        send(false, &mut g.words, &mut g.sent);
+        if g.since.map_or(false, |s| all || s.elapsed() >= GATHER) {
+            g.since = None;
+            let behind = g.sent.saturating_sub(g.got);
+            if behind > SOUND_BEHIND || self.out.waiting() >= STREAMS_WAITING {
+                g.sound.clear();
             }
-            send(true, &mut self.page.pictures);
+            send(true, &mut g.sound, &mut g.sent);
+            if behind > PICTURES_BEHIND || self.out.waiting() >= PICTURES_WAITING {
+                g.pictures.clear();
+            }
+            send(true, &mut g.pictures, &mut g.sent);
         }
     }
     /// The radio's own refusal of a change of the page's.

@@ -600,7 +600,7 @@
     static supported() { return !!PageTransport.door(); }
     constructor(door, doc, now) {
       this.door = door || PageTransport.door(); this.doc = doc || root.document; this.now = now || clockNow;
-      this.port = { page: true }; this.far = true; this.near = false; this.label = 'radio';
+      this.port = { page: true }; this.far = this.held = true; this.near = false; this.label = 'radio';
     }
     get seen() { return !(this.doc && this.doc.hidden); }
     open() {
@@ -625,12 +625,14 @@
       this.at = this.now();
       if (typeof m === 'string') {
         if (!this.up) return;
+        this.n += m.length;   // told now and then: the connector drops pictures for a page that falls behind
+        if (this.n - this.told >= 20000) { this.told = this.n; this.door.send({ got: this.n }); }
         const s = atob(m), b = new Uint8Array(s.length);
         for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
         if (this.onData) this.onData(b);
       } else if (!m) return;
       else if (m.say) { if (this.onSay) this.onSay(m.say); }
-      else if (m.up && !this.up) { this.up = true; this.near = !m.home; ok(); }
+      else if (m.up) { this.n = this.told = 0; if (!this.up) { this.up = true; this.near = !m.home; ok(); } }
       else if (m.up === false && this.up) this.lost(m.why);
       else if (m.up === false && m.why && this.onWait) this.onWait(m.why);
     }
