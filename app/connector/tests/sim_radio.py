@@ -99,14 +99,16 @@ class Radio:
         termios.tcsetattr(self.slave, termios.TCSANOW, a)
 
     def has(self, pid):
-        """Does that program have the port open? One that was killed has nothing open, waited for or not."""
+        """Does that program have the port open? One that was killed has nothing open, waited for or not. The name alone doesn't
+        say: a program in a sandbox has a /dev/pts/5 of its own."""
+        ours = os.fstat(self.slave)
         try:
             fds = os.listdir(f"/proc/{pid}/fd")
         except OSError:
             return False
         for n in fds:
             try:
-                if os.readlink(f"/proc/{pid}/fd/{n}") == self.port:
+                if os.readlink(f"/proc/{pid}/fd/{n}") == self.port and os.path.samestat(os.stat(f"/proc/{pid}/fd/{n}"), ours):
                     return True
             except OSError:
                 pass
