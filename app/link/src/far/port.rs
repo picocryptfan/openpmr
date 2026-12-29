@@ -94,7 +94,8 @@ impl Meet {
     pub fn next(&mut self) -> Option<SocketAddrV4> {
         self.turn = (self.turn + 1) % self.nodes.len().max(1);
         let n = *self.nodes.get(self.turn)?;
-        *self.silent.entry(n).or_default() += 1;
+        let s = self.silent.entry(n).or_default();
+        *s = s.saturating_add(1); // one that is gone for good is asked for days
         Some(n)
     }
     pub fn answered(&mut self, n: SocketAddrV4) { self.silent.remove(&n); }

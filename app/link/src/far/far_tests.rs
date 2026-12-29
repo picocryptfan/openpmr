@@ -255,6 +255,21 @@ fn one_node_can_not_lie_about_the_address() {
     assert!(!w.kept && w.ports.len() == PORTS);
 }
 
+/// As in the owner's run of 29 Dec 2026: of the nodes asked in turn one was gone, and at its 256th question the home's task
+/// for that device ended.
+#[test]
+fn a_node_that_is_silent_for_hours_ends_nothing() {
+    let l: Vec<SocketAddrV4> = (1..=5).map(|i| SocketAddrV4::new([20, 0, 0, i].into(), 4000)).collect();
+    let mut m = super::port::Meet::new(l.clone());
+    for _ in 0..2000 {
+        let n = m.next().unwrap();
+        if n != l[0] {
+            m.answered(n);
+        }
+        assert!(!m.worn(), "the four others answer");
+    }
+}
+
 #[test]
 fn a_node_with_two_false_alarms_is_out() {
     let node = |i: u8| SocketAddrV4::new([30, 0, 0, i].into(), 6881);
