@@ -55,15 +55,29 @@ def turn(seconds):
     """Lets the web view run for a while."""
     end = time.monotonic() + seconds
     while time.monotonic() < end:
-        while Gtk.events_pending():
-            Gtk.main_iteration_do(False)
-        time.sleep(0.002)
+        if not Gtk.main_iteration_do(False) and not Gtk.events_pending():
+            time.sleep(0.002)
 
 
 # ---- the radio and the connector
-radio = sim_radio.Radio()
-radio.caps, radio.caps2 = sim_radio.CAPS | 1 << 13, 1 << 9
-threading.Thread(target=radio.run, daemon=True).start()
+class Radio:
+    """sim_radio.py in a process of its own, so that the web view's work here doesn't hold it up."""
+
+    def __init__(self):
+        self.p = subprocess.Popen([sys.executable, sim_radio.__file__], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.port = self.p.stdout.readline().strip()
+
+    def order(self, line):
+        self.p.stdin.write(line + "\n")
+        self.p.stdin.flush()
+
+    def __getattr__(self, name):
+        self.order("show")
+        return json.loads(self.p.stdout.readline())[name]
+
+
+radio = Radio()
+radio.order(f"caps {sim_radio.CAPS | 1 << 13} {1 << 9}")
 keep = tempfile.TemporaryDirectory()
 con, asked = None, []
 
@@ -77,7 +91,7 @@ def start():
         for line in p.stdout:
             m = json.loads(line)
             if m["type"] == "page":
-                GLib.idle_add(give, m["data"])
+                GLib.idle_add(give, m["data"], priority=GLib.PRIORITY_DEFAULT)     # not after every redraw
     threading.Thread(target=read, daemon=True).start()
 
 
@@ -177,11 +191,11 @@ turn(4)
 ok(js("return isSecureContext") is True, "the page is a secure context (the audio worklet needs it)")
 ok(js("await document.fonts.ready; return [...document.fonts].some(f => f.status === 'loaded') && ![...document.fonts].some(f => f.status === 'error')") is True, "its own fonts load")
 ok(js("try { localStorage.setItem('t', '1'); return localStorage.getItem('t') === '1'; } catch (e) { return e.message; }") is True, "localStorage works")
-ok(radio.streams.get(7, (0, 0))[0] == 1, "the waterfall asks for the I/Q")
+ok(radio.streams.get("7") == 1, "the waterfall asks for the I/Q")
 
 
 def pictures(what):
-    """The page gets what the radio sent: held against that and not against the clock, as this radio shares one Python with the web view and falls behind on a busy computer."""
+    """The page gets what the radio sent: held against that and not against the clock, as on a busy computer the radio is late too."""
     row, no = radio.row, radio.iq_no
     n = js(SEEN)
     row, no = radio.row - row, radio.iq_no - no
@@ -231,6 +245,7 @@ pictures("with its pictures")
 wrong = js("return window.wrong")
 ok(wrong == [], f"nothing failed in the page: {wrong}")
 con.kill()
+radio.p.kill()
 print(f"{good} right, {len(bad)} failed")
 sys.stdout.flush()
 os._exit(1 if bad else 0)       # the radio's thread and the web view's processes go with it

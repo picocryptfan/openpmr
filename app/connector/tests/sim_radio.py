@@ -5,6 +5,7 @@
                             knob HZ (a hand on the dial), ptt 1 or ptt 0 (a hand on the radio's key), quiet 1 or 0 (it stops answering)
 """
 import fcntl
+import json
 import math
 import os
 import random
@@ -278,6 +279,10 @@ class Radio:
             self.key(False, 6, by="radio")
         if word == "decode":                    # one line of FT8, the last part of its slot
             self.say(FT8_LIST, struct.pack("<HBBBbhHBB", 100, 1, 1, 1, -9, 20, 1200, 0, len(rest)) + rest.encode())
+        if word == "caps":                      # HELLO_ACK's two words, from the next session on
+            self.caps, self.caps2 = map(int, rest.split())
+        if word == "show":                      # a line about itself, for a test in another process (webview.py)
+            print(json.dumps({"hz": self.hz, "keyed": self.keyed, "row": self.row, "iq_no": self.iq_no, "made": self.made, "streams": {str(k): v[0] for k, v in self.streams.items()}}), flush=True)
         if word == "quiet":
             self.silent = rest == "1"
         if word == "pull":
