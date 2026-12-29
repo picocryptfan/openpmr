@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Does this network keep one outside port for a program? (for a direct line between two apps)
-Python's own library only. No radio, nothing installed, nothing saved, no address printed. About 90 seconds, under 10 kB.
-It asks two public first contacts of the BitTorrent lookup network and 8 of its computers how they see this one,
-waits a minute and asks the same ones again. Run it with: python3 try.py
+Python's own library only. No radio, nothing installed, nothing saved, no address printed. About 90 seconds, under 30 kB.
+It asks two public first contacts of the BitTorrent lookup network, then its computers, 8 at a time and 32 at most, how they
+see this one, until 4 have told (many don't answer, and many that do don't say). After a minute it asks those that told again.
+Run it with: python3 try.py
 """
 import ipaddress, os, socket, sys, time
 
@@ -94,17 +95,24 @@ def main(first=FIRST, wait=WAIT, lab=False):
     sock.bind(("127.0.0.1" if lab else "", 0))
     me = os.urandom(20)
     seen, named = ask(sock, me, doors, 5)
-    nets, others = set(), []
-    for h, p in named:
-        net = (h, p) if lab else h.rsplit(".", 2)[0]
-        if p and net not in nets and (lab or ipaddress.ip_address(h).is_global) and (h, p) not in doors:
-            nets.add(net)
-            others.append((h, p))
-    others = others[:8]
-    s2, _ = ask(sock, me, others, 5)
-    seen.update(s2)
+    nets, asked = set(), len(doors)
+    for _ in range(4):
+        if sum(1 for o in seen.values() if o) >= 4:
+            break
+        batch = []
+        for h, p in named:
+            net = (h, p) if lab else h.rsplit(".", 2)[0]
+            if len(batch) < 8 and p and net not in nets and (lab or ipaddress.ip_address(h).is_global) and (h, p) not in doors:
+                nets.add(net)
+                batch.append((h, p))
+        if not batch:
+            break
+        asked += len(batch)
+        s2, more = ask(sock, me, batch, 3)
+        seen.update(s2)
+        named = more + named
     told = {a: o for a, o in seen.items() if o}
-    print(f"first contacts found: {len(doors)} of {len(first)}; answered: {len(seen)} of {len(doors) + len(others)}; told us our outside port: {len(told)}")
+    print(f"first contacts found: {len(doors)} of {len(first)}; answered: {len(seen)} of {asked}; told us our outside port: {len(told)}")
     print(f"IPv6 here: {six}")
     if len(told) < 2:  # two different places are enough to tell
         print("RESULT: not known. Too few answered: this network may block the lookup. Try once more.")
