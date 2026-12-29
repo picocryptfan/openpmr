@@ -198,7 +198,10 @@ class Radio:
             body, tail = self.buf[i + 2:i + 6 + n], self.buf[i + 6 + n:i + 8 + n]
             if struct.pack("<H", crc(body)) == tail:
                 self.buf = self.buf[i + 8 + n:]
-                self.take(body[2], body[3], body[4:])
+                try:
+                    self.take(body[2], body[3], body[4:])
+                except (IndexError, struct.error):      # a payload that is too short, as nothing but a broken program sends
+                    self.say(ERROR, bytes([3, body[2], body[3], 0]), body[3])
             else:
                 self.buf = self.buf[i + 1:]
 

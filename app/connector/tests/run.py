@@ -973,6 +973,7 @@ def checker(a):
             about = json.loads((HERE.parent / "connector.json").read_text())
             about["run"] = [str(pathlib.Path(a.connector).resolve())]
             (f / "connector.json").write_text(json.dumps(about))
+            shutil.copytree(HERE.parents[2] / "web", f / "page", ignore=shutil.ignore_patterns("test"))     # as pack.sh does
             keep = {}
             if home:
                 keep = {"road": HOME, "address": f"127.0.0.1:{r.road.port}", "code": r.home.do("code")}
@@ -1270,7 +1271,7 @@ def page_rules(a):
             r.ok(soon(lambda: any(k == R.STATE and q == p.seq for _, k, q, _ in p.frames()), 60), "it is still answered after all of them")
             time.sleep(0.5)
             log = list(r.radio.log)[mark:]
-            bad = [(k, b[:6]) for _, k, b in log if k not in may or (k == R.STATE_SET and b[0] & 0x32) or (k in (R.SET_VALUE,) and S.unpack_from("<H", b)[0] not in (4154, 16688))]
+            bad = [(k, b[:6]) for _, k, b in log if k not in may or (k == R.STATE_SET and (len(b) < 2 or b[0] & 0x32)) or (k == R.SET_VALUE and b[:2] not in (S.pack("<H", 4154), S.pack("<H", 16688)))]
             bad = [x for x in bad if not (x[0] == R.PTT and x[1] == b"\0")]
             r.ok(not bad and not r.radio.keyed and not r.radio.offs, f"none reached the radio but the list for paired devices ({len(log)} frames came, not allowed: {sorted({k for k, _ in bad})})")
             if not home and not words:
