@@ -65,7 +65,7 @@ Lacks: **R** a rule in `page.rs`; **R+** let on now, only the page's keys still 
 - Not run: `check.py`, `--net`, web tests and the layout check (nothing in `web/` changed). Not tried: Dashboard, a radio.
 
 ## Next
-0. **Before the page shows any of it, one question to the firmware.** `near_rule` was made from `docs/protocol.md`, not from the firmware. Not checked: whether JS8_CTL (0x9D) or the settings row "Mode" (0x1031) can make the radio send by itself when its automatic replies or its beacon were left on before. If so, those two go to part 3.
+0. The question to the firmware is answered, and the rule mended: `page-full-step0.md`.
 1. **The page, 2.1:** `{"up"}` carries `"whole": true` on the cable. In `link.js` `PageTransport` sets `far` false for it (now always true) and keeps `held`; `nav.js` `AWAY` and `kept` (drawn at load in `nav.js` and `menu.js`) and the `.in-dash` lists in `index.html` go by it, drawn again when it changes; the text `HERE` too. What sends stays hidden. Then web tests, `webview.py`, the layout check at Dashboard's sizes.
 2. 2.2: show the file keys on the cable. 2.3: `app/link/src/update.rs`, a writer in the simulated radio, a death at each step.
 3. Dashboard: `~/.local/state/openpmr/handoffs/page-full-asks.md`, and the owner's or its yes to the two texts above.
