@@ -155,6 +155,49 @@ fn of_two_devices_at_once_one_gets_in() {
     assert_eq!((known(&l[first]), known(&l[1 - first])), (1, 0));
 }
 
+/// The list takes its time with the first device, until the second has confirmed too: that one is told "used".
+#[test]
+fn while_one_device_is_put_on_the_list_no_other_gets_on_it() {
+    let t = Rig::new();
+    let o = t.r.once().unwrap();
+    let o2 = Arc::downgrade(&o);
+    *lock(&o.hold) = Some(Arc::new(move || {
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(30) && o2.upgrade().map_or(false, |o| o.confirmed.load(Ordering::SeqCst) < 2) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }));
+    let l = [t.device(), t.device()];
+    // the first may lose patience with the home meanwhile: what it hears isn't this test's
+    let (_, other) = std::thread::scope(|s| {
+        let first = s.spawn(|| join_by(&o.text, &l[0], "one of two"));
+        let t0 = Instant::now();
+        while o.confirmed.load(Ordering::SeqCst) == 0 && t0.elapsed() < Duration::from_secs(40) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let other = join_by(&o.text, &l[1], "one of two"); // while the first is being put on the list
+        (first.join().unwrap(), other)
+    });
+    assert_eq!(o.confirmed.load(Ordering::SeqCst), 2, "both were there at once: {other:?}");
+    assert_eq!(other, Err(No::Said(Say::Used)));
+    assert_eq!(t.r.status(&t.h.0).unwrap().devices.len(), 1);
+    assert_eq!(known(&l[1]), 0);
+}
+
+/// The list takes longer than a pairing may: the device is on it, so the text is used up.
+#[test]
+fn a_device_that_gets_on_the_list_late_has_used_the_text_up() {
+    let t = Rig::new();
+    let (d, o) = (t.device(), t.r.once().unwrap());
+    *lock(&o.hold) = Some(Arc::new(|| std::thread::sleep(PAIRS + Duration::from_secs(1))));
+    let _ = join_by(&o.text, &d, "tablet");
+    let t0 = Instant::now();
+    while o.fate().is_none() && t0.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!((t.r.status(&t.h.0).unwrap().devices.len(), o.fate()), (1, Some(Fate::Used)));
+}
+
 #[test]
 fn after_its_time_or_a_restart_the_text_is_dead_and_says_so() {
     let t = Rig::new();

@@ -20,6 +20,7 @@ sys.path.insert(0, str(HERE))
 import away  # noqa: E402
 from away import ok  # noqa: E402
 from run import HOME, Talk  # noqa: E402
+import sim_radio  # noqa: E402
 
 
 class AtHome:
@@ -95,10 +96,69 @@ def netem(*what):
         subprocess.run(["tc", "-n", "mr", "qdisc", "replace", "dev", f, "root", "netem", *what], check=True)
 
 
+TX_LOCK = 16553
+
+
+def real(program, connector, far, log, device):
+    """Home once more, with --real and no text, on a radio that is played here. It is a pseudo-terminal, as every radio in a test."""
+    radio = sim_radio.Radio()
+    threading.Thread(target=radio.run, daemon=True).start()
+    rows, folder = sim_radio.ROWS, str(far / "home")
+
+    def no(*what):
+        r = subprocess.run(what, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        return r.returncode, r.stdout + r.stderr
+    script = ["python3", str(HERE / "away_test.py"), program, "--folder", folder, "--real", radio.port]
+    rows[TX_LOCK][0] = 1
+    n, said = no(*script)
+    ok(n != 0 and "only with --again" in said, "a real radio is refused with a text")
+    n, said = no(program, radio.port, folder, "8", "--real")
+    ok(n == 1 and "only with --again" in said and "text" not in said.split("FAILED")[0].split("TEST BUILD")[-1], "by the program itself too")
+    n, said = no(*script, "--again", "--minutes", "361")
+    ok(n != 0 and "360" in said, "no longer than 6 hours")
+    n, said = no(program, radio.port, folder, "361", "--again", "--real")
+    ok(n == 1 and "360" in said, "by the program itself too (6 hours)")
+    ok(not radio.log, "until then nothing was sent to the radio")
+    n, said = no(program, radio.port, str(far), "8", "--again")
+    ok(n == 1 and "away_test.py" in said, "another folder is refused")
+    rows[TX_LOCK][0] = 0
+    n, said = no(*script, "--again")
+    ok(n == 1 and "TX lock is off" in said, "refused with TX lock off")
+    rows[TX_LOCK][0], rows[16890][0] = 1, 1
+    n, said = no(*script, "--again")
+    ok(n == 1 and "VOX is on" in said, "refused with VOX on")
+    rows[16890][0] = 0
+    time.sleep(6)
+    home = AtHome(program, folder, f"{log}/home-real", "--again", "--real", radio.port)
+    ok(bool(home.says("A REAL RADIO", 5)), "with TX lock on it begins")
+    d = Tablet(connector, device, "")
+    back = d.there(120)
+    ok(back is not None and d.works(7_031_000) and bool(home.says("tuned to 7.031000 MHz")), f"no text: a line to that radio after {back and round(back, 1)} s, and it tunes")
+    ok(d.c.ask(type="send", press=1, on=True)["type"] == "refused", "it does not send with it")
+    hears(d.c, time.monotonic())
+    t0 = time.monotonic()
+    rows[TX_LOCK][0] = 0
+    ok(home.p.wait(15) == 1 and bool(home.says("OVER: TX lock was switched off")), f"TX lock off ends it, {time.monotonic() - t0:.1f} s after")
+    ok(bool(d.c.radio(False, 10, t0)), "and the line with it")
+    kinds = {(k, bytes(b)) if k == sim_radio.PTT else k for _, k, b in radio.log}
+    fine = {sim_radio.HELLO, sim_radio.BYE, sim_radio.PING, sim_radio.PONG, sim_radio.CONTROL, sim_radio.STATE_GET, sim_radio.STATE_SET, sim_radio.SUBSCRIBE, sim_radio.SET_GET, (sim_radio.PTT, b"\0")}
+    ok(kinds <= fine, f"the radio got nothing else {kinds - fine or ''}")
+    ok(d.c.end() == 0, "the device ended")
+    rows[TX_LOCK][0] = 1
+    time.sleep(6)
+    home = AtHome(program, folder, f"{log}/home-gone", "--again", "--real", radio.port)
+    ok(bool(home.says("ends by itself", 10)), "it begins once more")
+    radio.gone = True
+    ok(home.p.wait(15) == 1 and bool(home.says("OVER: the radio is gone")), "the radio's end ends it")
+
+
 def main(program, connector, kind, far, log):
     far = pathlib.Path(far)
     words = [w for w, on in (("--search", "hotspot" in kind), ("--round", kind.startswith("vpn"))) if on]
     late = kind.endswith("-late")
+    night = kind.endswith("-midnight")
+    if night:  # both ends' clocks say 23:59:20 now
+        os.environ["FAR_CLOCK"] = str(86400 - 40 - int(time.time()) % 86400)
     home = AtHome(program, str(far / "home"), f"{log}/home", *words, seconds=20 if late else None)
     device = str(far / "device")
     os.makedirs(device, exist_ok=True)
@@ -111,6 +171,10 @@ def main(program, connector, kind, far, log):
         ok(not home.says("called", 1) and not home.says("paired", 1), "nobody was let in")
         ok(home.end() == 0, "home ended")
         return
+    if night:
+        ok(bool(home.says("ready", 38)), "home was there before midnight")
+        time.sleep(max(0, 55 - (time.time() + int(os.environ["FAR_CLOCK"]) + 40) % 86400))
+        ok(0 < (time.time() + int(os.environ["FAR_CLOCK"])) % 86400 < 60, "it is after midnight now")
     d = Tablet(connector, device, home.text)
     paired = d.note("Paired with the computer at home", 220)
     took = time.monotonic() - d.t0
@@ -167,6 +231,11 @@ def main(program, connector, kind, far, log):
         d = Tablet(connector, device, "")
         back = d.there(120)
         ok(back is not None and d.works(7_031_000), f"both started again, no text: a line after {back and round(back, 1)} s")
+    if kind.endswith("-real"):
+        ok(d.c.end() == 0 and home.end() == 0, "both ended")
+        real(program, connector, far, log, device)
+        away.quiet("after the line")
+        return
     ok(d.c.end() == 0, "the device ended")
     ok(bool(home.says("line gone", 5)), "home says that the line is gone")
     away.quiet("after the line")

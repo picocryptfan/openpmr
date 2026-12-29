@@ -66,7 +66,7 @@ pub(crate) fn random<const N: usize>() -> std::io::Result<[u8; N]> {
 /// Unix s.
 pub(crate) fn clock() -> i64 {
     let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    #[cfg(test)]
+    #[cfg(any(test, feature = "away-test"))]
     let s = s + std::env::var("FAR_CLOCK").ok().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
     s
 }

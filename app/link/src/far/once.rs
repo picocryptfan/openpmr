@@ -135,6 +135,11 @@ pub struct Once {
     /// The home's note is out: it can be found.
     pub placed: AtomicBool,
     adopt: Adopt,
+    /// A test holds the list up, and counts the devices that have confirmed.
+    #[cfg(test)]
+    pub hold: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    #[cfg(test)]
+    pub confirmed: AtomicUsize,
 }
 const NAMED: usize = 4;
 
@@ -147,6 +152,10 @@ impl Once {
         Ok(Once {
             text, private: Mutex::new(Some(private)), fate: Mutex::new(None), claimed: AtomicBool::new(false), born: Instant::now(), born_s: clock(), life,
             named: Mutex::default(), busy: AtomicUsize::new(0), calls: AtomicU32::new(0), placed: AtomicBool::new(false), adopt,
+            #[cfg(test)]
+            hold: Mutex::default(),
+            #[cfg(test)]
+            confirmed: AtomicUsize::new(0),
         })
     }
     #[cfg(test)]
@@ -219,18 +228,30 @@ impl Once {
             if !get::<bool>(recv).await? {
                 return None;
             }
+            #[cfg(test)]
+            self.confirmed.fetch_add(1, Ordering::SeqCst);
             if self.fate().is_some() || self.claimed.swap(true, Ordering::SeqCst) {
                 put(send, &dead()).await?;
                 return None;
             }
-            // on a thread of its own: it waits for locks that a press holds while it ends the lines
-            let adopt = self.adopt.clone();
-            let kept = tokio::task::spawn_blocking(move || adopt(&key, &name, pair)).await.map_or(false, |r| r.is_ok());
-            if kept {
-                self.die(Fate::Used);
-            } else {
-                self.claimed.store(false, Ordering::SeqCst);
-            }
+            // On a thread of its own: it waits for locks that a press holds while it ends the lines. What came of it is noted
+            // there too, so it counts also when the 10 s end or the line breaks in the middle of it.
+            let me = self.clone();
+            let kept = tokio::task::spawn_blocking(move || {
+                #[cfg(test)]
+                if let Some(f) = { lock(&me.hold).clone() } {
+                    f();
+                }
+                let kept = (me.adopt)(&key, &name, pair).is_ok();
+                if kept {
+                    me.die(Fate::Used);
+                } else {
+                    me.claimed.store(false, Ordering::SeqCst);
+                }
+                kept
+            })
+            .await
+            .unwrap_or(false);
             put(send, &if kept { Word::Done } else { Word::NotSaved }).await
         };
         let done = tokio::time::timeout(PAIRS, go).await.ok().flatten();

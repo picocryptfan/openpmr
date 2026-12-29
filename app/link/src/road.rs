@@ -64,11 +64,16 @@ fn ticks(hub: &Arc<Hub>, stop: &Arc<AtomicBool>) -> Result<(), String> {
 /// The radio on this computer's cable. RTS then DTR are set before any byte (the RTS rule, docs/protocol.md §6.5). A
 /// pseudo-terminal, which is what a simulated radio has on Linux, has neither line.
 pub fn cable(path: &str, baud: u32, dtr: bool, rts: bool) -> Result<Road, String> {
-    // The test from away never has a real radio, whatever is typed: a pretended one is a pseudo-terminal.
+    // The test from away never has a real radio here, whatever is typed: a pretended one is a pseudo-terminal. Its home may
+    // have one, by real.rs alone.
     #[cfg(feature = "away-test")]
     if !std::fs::canonicalize(path).map_or(false, |p| p.starts_with("/dev/pts")) {
         return Err(format!("{path}: this test build opens no real radio"));
     }
+    wire(path, baud, dtr, rts, |_| true)
+}
+/// `passes`: whether a frame may go to the radio at all.
+pub(crate) fn wire(path: &str, baud: u32, dtr: bool, rts: bool, passes: fn(&[u8]) -> bool) -> Result<Road, String> {
     let mut port = serialport::new(path, baud).timeout(Duration::from_millis(100)).open().map_err(|e| format!("{path}: {e}"))?;
     if !path.starts_with("/dev/pts/") {
         port.write_request_to_send(rts).map_err(|e| format!("{path}: RTS: {e}"))?;
@@ -79,6 +84,9 @@ pub fn cable(path: &str, baud: u32, dtr: bool, rts: bool) -> Result<Road, String
     let w = port.clone();
     let hub = Hub::new(
         Box::new(move |b: &[u8]| {
+            if !passes(b) {
+                return true;
+            }
             let mut p = lock(&w);
             p.write_all(b).and_then(|_| p.flush()).is_ok()
         }),

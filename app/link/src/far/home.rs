@@ -632,11 +632,8 @@ async fn pair(sh: Arc<Shared>, key: String) {
             // over a one-time text nothing but the pairing runs. The device then calls again with its own secret
             #[cfg(feature = "away-test")]
             Some(News::Line { no: _, c, mut send, mut recv }) if once.is_some() => {
-                // that device's call is answered; another's goes on
-                if of(c.remote_address()).is_some_and(|a| call.as_ref().is_some_and(|c| c.ways.iter().any(|w| w.ip == a.ip))) {
-                    (call, search) = (None, None);
-                    rest.clear();
-                }
+                // the call stays: it may be another device's, at the same address
+                rest.extend(search.take().map(|(_, s)| (s.ip(), now)));
                 let nodes = lock(&sh.book).known().iter().copied().take(HAND).collect();
                 if let (Some(o), Some(shown)) = (once.clone(), quic::shown(&c)) {
                     jobs.spawn(async move {

@@ -6,6 +6,8 @@ compile_error!("away-test is for one test by the owner, in a debug build: no pro
 pub mod far;
 pub mod hub;
 mod near;
+#[cfg(feature = "away-test")]
+pub mod real;
 pub mod reach;
 pub mod remote;
 pub mod rigctld;
