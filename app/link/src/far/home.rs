@@ -264,7 +264,13 @@ fn over(l: Vec<AbortHandle>) {
 async fn last_word(sh: &Shared, secret: &[u8; 32], say: Say, n: i64) {
     let k = Keys::of(secret, Side::Home);
     if let (Some(l), Ok(b)) = (sh.look.get(), k.seal(&Note { say, ways: vec![] }, n)) {
-        let _ = l.leave(&k, &b, n).await;
+        // the library refuses it while the note before it is still on its way out
+        for _ in 0..5 {
+            if l.leave(&k, &b, n).await.is_ok() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
     }
 }
 

@@ -107,7 +107,7 @@ fn run() -> Result<(), String> {
                 placed = true;
                 say("ready: the device can find this computer now");
             }
-            if !placed && told.elapsed() > Duration::from_secs(60) {
+            if !placed && fate.is_none() && told.elapsed() > Duration::from_secs(60) {
                 told = Instant::now();
                 say("not ready: the public lookup network has not taken this computer's note yet");
             }
