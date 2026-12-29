@@ -68,6 +68,7 @@
   // line, and what turns it off: a row of the menu, or every stop there is. null: the refusal is about something else.
   const ON = [[4127, 'The CW beacon is'], [16928, 'The APRS beacon is'], [16932, 'The KISS TNC is'], [16890, 'VOX is'], [16793, 'PTT by USB RTS is']];
   const BY_ITSELF = ON.map(r => r[0]).concat(16822);   // and RS-232 CAT: from there these may be turned off, not on (page.rs near_rule)
+  const HOLDS_TX = [16553, 16874, 17057];   // TX lock, TX range, Watt protection: set there only within a second of a touch (page.rs needs_finger)
   function leftOn(f) {
     if (!f || f.code !== O.Err.BUSY) return null;
     const r = ON[f.detail - 0xE8];
@@ -279,7 +280,7 @@
     refusal(type, f) {
       const near = this.t.near;   // inside Dashboard, with the radio on this computer's cable
       const left = this.t.whole && leftOn(f);
-      if (left) return Object.assign(new O.OprotoError(f.code, left.text), { detail: f.detail, why: left.text });
+      if (left) return Object.assign(new O.OprotoError(f.code, left.text), { detail: f.detail, why: left.text, held: true });   // held: so will be every other change, until that is over
       if (this.t.whole && f.code === O.Err.NOT_ON_LINK) return Object.assign(new O.OprotoError(f.code, NOT_HERE), { detail: f.detail, why: NOT_HERE });
       if (near && f.code === O.Err.NOT_ON_LINK) return Object.assign(new O.OprotoError(f.code, HERE), { detail: f.detail });
       if (near && f.code === O.Err.BUSY && AT_HOME[f.detail]) return Object.assign(new O.OprotoError(f.code, AT_HOME[f.detail].replace(/ at home/g, '')), { detail: f.detail });
@@ -740,7 +741,7 @@
 
   // The page's line: each of the two only while it is on (look-build-3); its state when off is in Settings.
   const secureLine = (c, h) => [c && c.on ? cryptLine(c) : '', h && h.on ? hopLine(h) : ''].filter(Boolean).join('. ');
-  const api = { Emitter, Session, SerialTransport, NativeTransport, PageTransport, dropsLine, dropsNews, cryptLine, hopLine, secureLine, AT_HOME, leftOn, BY_ITSELF };
+  const api = { Emitter, Session, SerialTransport, NativeTransport, PageTransport, dropsLine, dropsNews, cryptLine, hopLine, secureLine, AT_HOME, leftOn, BY_ITSELF, HOLDS_TX };
   root.OprotoLink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

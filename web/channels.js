@@ -118,7 +118,7 @@
     const out = { stored: [], errors: [] };
     for (const c of changed(stored, work)) {
       try { const b = await writeOne(session, c, proto, info); stored[c.index] = b; out.stored.push(b); }
-      catch (e) { out.errors.push({ index: c.index, error: M.refusal(e) }); }
+      catch (e) { if (e && e.held) { out.stopped = e.why; break; } out.errors.push({ index: c.index, error: M.refusal(e) }); }   // held (link.js): the next ones too
     }
     return out;
   }

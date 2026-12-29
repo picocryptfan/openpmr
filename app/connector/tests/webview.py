@@ -77,9 +77,10 @@ class Radio:
 
 
 radio = Radio()
-radio.order(f"caps {sim_radio.CAPS | 1 << 13} {1 << 9}")
+radio.order(f"caps {sim_radio.CAPS | 1 << 13 | 1 << 9} {1 << 9}")
+radio.order("stores")
 keep = tempfile.TemporaryDirectory()
-con, asked = None, []
+con, asked, press = None, [], 0      # press: Dashboard's count of touches in the page
 
 
 def start():
@@ -127,7 +128,7 @@ ucm.register_script_message_handler("radio")
 def came(_, r):
     d = json.loads(r.get_js_value().to_string())
     asked.append(d)
-    say(type="page", data=d, press=0, down=False)
+    say(type="page", data=d, press=press, down=False)
 
 
 ucm.connect("script-message-received::radio", came)
@@ -171,6 +172,54 @@ def until(code, wait=10):
             return True
         turn(0.1)
     return False
+
+
+def tap(what):
+    """A touch on a key that asks for one: Dashboard counts it, and says so with the page's next message."""
+    global press
+    press += 1
+    js(f"document.getElementById('{what}').click(); return 1")
+
+
+# ---- files, as Dashboard has them: it asks where an ordinary download goes, and gives an ordinary file field one file
+saved, picked = {}, None
+
+
+def download(_, d):
+    def where(d, name):
+        # the person takes longer to pick a place than the page keeps its blob address (1 s)
+        GLib.timeout_add(2500, lambda: d.set_destination(str(files / name)) or False)
+        return True
+    d.connect("decide-destination", where)
+    d.connect("failed", lambda d, e: saved.update({"failed": str(e.message)}))
+    d.connect("finished", lambda d: saved.update({pathlib.Path(d.get_destination() or "-").name: True}))
+
+
+def chosen(_, req):
+    req.select_files([str(picked)])
+    return True
+
+
+files = pathlib.Path(keep.name) / "files"
+files.mkdir()
+ctx.connect("download-started", download)
+view.connect("run-file-chooser", chosen)
+
+
+def save(key, name):
+    """What the page saved at a press on this key, or None."""
+    saved.clear()
+    js(f"document.getElementById('{key}').click(); return 1")
+    end = time.monotonic() + 8
+    while not saved and time.monotonic() < end:
+        turn(0.1)
+    return (files / name).read_text() if name in saved else print("  (saved:", saved, ")")
+
+
+def pick(field, path):
+    global picked
+    picked = path
+    js(f"document.getElementById('{field}').click(); return 1")
 
 
 def shot(name):
@@ -232,6 +281,10 @@ ok(until("document.getElementById('ft8').innerText.includes('CQ TEST AA00')", 5)
 shot("dash-ft8-webview")
 ok(js("const h = location.hash; const y = window.radioPage.onback(); await new Promise(r => setTimeout(r, 300)); return y === true && h !== location.hash && window.radioPage.onback() === false") is True, "the back key goes back a page, and from the first it leaves")
 ok(js("return document.documentElement.classList.contains('dash-whole') && !!document.querySelector('#dash-tabs a[href=\"#settings/radio\"]') && !document.querySelector('#dash-tabs a[href=\"#radio/update\"]') && document.getElementById('dash-ctl').textContent === 'You have control'") is True, "on the cable the bar leads to the radio's settings, and the page has control")
+SAVES = "[...document.querySelectorAll('.saves')].map(e => getComputedStyle(e).display === 'none')"
+LINE = "getComputedStyle(document.querySelector('#channels .no-files')).display"
+js("location.hash = 'channels/channels'; return 1")
+ok(js(f"const s = {SAVES}; return s.length > 15 && s.every(x => x) && {LINE} === 'block'") is True, "a Dashboard that doesn't say files work: no key saves or opens one, and a line says what is missing")
 radio.order("row 16890 1")   # VOX, left on
 turn(1)
 TUNE = "pmrApp.session().setState({ rx_hz: 14075000 }).catch(() => {}); return 1"
@@ -258,7 +311,10 @@ say(type="send", press=1, on=False)
 turn(1)
 ok(js(f"return getComputedStyle({KEY}).display") == "none", "then the key is gone")
 # a channel read before is gone when the connector comes back: it may be another radio
-js("document.getElementById('ch-table').hidden = document.getElementById('ch-tools').hidden = false; return 1")
+js("document.getElementById('ch-read').click(); return 1")
+ok(until("pmrChannels.work().length === 4", 5), "the channels are read")
+js("const e = document.querySelector('#ch-table tr[data-i=\"1\"] [data-k=name]'); e.value = 'EDITED'; e.dispatchEvent(new Event('change', { bubbles: true })); window.radioPage.files = true; return 1")
+ok(js("return pmrChannels.pending()") == 1, "one is changed and not written")
 js("location.hash = 'system/update'; return 1")
 turn(0.5)
 ok(js("return document.getElementById('dfu').hidden && document.getElementById('connection').hidden && !document.body.innerText.includes('Connect radio')") is True, "no update, no ports, no Connect key")
@@ -270,6 +326,83 @@ start()
 ok(until("!window.old.connected", 20), "the page hears that the connector is a new one")
 ok(until("!!(pmrApp.session() && pmrApp.session().connected && pmrApp.session().state)", 25), "the connector was killed and started again: the page is back by itself")
 ok(until("document.getElementById('ch-table').hidden && document.getElementById('ch-tools').hidden && pmrChannels.work().length === 0", 5), "and the channels read before are gone")
+said = js("return document.getElementById('ch-why').textContent")
+ok(said.startswith("1 change not yet written is gone: the connection was lost") and radio.chans["1"].endswith(b"SHOP".hex()), f"a line says so, and nothing went to the radio: {said}")
+# this connection: a Dashboard that says files work
+js("location.hash = 'channels/channels'; return 1")
+ok(js(f"const s = {SAVES}; return !s.some(x => x) && {LINE} === 'none'") is True, "with radioPage.files the keys are there, and the line is gone")
+WHY = "document.getElementById('ch-why').textContent"
+SET = "document.getElementById('set-why').textContent"
+js("document.getElementById('ch-read').click(); return 1")
+until("pmrChannels.work().length === 4", 5)
+was = radio.chans
+csv = save("ch-export", "channels.csv")
+ok(csv is not None and csv == js("return OprotoChan.exportCsv(pmrChannels.work())") and "SHOP" in csv, "Export CSV saves the channels, where the person says and when they say it")
+js("document.getElementById('set-read').click(); return 1")
+ok(until("!document.getElementById('set-backup').disabled", 8), "the settings are read")
+both = save("ch-backup", "channels-backup.json")
+got = json.loads(both or "{}")
+ok(len(got.get("channels", [])) >= 2 and len(got.get("settings", [])) == 3, f"Back up saves channels and settings in one file: {list(got)}")
+alone = save("set-backup", "settings-backup.json")
+ok(json.loads(alone or "{}").get("format") == "pmr171-settings", "Back up of the settings saves them alone")
+# in again: a CSV, written after a look; then the backup puts back what was
+(files / "in.csv").write_text((csv or "").replace("SHOP", "BARN"))
+pick("ch-import", files / "in.csv")
+ok(until("pmrChannels.pending() === 1", 5) and radio.chans == was, f"a CSV opened changes the table and not the radio: {js('return ' + WHY)}")
+js("document.getElementById('ch-write').click(); return 1")
+js("document.getElementById('ch-plan-go').click(); return 1")
+turn(1.5)
+ok(radio.chans == was, "without a touch it isn't written")
+js("document.getElementById('ch-write').click(); return 1")
+tap("ch-plan-go")
+ok(until(f"/^Wrote 1 channel/.test({WHY})", 5) and radio.chans["1"].endswith(b"BARN".hex()), "with one it is")
+radio.order("row 16890 1")   # VOX, left on
+turn(1)
+pick("ch-restore", files / "channels-backup.json")
+until("!document.getElementById('ch-plan').hidden", 5)
+tap("ch-plan-go")
+ok(until(f"/^VOX is on.*still in the table/.test({WHY})", 5) and radio.chans["1"].endswith(b"BARN".hex()), f"a restore with VOX left on writes nothing: {js('return ' + WHY)}")
+radio.order("row 16890 0")
+turn(1)
+pick("ch-restore", files / "channels-backup.json")
+ok(until("/writes these 1 channels/.test(document.getElementById('ch-plan-text').textContent) && !document.getElementById('ch-plan').hidden", 5) and radio.chans["1"].endswith(b"BARN".hex()), "a restore shows what it writes first")
+tap("ch-plan-go")
+ok(until(f"/^Wrote 1 channel/.test({WHY})", 5) and radio.chans == was, "and then the radio holds what it held")
+# the settings: another volume, TX lock off, VOX on
+now = {**radio.rows}
+new = json.loads(alone or "{}")
+for s in new.get("settings", []):
+    s["value"] = {4154: 7, 16553: 0, 16890: 1}[s["item"]]
+    s.pop("text", None)
+CRC = "return OprotoChan.crc32(JSON.stringify(" + json.dumps(new.get("settings", [])) + "))"
+new["settings_checksum"] = js(CRC)
+(files / "set.json").write_text(json.dumps(new))
+OPEN = "!document.getElementById('set-plan').hidden"
+TICK = "for (const b of document.querySelectorAll('#set-plan-list input')) b.click(); return 1"
+pick("set-restore", files / "set.json")
+ok(until(OPEN, 5) and radio.rows == now, "a settings file shows what it will change first")
+text = js("return document.getElementById('set-plan-text').textContent")
+ok("2 settings will change" in text and "transmit by itself: VOX" in text, f"VOX isn't turned on from there, and it says so: {text}")
+js(TICK)
+say(type="send", id=60, press=press + 1, on=True)      # Dashboard's Hold to talk sends
+press += 1
+for _ in range(3):
+    turn(0.2)
+    say(type="send", press=press, on=True)
+tap("set-plan-go")
+for _ in range(4):
+    turn(0.2)
+    say(type="send", press=press - 1, on=True)
+ok(radio.rows == now and "sending" in js("return " + SET), f"a restore while the radio sends changes nothing: {js('return ' + SET)}")
+say(type="send", press=press, on=False)
+turn(1.5)
+pick("set-restore", files / "set.json")
+until(OPEN, 5)
+js(TICK)
+tap("set-plan-go")
+ok(until(f"/^Set 2/.test({SET})", 5) and {k: v for k, v in radio.rows.items() if v != now[k]} == {"4154": 7, "16553": 0}, f"then it does, TX lock with the same touch: {js('return ' + SET)}")
+AWAY = "const t = pmrApp.session().t, c = document.documentElement.classList, on = c.contains('dash-files'); t.onWhole(false); const off = c.contains('dash-files'); t.onWhole(true); return [on, off, c.contains('dash-files')]"
+ok(js(AWAY) == [True, False, True], "from away there are no files, whatever Dashboard says")
 js("location.hash = 'operate/radio'; return 1")
 turn(3)
 pictures("with its pictures")

@@ -21,6 +21,7 @@ HELLO, ACK, BYE, PING, PONG, ERROR, CONTROL, ACCESS = 1, 2, 3, 4, 5, 6, 0x10, 0x
 STATE_GET, STATE, STATE_SET, METERS, SUBSCRIBE, SUBSCRIBED = 0x20, 0x21, 0x22, 0x23, 0x24, 0x25
 AUDIO, IQ, FT8_LIST = 0x70, 0xDC, 0x90
 MENU_READ, MENU_ITEM, MENU_END = 0x80, 0x81, 0x82
+CHAN_INFO_GET, CHAN_INFO, CHAN_READ, CHAN, CHAN_END, CHAN_SET = 0x63, 0x64, 0x65, 0x66, 0x67, 0x6C
 PTT, PTT_STATE, SPECTRUM, TEXT, SET_GET, SETTING, SET_VALUE = 0x30, 0x31, 0x40, 0x50, 0x83, 0x84, 0x86
 # How long a key-up outlives its last repeat, and a session its last frame, in seconds: OPROTO_PTT_TIMEOUT_MS
 # (firmware/oproto/oproto.h) and RTSRULE_IDLE_MS (firmware/rtsrule/rtsrule.h). run.py's "rules" holds them against those files.
@@ -75,6 +76,8 @@ class Radio:
         self.starts = []                        # when each second of `pcm` began, and which it is
         self.log = []                           # (time, kind, payload) of every frame that came
         self.caps, self.caps2 = CAPS, 0         # HELLO_ACK's two words
+        self.chans = {}                         # its channels' tags as they came, by number: none until the order "stores"
+        self.menu = {}                          # and its menu's rows by name, for a page that reads the settings
         self.iq_at, self.iq_no = time.monotonic(), 0    # its I/Q (stream 7), which it has with bit 9 of caps2
 
     def say(self, kind, payload=b"", seq=None):
@@ -162,9 +165,20 @@ class Radio:
             return self.say(SUBSCRIBED, struct.pack("<BBH", stream, rate, points if stream == 3 else 0), seq)
         if kind == MENU_READ and len(p) == 4:           # one item a frame, then the end
             first, n = struct.unpack("<HH", p)
+            if self.menu:                               # flags: in use, and TX for TX lock
+                for item, name in list(self.menu.items())[first:first + n]:
+                    self.say(MENU_ITEM, struct.pack("<HHBBB", item, 0, 2, 3 if item == 16553 else 1, len(name)) + name.encode(), seq)
+                return self.say(MENU_END, struct.pack("<H", max(first, len(self.menu))), seq)
             for i in range(first, first + min(n, 50)):
                 self.say(MENU_ITEM, struct.pack("<H", i) + b"row", seq)
             return self.say(MENU_END, struct.pack("<H", first + n), seq)
+        if kind == CHAN_INFO_GET and self.chans:        # names of 10, 100 kHz to 470 MHz, four powers, no raw
+            return self.say(CHAN_INFO, struct.pack("<HBBI", len(self.chans), 10, 0, 0x7FF) + b"\xff" * 20 + struct.pack("<BIIB4H", 1, 100_000, 470_000_000, 4, 10, 50, 100, 200), seq)
+        if kind == CHAN_READ and self.chans:
+            first, n = struct.unpack("<HH", p)
+            for i in range(first, min(first + n, len(self.chans))):
+                self.say(CHAN, struct.pack("<H", i) + self.chans[i], seq)
+            return self.say(CHAN_END, struct.pack("<H", min(first + n, len(self.chans))), seq)
         if kind == SET_GET and struct.unpack("<H", p)[0] in ROWS:
             return self.setting(struct.unpack("<H", p)[0], seq)
         if kind == PTT and not p[0]:
@@ -176,7 +190,7 @@ class Radio:
             return None
         if kind == PTT and not self.keyed and (no := 2 if self.control != 2 else self.off_first):
             return self.say(PTT_STATE, bytes([0, no, 0]), seq)
-        if kind in (STATE_SET, SET_VALUE, PTT) and self.control != 2:
+        if kind in (STATE_SET, SET_VALUE, PTT, CHAN_SET) and self.control != 2:
             return self.say(ERROR, bytes([4, kind, seq, 0]), seq)
         if kind == PTT:
             self.last_ptt = now
@@ -189,6 +203,9 @@ class Radio:
                         setattr(self, name, int.from_bytes(p[at:at + size], "little"))
                     at += size
             return self.state(seq)
+        if kind == CHAN_SET and len(p) > 2 and struct.unpack_from("<H", p)[0] in self.chans:
+            self.chans[struct.unpack_from("<H", p)[0]] = p[2:]
+            return self.say(CHAN, p, seq)
         if kind == SET_VALUE and struct.unpack_from("<H", p)[0] in ROWS:
             item, v = struct.unpack("<Hi", p)
             ROWS[item][0] = min(max(v, ROWS[item][1]), ROWS[item][2])
@@ -266,6 +283,11 @@ class Radio:
             item, v = map(int, rest.split())
             ROWS[item][0] = v
             self.setting(item)
+        if word == "stores":                    # four channels, the first two in use, and a menu of three rows
+            fm = lambda hz, name: struct.pack("<BBIBBIBBB", 1, 4, hz, 2, 4, hz, 3, 1, 5) + bytes([8, len(name)]) + name.encode()
+            self.chans = {0: fm(146_520_000, "CALLING"), 1: fm(446_000_000, "SHOP"), 2: bytes([1, 4, 0, 0, 0, 0]), 3: bytes([1, 4, 0, 0, 0, 0])}
+            ROWS[16553] = [1, 0, 1]
+            self.menu = {4154: "Volume", 16553: "TX lock", 16890: "VOX"}
         if word == "ptt":
             if rest == "1" and self.keyed and not self.hand:    # the operator takes over from the link, and control with it
                 self.key(False, 6, by="hand")
@@ -287,7 +309,7 @@ class Radio:
         if word == "caps":                      # HELLO_ACK's two words, from the next session on
             self.caps, self.caps2 = map(int, rest.split())
         if word == "show":                      # a line about itself, for a test in another process (webview.py)
-            print(json.dumps({"hz": self.hz, "keyed": self.keyed, "offs": self.offs, "row": self.row, "iq_no": self.iq_no, "made": self.made, "streams": {str(k): v[0] for k, v in self.streams.items()}}), flush=True)
+            print(json.dumps({"chans": {i: c.hex() for i, c in self.chans.items()}, "rows": {i: r[0] for i, r in ROWS.items()}, "hz": self.hz, "keyed": self.keyed, "offs": self.offs, "row": self.row, "iq_no": self.iq_no, "made": self.made, "streams": {str(k): v[0] for k, v in self.streams.items()}}), flush=True)
         if word == "quiet":
             self.silent = rest == "1"
         if word == "pull":

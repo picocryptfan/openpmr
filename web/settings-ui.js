@@ -201,6 +201,7 @@
     $('set-restore').value = '';
     if (!file) return;
     try { plan = settings.plan(S.readBackup(await file.text(), session.radio)); } catch (e) { say(e.message); return; }
+    const kept = whole() ? S.forDash(plan, window.OprotoLink.BY_ITSELF, window.OprotoLink.HOLDS_TX) : '';
     const list = $('set-plan-list');
     list.textContent = '';
     $('set-plan-tx').checked = false;   // ticked for the last file, not for this one
@@ -218,8 +219,8 @@
       list.append(li);
     }
     $('set-plan-text').textContent = plan.changes.length ? plan.changes.length + ' setting' + (plan.changes.length === 1 ? '' : 's') + ' will change' +
-      (plan.missing.length ? '; left out, as this radio does not take them: ' + plan.missing.map(m => String(m.label).split(' / ').pop()).join(', ') + '.' : '.') : plan.refused.length || plan.moved.length || plan.older.length ? 'Nothing in this file will be set.' : 'The radio already holds every setting in the file.';
-    $('set-plan-text').textContent += S.leftOut(plan);
+      (plan.missing.length ? '; left out, as this radio does not take them: ' + plan.missing.map(m => String(m.label).split(' / ').pop()).join(', ') + '.' : '.') : plan.refused.length || plan.moved.length || plan.older.length || kept ? 'Nothing in this file will be set.' : 'The radio already holds every setting in the file.';
+    $('set-plan-text').textContent += S.leftOut(plan) + kept;
     const held = (plan.clamped || []).filter(c => !c.change);   // fix-214-lo-2: clamped to what the radio already holds
     if (held.length) $('set-plan-text').textContent += ' Already at the radio\'s nearest value: ' + held.map(c => String(c.label).split(' / ').pop() + ' ' + c.saved + ', clamped to ' + c.to).join('; ') + '.';
     $('set-plan-go').disabled = !plan.changes.length;
@@ -380,7 +381,7 @@
   window.pmrViews = {
     connected(s) {
       buttons.letGoAll();   // before the old panel goes and the keys are drawn again: no timer or hold left behind
-      session = s; settings = null; panel = new S.Panel(s); buttons.follow(s); $('set-tree').textContent = ''; drawPanel(s.radio);
+      session = s; settings = null; plan = null; $('set-plan').hidden = true; panel = new S.Panel(s); buttons.follow(s); $('set-tree').textContent = ''; drawPanel(s.radio);
       s.on('state', f => { if (settings) settings.rebound(s, f).then(redraw, () => {}); });   // fix-344-4
       s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); if (f.flags & O.SF.PUSHED) say(settings.path(i) + ' changed on the radio: ' + f.text + '.'); } });
       enable();

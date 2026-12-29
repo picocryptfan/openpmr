@@ -1007,14 +1007,17 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 /* Inside Dashboard (app.js, inDash): it connects by itself and can't send yet; the transmit key shows only as a Stop.
    What the connector or the web view refuses there isn't drawn (nav.js AWAY has the pages): decoding from here,
    everything that sends or writes, files in and out, dark or light. On this computer's cable (.dash-whole) only what
-   sends, files and the front panel's keys stay away: the second list is for listening and tuning alone. */
+   sends and the front panel's keys stay away: the second list is for listening and tuning alone. */
 .in-dash :is(#connect, #demo, #disconnect, #ptt:not(.on)) { display: none !important; }
 :root:not(.in-dash) #sb-rx, .in-dash body:not([data-view="operate/receive"]) #sb-rx { display: none !important; } .dash-only { display: none; } .in-dash p.dash-only { display: block; }
 .in-dash :is(.no-dash, .side, .menu-foot, #face, .scr-status, #look-held,
   #txt-rline, #txt-macros, #kbd-form, #kbd > p, #nbems > :not(h2, #nbems-partial, #nbems-got), #olivia-form, #olivia > p, #hell-tx, #cw-form, #cw > p, #cw-side,
-  #ch-export, #ch-chirp, #ch-backup, #log-export, #log-pota, .picd-send, #pn-turn, #set-backup, #js8-ask, #gh-access, #sstv-save, #wefax-save, #sweep-csv, body[data-view="operate/receive"] #nav-tabs) { display: none !important; }
+  .picd-send, #pn-turn, #js8-ask, #gh-access, body[data-view="operate/receive"] #nav-tabs) { display: none !important; }
 .in-dash :is(p:has(> #sat-fetch), #sat-fetched) { display: none !important; }
-.in-dash label:has(> :is(#look-theme, #ch-import, #ch-rep-file, #ch-restore, #log-import, #set-restore, #sat-file, #sweep-file)) { display: none !important; }
+.in-dash label:has(> #look-theme) { display: none !important; }
+/* .saves: what saves or opens a file. There it works on the cable, in a Dashboard that says so (.dash-files, app.js onWhole);
+   on the cable in an older one .no-files says what is missing. */
+:root.in-dash:not(.dash-files) .saves, :root:not(.dash-whole) .no-files, .dash-files .no-files { display: none !important; }
 :root.in-dash:not(.dash-whole) :is(#rx-pre-lab, #dsp, #scan, #ft8-clock, #js8-rline, #olivia-ctl, #ch-write, #ch-world-open, #ch-tools > .ch-gap, #ch-tools > .ch-gap ~ *) { display: none !important; }
 :root.in-dash:not(.dash-whole) label:has(> :is(#rx-rfg, #ft8-mode)) { display: none !important; }
 .dash-whole p.dash-only, .dash-whole #ft8-send > :not(.m-set), .dash-whole #ft8-send .m-set > div > :not(.ft8-pair:has(#ft8-call), #ft8-station) { display: none !important; }
@@ -1346,7 +1349,8 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   <p id="sat-note"></p>
   <fieldset id="sat-ctl" disabled>
     <label>TLE sets: a name line, then lines 1 and 2 <textarea id="sat-tle" rows="6" cols="70" spellcheck="false"></textarea></label>
-    <label>Or a file <input type="file" id="sat-file" accept=".txt,.tle"></label>
+    <label class="saves">Or a file <input type="file" id="sat-file" accept=".txt,.tle"></label>
+    <p class="no-files hint">Saving and opening files here needs a newer Dashboard.</p>
     <button id="sat-send" type="button">Send to the radio</button>
     <p><button id="sat-fetch" type="button">Fetch</button> the amateur group from CelesTrak (nothing else is sent). <span id="sat-age"></span></p>
     <ul id="sat-fetched"></ul>
@@ -1655,7 +1659,8 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
     <h3>Coming in</h3>
     <p id="sstv-rx-state">No picture yet. Set DECODER to SSTV on the radio, in USB, to receive.</p>
     <div class="picd-frame"><canvas id="sstv-rx" width="320" height="256"></canvas></div>
-    <div class="row"><button id="sstv-save" disabled>Save as PNG</button></div>
+    <div class="row"><button id="sstv-save" class="saves" disabled>Save as PNG</button></div>
+    <p class="no-files hint">Saving and opening files here needs a newer Dashboard.</p>
   </div>
   <div class="picd-box picd-gal">
     <h3>Gallery, kept in this browser</h3>
@@ -1680,13 +1685,14 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
     <div class="row">
       <label>Lines a minute <select id="wefax-lpm" disabled><option>60</option><option>90</option><option selected>120</option><option>240</option></select></label>
       <label>IOC <select id="wefax-ioc" disabled><option selected>576</option><option>288</option></select></label>
-      <button id="wefax-save" disabled>Save as PNG</button>
+      <button id="wefax-save" class="saves" disabled>Save as PNG</button>
     </div>
     <div class="picd-frame"><canvas id="wefax-rx" width="1809" height="1350"></canvas></div>
   </div>
   <div class="picd-box picd-gal">
     <h3>Gallery</h3>
-    <p class="hint" id="wefax-gallery">This app keeps no charts yet: Save as PNG keeps the one coming in.</p>
+    <p class="hint saves" id="wefax-gallery">This app keeps no charts yet: Save as PNG keeps the one coming in.</p>
+    <p class="no-files hint">Saving and opening files here needs a newer Dashboard.</p>
     <h3>Schedule</h3>
     <p>Kept in this browser. While this page is open and you have control, the radio is tuned at each entry's time.</p>
     <div class="row">
@@ -1721,14 +1727,15 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   <div class="row">
     <button id="ch-read" disabled>Read channels</button>
     <button id="ch-write" class="main" disabled>Write changes</button>
-    <button id="ch-export" disabled>Export CSV</button>
-    <button id="ch-chirp" disabled>Export for CHIRP</button>
+    <button id="ch-export" class="saves" disabled>Export CSV</button>
+    <button id="ch-chirp" class="saves" disabled>Export for CHIRP</button>
     <button type="button" id="ch-world-open" aria-expanded="false" aria-controls="ch-world">Channels by region</button>
-    <label class="button-like">Import CSV <input id="ch-import" type="file" accept=".csv,text/csv" disabled></label>
-    <label class="button-like">Import repeater list <input id="ch-rep-file" type="file" accept=".json,.geojson,.csv,application/json,text/csv"></label>
-    <button id="ch-backup" disabled>Back up</button>
-    <label class="button-like">Restore <input id="ch-restore" type="file" accept=".json,application/json" disabled></label>
+    <label class="button-like saves">Import CSV <input id="ch-import" type="file" accept=".csv,text/csv" disabled></label>
+    <label class="button-like saves">Import repeater list <input id="ch-rep-file" type="file" accept=".json,.geojson,.csv,application/json,text/csv"></label>
+    <button id="ch-backup" class="saves" disabled>Back up</button>
+    <label class="button-like saves">Restore <input id="ch-restore" type="file" accept=".json,application/json" disabled></label>
   </div>
+  <p class="no-files hint">Saving and opening files here needs a newer Dashboard.</p>
   <p id="ch-why" role="status" aria-live="polite">Channels show here once you read them. Writing needs control.</p>
   <div id="ch-world" hidden>
     <div class="row" role="group" aria-label="Group the lists">
@@ -1798,13 +1805,14 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   <p id="log-warn" class="notice" hidden></p>
   <div class="row">
     <button id="log-new" class="main" disabled>New QSO</button>
-    <button id="log-export" disabled>Export ADIF</button>
-    <label class="button-like">Import ADIF <input id="log-import" type="file" accept=".adi,.adif,text/plain" disabled></label>
+    <button id="log-export" class="saves" disabled>Export ADIF</button>
+    <label class="button-like saves">Import ADIF <input id="log-import" type="file" accept=".adi,.adif,text/plain" disabled></label>
   </div>
   <p class="log-form"><label>My references <input id="log-act" size="28" autocomplete="off" placeholder="US-0001 US-0002 KFF-0001"></label>
     <button id="log-act-set" type="button">Set for new QSOs</button>
-    <button id="log-pota" type="button" disabled>Export POTA</button></p>
+    <button id="log-pota" class="saves" type="button" disabled>Export POTA</button></p>
   <p id="log-act-now"></p>
+  <p class="no-files hint">Saving and opening files here needs a newer Dashboard.</p>
   <p id="log-why" role="status" aria-live="polite">The log stays in this browser and is never sent anywhere. FT8 and FT4 contacts the radio sends are logged by themselves.</p>
   <div id="log-plan" hidden>
     <p id="log-plan-text"></p>
@@ -1869,7 +1877,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
     <details>
       <summary>Cabrillo header and export</summary>
       <div id="ct-head"></div>
-      <button type="button" id="ct-export" disabled>Export Cabrillo</button>
+      <button type="button" id="ct-export" class="saves" disabled>Export Cabrillo</button>
     </details>
   </details>
 </div>
@@ -1881,9 +1889,10 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   <div class="row">
     <button id="set-read" disabled>Read settings</button>
     <input id="set-search" type="search" placeholder="Search settings" aria-label="Search settings" disabled>
-    <button id="set-backup" disabled>Back up</button>
-    <label class="button-like">Restore <input id="set-restore" type="file" accept=".json,application/json" disabled></label>
+    <button id="set-backup" class="saves" disabled>Back up</button>
+    <label class="button-like saves">Restore <input id="set-restore" type="file" accept=".json,application/json" disabled></label>
   </div>
+  <p class="no-files hint">Saving and opening files here needs a newer Dashboard.</p>
   <p id="set-why" role="status" aria-live="polite">The radio's own menu shows here once you read it. Changes need control; settings marked TX also need the radio not to be transmitting.</p>
   <div id="set-plan" hidden>
     <p id="set-plan-text"></p>
@@ -1984,7 +1993,8 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   <h3>If something went wrong</h3>
   <p class="hint">This saves a small text file from the connected radio, for you to attach to a bug report. The page sends it nowhere.</p>
   <p class="hint">In it: the firmware's name and the radio's model; why the radio last restarted, how long it has been on and the last crash; the last transmission's length, power step, watts, SWR, temperatures, supply voltage and frequency to the whole MHz; the screen's and buttons' counters; the receiver's mode, AGC, noise blanker and filter width; how full the settings memory is; and the time you saved it. There is no calibration, callsign, position or keys in it.</p>
-  <div class="row"><button id="report-save" type="button">Save a report for the developers</button></div>
+  <div class="row"><button id="report-save" class="saves" type="button">Save a report for the developers</button></div>
+  <p class="no-files hint">Saving and opening files here needs a newer Dashboard.</p>
   <p id="report-say" role="status" aria-live="polite"></p>
 </section>
 <p class="hint">OpenPMR is free software, GPLv3 or later. The JS8 word list is from <a href="https://github.com/js8call/js8call" target="_blank" rel="noopener">JS8Call</a>, © 2018 Jordan Sherer, GPLv3 or later.</p>
@@ -2108,10 +2118,11 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   <h2>SWR sweep</h2>
   <p class="hint">SWR and return loss across a band, to tune an antenna or compare two. Reading a sweep from the radio comes later, once the radio can send one to this app. For now, open a sweep saved as CSV, or show the stand-in sweep, which is made up. This page sends nothing to the radio.</p>
   <div class="row">
-    <label class="button-like">Open a CSV file <input id="sweep-file" type="file" accept=".csv,text/csv"></label>
+    <label class="button-like saves">Open a CSV file <input id="sweep-file" type="file" accept=".csv,text/csv"></label>
     <button id="sweep-demo" type="button">Show the stand-in sweep</button>
     <label>Show <select id="sweep-kind"><option value="swr">SWR</option><option value="rl">Return loss</option></select></label>
   </div>
+  <p class="no-files hint">Saving and opening files here needs a newer Dashboard.</p>
   <canvas id="sweep-plot" width="720" height="320" aria-label="The sweep's curve; the shaded part is the 2:1 band, the dot the lowest point, the dotted lines SWR 1.5 and 2.0"></canvas>
   <dl class="gps-now">
     <dt>Sweep</dt><dd id="sweep-what">-</dd>
@@ -2124,7 +2135,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   <div class="row">
     <label>Name <input id="sweep-name" size="24" autocomplete="off" placeholder="Dipole, 10 m up"></label>
     <button id="sweep-save" type="button" disabled>Save</button>
-    <button id="sweep-csv" type="button" disabled>Download CSV</button>
+    <button id="sweep-csv" class="saves" type="button" disabled>Download CSV</button>
   </div>
   <p id="sweep-note" role="status" aria-live="polite"></p>
   <h3>Saved sweeps</h3>

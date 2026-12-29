@@ -116,13 +116,23 @@
       (plan.older.length ? ' Left out: ' + names(plan.older) + '. The file was saved by an older version; set it by hand.' : '') +
       (plan.refused.length ? ' Refused, as the file says one thing and holds another: ' + names(plan.refused) + '. Don\'t trust a file that does this.' : '');
   }
+  // Inside Dashboard on the cable: what lets the radio send by itself can be turned off there, not on, so those rows leave the
+  // plan, with a line. What turns such a row off goes first, then what needs the finger that is still on the key.
+  function forDash(plan, byItself, finger) {
+    const on = c => byItself.includes(c.item) && c.value !== 0, rank = c => (byItself.includes(c.item) ? 0 : finger.includes(c.item) ? 1 : 2);
+    const out = plan.changes.filter(on);
+    plan.changes = plan.changes.filter(c => !on(c)).map((c, n) => [rank(c), n, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+    return out.length ? ' Left as set on the radio, as it could then transmit by itself: ' + out.map(c => String(c.label).split(' / ').pop()).join(', ') + '. Turn that on at the radio or in the OpenPMR app.' : '';
+  }
   // What a restore did, for the page. A Crypt row left out for want of its tick is named.
   function restored(r) {
     const n = r.skipped - r.crypt.length;
+    if (r.stopped && !r.done && !r.errors.length && !r.held.length) return r.stopped + ' Then open the file again.';
     return 'Set ' + r.done + (n ? '; left ' + n + (n === 1 ? ' TX setting as it was' : ' TX settings as they were') : '') +
       (r.crypt.length ? '; not ticked, so not changed: ' + r.crypt.join(', ') : '') +
       (r.held.length ? '; the radio holds another value: ' + r.held.map(x => x.label + ' ' + x.text).join(', ') : '') +
-      (r.errors.length ? '; refused: ' + r.errors.map(x => x.label + ' (' + x.error + ')').join(', ') : '') + '.';
+      (r.errors.length ? '; refused: ' + r.errors.map(x => x.label + ' (' + x.error + ')').join(', ') : '') + '.' +
+      (r.stopped ? ' Then it stopped, as the radio sends or may send by itself; the rest is as it was. Open the file again to set it.' : '');
   }
   // Crypt going off, or its key slot changing (by the radio's label): the next transmission would go out in clear, or
   // under another key. Crypt coming on is neither.
@@ -466,7 +476,10 @@
           if (c.live) { const m = (await this.refresh(session, c.item)).value; v = Math.max(m.min, Math.min(m.max, v)); if (m.value === c.value) { r.done++; continue; } }
           const i = await (c.settext === undefined ? this.set(session, c.item, v) : this.setText(session, c.item, c.settext));
           if (c.settext === undefined && i && i.value && i.value.value !== c.value) r.held.push({ label: c.label, text: i.value.text }); else r.done++;
-        } catch (e) { r.errors.push({ label: c.label, error: errorText(e) }); }
+        } catch (e) {
+          if (e && e.held) { r.stopped = e.why; break; }   // inside Dashboard, something sends or may (link.js): no row after it either
+          r.errors.push({ label: c.label, error: errorText(e) });
+        }
       }
       return r;
     }
@@ -676,7 +689,7 @@
     follow(session) { session.on('access', f => { if (f.access !== O.Access.CONTROL) this.letGoAll(); }); }
   }
 
-  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, VFO_KEYS, APP_KEYS, screenLine, storedOnly, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue, leftOut, restored };
+  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, VFO_KEYS, APP_KEYS, screenLine, storedOnly, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue, leftOut, forDash, restored };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

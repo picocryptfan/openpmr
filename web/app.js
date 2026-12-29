@@ -162,7 +162,7 @@
       } else if (inDash) {
         transport = new PageTransport();
         transport.onWait = transport.onSay = say;
-        transport.onWhole = w => { document.documentElement.classList.toggle('dash-whole', w); $('sweep').hidden = !w; window.PmrNav.dash(w); };
+        transport.onWhole = w => { document.documentElement.classList.toggle('dash-whole', w); document.documentElement.classList.toggle('dash-files', w && window.radioPage.files === true); $('sweep').hidden = !w; window.PmrNav.dash(w); };
         lastPort = transport.port;
         demo = null;
       } else if (native) {
@@ -988,15 +988,17 @@
   function chLink(ack) {
     if (!ack) { ch.read.disabled = true; return; }
     chRadio = { model: ack.model, variant: ack.variant };
+    let gone = 0;
     if (inDash) {   // the page stays while Dashboard goes to another radio: one radio's channels are never written to the next
+      gone = C.changed(chStored, chWork).length;
       chStored = []; chWork = []; chSel.clear(); chErrors([]); chPending = null;
       ch.table.hidden = ch.tools.hidden = ch.plan.hidden = true;
     }
     const chans = session.has(O.Cap.CHANNELS), mems = session.has(O.Cap.MEMORIES);
     ch.read.disabled = !chans && !mems;
-    chSay(chans ? inDash && !wholeDash() ? 'Read the channels to see them here. They are changed at the radio or in the OpenPMR app.' : 'Read the channels to see and edit them here. Writing to the radio needs control.'
+    chSay((gone ? gone + (gone === 1 ? ' change' : ' changes') + ' not yet written ' + (gone === 1 ? 'is' : 'are') + ' gone: the connection was lost, and this page can\'t tell whether this is the same radio. ' : '') + (chans ? inDash && !wholeDash() ? 'Read the channels to see them here. They are changed at the radio or in the OpenPMR app.' : 'Read the channels to see and edit them here. Writing to the radio needs control.'
       : mems ? 'This radio’s firmware has no channel messages (protocol 1.1, capability bit 9): you can read its memories and export them as CSV, nothing more.'
-        : 'This radio’s firmware has neither channel nor memory messages, so there is nothing to read.');
+        : 'This radio’s firmware has neither channel nor memory messages, so there is nothing to read.'));
   }
   ch.read.addEventListener('click', async () => {
     ch.read.disabled = true;
@@ -1107,8 +1109,10 @@
     for (const b of out.stored) chWork[b.index] = clone(b);
     chErrors(out.errors.map(x => 'Channel ' + x.index + ': ' + x.error));
     chShow();
+    if (out.stopped && !out.stored.length) { chSay(out.stopped + ' Your changes are still in the table.'); return; }
     chSay('Wrote ' + out.stored.length + ' channel' + (out.stored.length === 1 ? '' : 's')
-      + (out.errors.length ? '; the radio refused ' + out.errors.length + ', listed below with the reason.' : '.'));
+      + (out.errors.length ? '; the radio refused ' + out.errors.length + ', listed below with the reason.' : '.')
+      + (out.stopped ? ' Then it stopped, as the radio sends or may send by itself. The rest is still in the table.' : ''));
   }
   ch.write.addEventListener('click', () => {
     const list = C.changed(chStored, chWork);

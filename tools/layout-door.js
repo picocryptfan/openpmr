@@ -7,7 +7,7 @@
 // LISTS, HAND, REMOTE_CAPS: page.rs and hub.rs. Model 1, board 0 is the pretended radio's: one we have no front panel for.
 'use strict';
 const door = () => {
-  const root = window, d = { onmessage: null, onback: null };
+  const root = window, d = { onmessage: null, onback: null, files: true };   // files: a newer Dashboard's word; from away the page shows none all the same
   let radio = null, dec = null, open = false;
   const say = m => setTimeout(() => { if (d.onmessage) d.onmessage(m); }, 0);
   const b64 = b => { let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); };
