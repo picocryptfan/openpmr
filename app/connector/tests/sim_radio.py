@@ -4,6 +4,7 @@
     python3 sim_radio.py    prints the port to open, then runs until its input ends. Orders, a line each:
                             knob HZ (a hand on the dial), ptt 1 or ptt 0 (a hand on the radio's key), quiet 1 or 0 (it stops answering)
 """
+import binascii
 import fcntl
 import json
 import math
@@ -40,12 +41,7 @@ def beeps():
 
 
 def crc(data):
-    c = 0xFFFF
-    for b in data:
-        c ^= b << 8
-        for _ in range(8):
-            c = (c << 1 ^ 0x1021 if c & 0x8000 else c << 1) & 0xFFFF
-    return c
+    return binascii.crc_hqx(data, 0xFFFF)       # bit by bit in Python, 200 kB of I/Q a second took most of a core
 
 
 def frame(kind, seq, payload=b""):
