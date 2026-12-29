@@ -82,35 +82,5 @@ Open, and not in the way of it:
 - With one provider's router alone between two homes whose routers both let strangers' packets into their own system there was no line (10 of 10, far-road).
 - On macOS nothing says what a network card is, so no device pairs there and there is no direct line. No IPv6. The manual's page is to be written.
 
-## The joined state (away-test)
-Branch `away-test`: `far-road-3` (dac0bbe7c), `pair-near-2` (2fce6c1e3) and `far-road-4` (a88d60626). The joins kept both sides. The line from away comes from 127.0.0.1, which isn't near in a program, so `serve` leaves it out of the strangers' seats (`the_line_from_away_needs_no_strangers_seat`). In `home.rs` the test's own list of lines is now `stands`, beside far-road-4's count `lines`; a call by the text also names a port of the call before. After the join (934b22607), a commit each:
-- **c1aed5657:** `nothing_else_opens_a_socket` lists `many.rs`'s one `.connect(`, with the reason, and checks that its socket comes from the gate.
-- **6d840893c:** a try that no lookup node answered isn't one of the five. After a long stretch without a network the next try goes out at the ordinary pace, a minute at the most. Tries that count stay counted (`a_try_that_no_lookup_node_answered_does_not_count`).
-- **ab81f9490:** `nothing_turns_the_rule_off` allows the one option by its whole text. It was wider than it looked: an option after an empty line in the list wasn't read. Now the whole list is, optional dependencies are counted, and the two places that ask the rule must do with the answer what they do today.
-- **de827de1d:** the row `once-hotspot-gap`.
-
-**The lab on de827de1d,** two rows at a time, no merge check beside them (load 2 to 10 on 8 CPUs): 15 of 15 rows, no stray in any. The rows `once-*` are the two ends of the real run, begun with the lookup network's names; in each line the device tuned the pretended radio, home said so, a sending was refused, the sound arrived (243 to 251 pieces in 5 s), and nothing went out in the 10 s after the end. Seconds from the device's start:
-
-| Row | Paired | A line | Then |
-|---|---|---|---|
-| `once-steady-twice`, 3 times | 8.0, 11.5, 7.9 | 13.5, 18.8, 15.2 | the second device hears "used" after 0.1 to 0.2 |
-| `once-steady`; `once-hotspot` | 7.8; 14.3 | 15.1; 24.1 | |
-| `once-vpn-hotspot` | 9.8 | 23.1 | round the VPN |
-| `once-hotspot-moves` | 18.2 | 26.0 | two new addresses: back after 12.3 and 14.9 |
-| `once-hotspot-gap` | 15.8 | 29.8 | twice 20 s without a network, then a new address: back after 9.0 and 6.8 |
-| `once-hotspot-again` | 9.5 | 18.9 | both programs started again, no text: 5.9 |
-| `once-steady-late` | never | | told "no longer holds" after 0.1 |
-| `both-open`; `hotspot-open`, twice each | | 10.4, 10.7; 9.8, 10.0 | 25 of 25 echoes back |
-| `con-steady-closed` | | 5.6 | hears that the app at home was closed; back 1.5 after it opened |
-
-**Tests on de827de1d,** four at a time: the ordinary build, the link 279 passed, 0 failed, 5 ignored, the connector 2 passed; the link with the feature 284 passed, 0 failed, 5 ignored (three tests that hold only while the road is off are left out there). The mark is in the test's two programs and not in the ordinary connector; the app's `cargo check` passes on the same code. The home's program built for the run was started for 20 s with no network but loopback: it said that it is a test build, its two options, the text and its end, never "ready", and ended within 4 s with nothing left running.
-**Broken copies** (one guard taken out at a time): 11 of 12 caught by their test, the uncounted try among them (its first run ended without a test result; run again, it was caught), and a release build with the feature is refused. **Not caught, 5 runs of 5: "one device a text"**, the swap of `claimed` in `Once::pairing`. By the code it stands before anything is kept, and once a pairing is through "used" refuses as well; the test's two devices don't reach it in the short moment between the two. A test with a slow `adopt` would show it: not written.
-**Still running as this was written:** `connector/tests/run.py` on the ordinary build (Next 0). It has no result on any commit of this branch.
-
 ## The one-time text: the first test from away
-- **The feature** `away-test` is in the crates `link` and `connector`. The app with its window refuses to compile with it, and so does a build without debug assertions. Such a build opens only `/dev/pts/` (links are followed first). `the_test_from_away_stays_out_of_every_program` reads the workflows, `tools/` and the manifests; the Windows workflow and `build-app-portable.sh` fail on the mark in a finished program (neither was run).
-- **The text:** 112 letters; version, the home's pin, a secret, the public half of an X25519 key, a checksum, and whether home searches for ports. The private half stays in memory and is wiped at the text's death: used, 15 minutes by the clock or the timer, or the program's end. A call carries the device's certificate, sealed to that key; only a certificate so named gets a line, and on that line nothing runs but the pairing. The first device that confirms has it; another hears "used", up to 5 times, a second apart. `near.rs` and the 8 digits don't know it.
-- **Two searches:** after the pairing the device calls again with its own secret, the ordinary way, with Remove and Cut them off as they are.
-- **The home's end:** `connector/tests/away_test.py` plays the radio and runs `openpmr-away-home`, in a folder of its own. `--round` and `--search` are off at first; `--again` lets the device of the run before call without a text. The device may listen, tune and stop. **The device's end:** the connector takes the text as `code`, with an empty `address`, and tries it for 15 minutes at the most.
-- **To look at:** if the line breaks between the device's "I have it" and the home's "done", the device counts itself as paired and may need a new text.
-- **Not known:** whether the connector builds on the tablet; whether `near.rs` finds this computer's real card (`--round` says so in its first seconds).
+In `away-test.md`, with the real runs, the join of this branch with `away-test`, and the real radio at home.
