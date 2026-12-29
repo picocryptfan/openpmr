@@ -178,9 +178,18 @@ ok(js("return isSecureContext") is True, "the page is a secure context (the audi
 ok(js("await document.fonts.ready; return [...document.fonts].some(f => f.status === 'loaded') && ![...document.fonts].some(f => f.status === 'error')") is True, "its own fonts load")
 ok(js("try { localStorage.setItem('t', '1'); return localStorage.getItem('t') === '1'; } catch (e) { return e.message; }") is True, "localStorage works")
 ok(radio.streams.get(7, (0, 0))[0] == 1, "the waterfall asks for the I/Q")
+
+
+def pictures(what):
+    """The page gets what the radio sent: held against that and not against the clock, as this radio shares one Python with the web view and falls behind on a busy computer."""
+    row, no = radio.row, radio.iq_no
+    n = js(SEEN)
+    row, no = radio.row - row, radio.iq_no - no
+    ok(isinstance(n, dict) and row >= 1 and no > 100 and n["spectrum"] >= 0.8 * row - 2 and n["iq"] >= 0.8 * no - 20, f"{what}: {n} in 2 s, of {row} and {no} that the radio sent")
+
+
 SEEN = "const s = pmrApp.session(), n = { spectrum: 0, iq: 0 }; for (const k in n) s.on(k, () => n[k]++); await new Promise(r => setTimeout(r, 2000)); return n;"
-n = js(SEEN)
-ok(isinstance(n, dict) and n["spectrum"] > 15 and n["iq"] > 380, f"spectrum and I/Q arrive in the page: {n} in 2 s")
+pictures("spectrum and I/Q arrive in the page")
 ink = js("const o = []; for (const c of document.querySelectorAll('canvas')) { if (!c.clientWidth || c.width < 300) continue; const x = c.getContext('2d'); if (!x) continue; const d = x.getImageData(0, 0, c.width, c.height).data, k = new Set(); for (let i = 0; i < d.length; i += 404) k.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]); o.push([c.id, k.size]); } return o;")
 ok(isinstance(ink, list) and any(k > 20 for _, k in ink), f"the pictures are drawn (canvas, colours): {ink}")
 shot("dash-radio-webview")
@@ -195,8 +204,10 @@ ok(no.startswith("Not available inside Dashboard") and not radio.keyed, f"PTT is
 ok(js("return getComputedStyle(document.getElementById('ptt')).display === 'none' && document.getElementById('ptt-why').textContent") == "Transmit from here comes later.", "in place of the transmit key: Transmit from here comes later.")
 mod = js("const c = new OfflineAudioContext(1, 480, 48000); await c.audioWorklet.addModule('rxaudio-worklet.js'); return 'loaded'")
 ok(mod == "loaded", f"the audio worklet's module loads: {mod}")
+made = radio.made
 snd = js("const s = pmrApp.session(); let n = 0; s.on('audio', () => n++); await s.subscribe(Oproto.Stream.AUDIO, 1, 0); await new Promise(r => setTimeout(r, 2000)); await s.subscribe(Oproto.Stream.AUDIO, 0, 0); return n;", 8)
-ok(isinstance(snd, int) and snd > 90, f"the sound arrives: {snd} frames of 20 ms in 2 s")
+made = radio.made - made
+ok(isinstance(snd, int) and made > 50 and snd >= 0.8 * made - 10, f"the sound arrives: {snd} frames of 20 ms, of {made} that the radio made")
 if a.speaker:
     snd = js("document.getElementById('rxa-play').click(); await new Promise(r => setTimeout(r, 2500)); return window.pmrHear.playing();", 8)
     ok(snd is True, f"Play plays it: {snd}")
@@ -216,8 +227,7 @@ start()
 ok(until("!!(pmrApp.session() && pmrApp.session().connected && pmrApp.session().state)", 25), "the connector was killed and started again: the page is back by itself")
 js("location.hash = 'operate/radio'; return 1")
 turn(3)
-n = js(SEEN)
-ok(isinstance(n, dict) and n["spectrum"] > 15 and n["iq"] > 380, f"with its pictures: {n} in 2 s")
+pictures("with its pictures")
 wrong = js("return window.wrong")
 ok(wrong == [], f"nothing failed in the page: {wrong}")
 con.kill()
