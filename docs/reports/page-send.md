@@ -32,8 +32,9 @@ Branch `page-send`, onto `page-mend`. On the cable the page may what the app's o
 - `page_ptt`: PTT off from the page is now only that, plus the end of Dashboard's own key-up. The page's red key sends the other stops itself (`link.js`, `stopAny`).
 - `page_ends` tells the hub BYE from the page's client: `end_session` stops what that client started. A text counts as running until its stop.
 - PACKET (one frame) has no stop of its own beyond PTT off, and isn't counted as started.
-- **Not checked:** that the real firmware ends a tune, a text and a WSPR run with its session, when the connector is killed. The simulated radio does so because it was written so.
-- After the radio itself ended Dashboard's key-up, the page's first press may be refused once (`need_off`): not tried.
+- **When the connector is killed** the real firmware ends, with the port: PTT, a tune the link started (`tune_owner_check`), a picture, a WSPR run (`port_closed` in `pmr171_oproto_glue.c`, read, not tried). FT8, JS8 and a text were not traced: whether they end is not known. The simulated radio ends them because it was written so.
+- After the radio itself ended a key-up of Dashboard's or the page's, it takes no PTT on before a PTT off. Dashboard's next press sends that first; the page's first press after Dashboard's key-up may be refused once: read, not tried.
+- A start after which Dashboard falls silent at once: the 3 s count from the start of the sending, so it can last 3 s more than the last word.
 
 ## Tests
 See "State" below for what has run. New rows in `run.py`: `page_taps` (nine kinds, four ends each; five deaths), `page_held` (finger and keyboard, every end). Changed: `page_whole`, `page_rules`, `page_stops`. Removed with the rules they tested: `page_minds`, `page_finger`, `dash_tunes`. The simulated radio keys for a start, if asked (`sends`).
@@ -42,10 +43,14 @@ See "State" below for what has run. New rows in `run.py`: `page_taps` (nine kind
 `state` has `hz` alone. A field for where a press goes out (say `sends_on`, in Hz, only when it isn't `hz`) would let its Radio page show it. `n.tx` in `main.rs` holds it already.
 
 ## State
-The connector on this commit is not built yet: the build waits for a merge check. Page tests on this commit: `dash-held` 7, `dash-page` 9 passed, 0 failed.
+- Connector built from `fa8686871`; the commits after it change tests and this report alone. On that program: `page_rules` 22 right (its row as mended in `267bfadc0`), `page_taps` 132, `page_held` 45, 0 failed.
+- On the program of `d18c8ec74`, before the last change to `main.rs` (a key-up the radio ended is noted): the link's tests 229 passed, 0 failed, 4 ignored; `page_whole` 20 right, `page_stops` 9 right, 0 failed.
+- Web tests, one file at a time, before the merge of `page-mend`: `dash-held` 7, `dash-page` 9, `dash-files` 5, `nav` 5, `red-key` 4, `text-dash` 5, `wspr-dash` 16, `ft8-dash` 5, `js8-dash` 16, `pictures-dash` 3, `cw-dash` 10, `settings-files` 14 passed, 0 failed.
+- **Not run: the broken copies of the stops.** Eight are ready, one a stop (`~/.cache/tmp/page-send/broken.py`); the run was stopped at 23:31 UTC for the run on the radio. Until they are noticed, nothing shows that the rows would catch a stop that is missing.
+- Not run: the rest of `run.py`, the firmware writer's rows after the merge, `webview.py`, the layout check, all web tests together. Not tried: Dashboard, a radio.
 
 ## Next
 1. The bar "left on" (`#left-on`, `showLeft`, `leftOn`, `forDash`) can't show on the cable any more: take it out with its tests, and the row of `webview.py` that waits for it (VOX left on holds a change back), which now fails.
-2. The layout check at Dashboard's sizes, all of `run.py`, `webview.py`: not run.
+2. Once `heavy-hold.txt` says "released": `cd ~/.cache/tmp/page-send && setsid -w nohup bash all.sh > all5.log 2>&1 < /dev/null` (builds, four rows, the eight broken copies). Then all of `run.py`, `webview.py`, the layout check at Dashboard's sizes.
 3. The Update page and "Back to the stock firmware" inside Dashboard, only with `PageTransport.writes` (`page-update.md`, Next 3): not listed yet.
 4. The keys and the update should say why in one line where they stand; now their pages aren't listed, as before.
