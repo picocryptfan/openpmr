@@ -44,6 +44,13 @@ pub fn may(dir: &Path, minutes: f64, hours: Option<f64>, real: bool, again: bool
     Ok(Some(hours.unwrap_or(minutes / 60.0)).filter(|h| *h > 0.0).map(|h| Duration::from_secs_f64(h * 3600.0)))
 }
 
+/// "Stay reachable from away" for a run of this length: the shortest choice that is longer than the run, else always. The
+/// folder is the test's alone, so nothing stays reachable once the program has ended.
+pub fn stays(length: Option<Duration>) -> u32 {
+    let longer = |h: &u32| *h > 0 && length.is_some_and(|l| Duration::from_secs(u64::from(*h) * 3600) > l);
+    crate::far::book::STAYS.into_iter().filter(longer).min().unwrap_or(0)
+}
+
 /// Whether these bytes, one whole frame from the hub, may go to the real radio: what a paired device may send, and the
 /// question for a settings row. Everything else ends here, whoever asked for it: PTT on, stores, updates, other rows.
 fn passes(b: &[u8]) -> bool {

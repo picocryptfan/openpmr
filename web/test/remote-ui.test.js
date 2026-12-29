@@ -289,3 +289,24 @@ test('what went wrong is said, and an older look never undoes a press', async ()
   await tick();
   assert.equal(els['remote-on'].checked, true);
 });
+
+test('from away: how long this computer stays reachable, with its end, and what always means', async () => {
+  let st = { ...off, on: true, away: 'ready', stay: { hours: 24, until: 0, on: false }, devices: [tablet] };
+  const p = page((cmd, a) => {
+    if (cmd === 'remote_stay') st = { ...st, stay: { hours: a.hours, until: a.hours ? 1798560000 : 0, on: true } };
+    return st;
+  });
+  await tick();
+  const box = p.els['remote-away'], pick = () => find(box, 'Stay reachable from away').kids.find(k => k.tag === 'select');
+  assert.deepEqual([pick().value, pick().kids.map(k => k.textContent)], ['24', ['6 hours', '24 hours', '7 days', 'Always']]);
+  assert.match(texts(box), /begins when you tick the first device/);
+  pick().value = '168';
+  await pick().on.change();
+  await tick();
+  assert.deepEqual(p.calls.at(-1), ['remote_stay', { hours: 168 }]);
+  assert.match(texts(box), /Until .* as often as they like/);
+  pick().value = '0';
+  await pick().on.change();
+  await tick();
+  assert.match(texts(box), /Always means until you change it here.*restarted/);
+});

@@ -65,6 +65,10 @@ fn the_test_from_away_stays_out_of_every_program() {
 #[cfg(not(feature = "away-test"))]
 fn the_road_is_switched_off() {
     const { assert!(!FAR, "off until the security review is through and the owner says yes") };
+    use crate::far::{LINUX, MACOS, WINDOWS};
+    const { assert!(!LINUX, "off until Linux has been tried on the real lookup network and the owner says yes") };
+    const { assert!(!WINDOWS, "off until a call to a real Windows home has been tried and the owner says yes") };
+    const { assert!(!MACOS, "off until macOS can say what a network card is and the owner says yes") };
     assert!(allowed().is_none());
 }
 

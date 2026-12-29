@@ -198,6 +198,13 @@ pub fn remote_round(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, o
     remotes.go_round(&d, on)?;
     remotes.status(&d)
 }
+/// "Stay reachable from away": hours, 0 for always.
+#[tauri::command(async)]
+pub fn remote_stay(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, hours: u32) -> Result<Status, String> {
+    let d = dir(&app)?;
+    remotes.stay(&d, hours)?;
+    remotes.status(&d)
+}
 #[tauri::command(async)]
 pub fn remote_cut(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>) -> Result<Status, String> {
     let d = dir(&app)?;

@@ -137,6 +137,51 @@ fn a_text_pairs_one_device_from_away_and_no_other() {
     }
 }
 
+/// "Stay reachable from away" is for devices on the list. A text works whatever it says, and the pairing begins that time.
+#[test]
+fn a_text_needs_no_time_to_stay_reachable_and_its_device_begins_one() {
+    let t = Rig::new();
+    let stay = || t.r.status(&t.h.0).unwrap().stay.map(|s| (s.hours, s.on)).unwrap();
+    assert!(Book::load(&t.h.0, DEVICES).unwrap().stay().is_none() && !stay().1);
+    let o = t.r.once().unwrap();
+    let d = t.device();
+    join_by(&o.text, &d, "tablet").unwrap();
+    assert_eq!(stay(), (crate::far::book::STAY, true));
+    assert!(!t.file().contains(super::KEY), "the text's own pair is not on disk with it");
+    // each end's file has the try in it, and nothing of the text
+    for (dir, words) in [(&d.0 .0, "device, with a text; "), (&t.h.0, "home: a device calls; ")] {
+        let t0 = Instant::now();
+        let l = loop {
+            let l = std::fs::read_to_string(dir.join(crate::far::tries::FILE)).unwrap_or_default();
+            if l.contains(words) || t0.elapsed() > Duration::from_secs(20) {
+                break l;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert!(l.contains(words) && l.contains("text") && !l.contains(&o.text.write()) && !l.contains("127."), "{l}");
+    }
+}
+
+/// A folder of the build before this one: a ticked device and no word of a time. Nobody gets in until a run sets one.
+#[test]
+fn the_device_of_an_older_folder_gets_in_once_the_run_has_set_the_time() {
+    let t = Rig::new();
+    let o = t.r.once().unwrap();
+    let d = t.device();
+    join_by(&o.text, &d, "tablet").unwrap();
+    t.r.stop();
+    let file = t.h.0.join(DEVICES);
+    let mut v: serde_json::Value = serde_json::from_str(&t.file()).unwrap();
+    assert!(v.as_object_mut().unwrap().remove("stay").is_some());
+    std::fs::write(&file, v.to_string()).unwrap();
+    t.open();
+    let pin = hex(&o.text.home);
+    let line = || call(&for_a_test(), &d.0 .0, &pin, &d.1, Duration::ZERO);
+    assert!(line().is_err());
+    t.r.stay(&t.h.0, 6).unwrap();
+    assert!((0..3).any(|_| line().is_ok()));
+}
+
 #[test]
 fn of_two_devices_at_once_one_gets_in() {
     let t = Rig::new();

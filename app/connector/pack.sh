@@ -23,6 +23,9 @@ mkdir "$to/page"
 (cd "$top/web" && git ls-files | grep -v -e '^test/' -e '^README' | tar -cf - -T -) | tar -xf - -C "$to/page"
 echo "$from" > "$to/page/from.txt"
 cp "$top/app/connector/connector.json" "$top/LICENSE" "$to/"
+# what the program reaches on the internet, in its own words; none while the line from away is off
+net=$("$program" --internet)
+[ "$net" = "[]" ] || sed -i "s|^  \"licence\"|  \"internet\": $net,\n&|" "$to/connector.json"
 cp "$program" "$to/openpmr-connector.new"
 mv "$to/openpmr-connector.new" "$to/openpmr-connector"
 echo "$to: the page of $from, $(find "$to/page" -type f | wc -l) files"

@@ -19,8 +19,11 @@ struct Two {
 }
 
 /// A home and a paired device that know the lookup network and not each other's address.
-fn two(inlet: Inlet, away: bool) -> Two {
-    let (n, known) = net();
+fn two(inlet: Inlet, away: bool) -> Two { two_with(inlet, away, |l| [l.clone(), l]) }
+/// The same; `books`: what the home knows of the lookup network, and what the device does.
+fn two_with(inlet: Inlet, away: bool, books: impl FnOnce(Vec<SocketAddrV4>) -> [Vec<SocketAddrV4>; 2]) -> Two {
+    let (n, l) = net();
+    let [known, his] = books(l);
     let (h, d) = (Dir::new(), Dir::new());
     let (home, own) = (Own::load(Some(&h.0)).unwrap(), Own::make().unwrap());
     let mut p = Pair::new(&own.pin()).unwrap();
@@ -28,9 +31,10 @@ fn two(inlet: Inlet, away: bool) -> Two {
     let mut b = Book::load(&h.0, DEVICES).unwrap();
     b.put(p.clone()).unwrap();
     b.keep_known(known.clone()).unwrap();
+    b.set_stay(0, 0).unwrap();
     let mut b = Book::load(&d.0, HOMES).unwrap();
     b.put(Pair { key: home.pin(), ..p }).unwrap();
-    b.keep_known(known).unwrap();
+    b.keep_known(his).unwrap();
     let pin = home.pin();
     Two { home: Some(Home::start(for_a_test(), &h.0, home, inlet.clone()).unwrap()), inlet, h, d, own, pin, _net: n }
 }
@@ -920,4 +924,102 @@ fn a_device_without_a_socket_is_told_of_and_tried_again() {
     h.sh.shut.store(false, Ordering::Release);
     until("the next try", 10, || h.round(&who).is_none());
     assert!(says(&mut t.call().unwrap(), b"hello"));
+}
+
+/// Which of the home's words may go all the way (the lab's both-open: far-lab.sh).
+#[test]
+fn the_homes_first_words_are_short_until_the_device_had_time_to_speak() {
+    let d = Dir::new();
+    let way = |kept| Way { ip: [36, 0, 0, 1].into(), ports: vec![4000], kept };
+    let t = Instant::now();
+    let c = |kept| Call { number: 1, ways: vec![way(kept)], began: t, until: t + CALL, renewed: false, shy: None, heard: vec![], tale: Tale::new(&d.0, "home", 0), tried: 0 };
+    let at = |s| t + Duration::from_secs(s);
+    assert!(c(true).short(1, Some(&way(true)), at(0)) && c(true).short(1, None, at(11)));
+    assert!(!c(true).short(1, Some(&way(true)), at(12)), "a router that no short word opens gets full ones in time");
+    assert!(!c(true).short(1, Some(&way(false)), at(0)) && !c(false).short(1, Some(&way(true)), at(0)), "a port that changes");
+    let two = Call { shy: Some(2), heard: vec![1], ..c(true) };
+    assert!(!two.short(1, None, at(0)) && two.short(2, None, at(19)), "a port at which the device was heard speaks aloud");
+    assert!(!Call { heard: vec![1, 2], ..two }.short(2, None, at(5)));
+}
+
+/// "Stay reachable from away" (book.rs).
+#[test]
+fn the_time_to_stay_reachable_is_never_longer_than_asked() {
+    use super::super::book::Stay;
+    let (d, t, h) = (Dir::new(), 1_800_000_000, 3600);
+    let mut b = Book::load(&d.0, DEVICES).unwrap();
+    b.put(Pair::new("phone").unwrap()).unwrap();
+    b.put(Pair::new("tablet").unwrap()).unwrap();
+    assert!(!b.open(t) && b.set_stay(25, t).is_err() && Stay::new(1, t).is_err());
+    b.tick("phone", true, t).unwrap();
+    assert!(b.stay().unwrap().hours == 24 && b.open(t) && b.open(t + 24 * h - 1) && !b.open(t + 24 * h), "24 hours at first");
+    b.tick("tablet", true, t + 20 * h).unwrap();
+    assert!(!b.open(t + 24 * h), "a second device makes it no longer");
+    // the clock is set back: not after a restart either
+    b.saw(t + 20 * h).unwrap();
+    let mut b = Book::load(&d.0, DEVICES).unwrap();
+    assert!(b.open(t + 20 * h - 200) && !b.open(t + 10 * h) && b.open(t + 21 * h));
+    b.tick("phone", true, t + 30 * h).unwrap();
+    assert!(b.open(t + 53 * h) && !b.open(t + 54 * h), "a tick after its end begins it again");
+    b.set_stay(6, t).unwrap();
+    assert!(b.open(t + 5 * h) && !b.open(t + 6 * h));
+    b.set_stay(0, t).unwrap();
+    assert!(b.open(t + 100_000 * h) && b.open(0) && b.stay().unwrap().hours == 0, "always");
+}
+#[test]
+fn when_the_time_is_over_the_line_ends_and_the_device_is_told_and_it_can_begin_again() {
+    let t = two(echo(), true);
+    let h = t.home.as_ref().unwrap();
+    h.set_stay(6).unwrap();
+    let mut l = t.call().unwrap();
+    assert!(says(&mut l, b"here"));
+    let clock = &h.sh.clock.0;
+    clock.fetch_add(6 * 3600 - 60, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(says(&mut l, b"still here"), "until then nothing ends");
+    clock.fetch_add(60, Ordering::SeqCst);
+    let t0 = Instant::now();
+    while says(&mut l, b"there?") {
+        assert!(t0.elapsed() < Duration::from_secs(6), "the line ends with the time");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    drop(l);
+    assert!(h.ticks().values().all(|on| *on) && !h.stay().1);
+    // the device's clock is right and the home's is 6 h ahead here: both are put level again before the next call
+    std::thread::sleep(Duration::from_secs(3));
+    let r = t.call().err();
+    assert!(matches!(r, Some(No::Said(Say::Off)) | Some(No::Line)), "{r:?}");
+    clock.store(0, Ordering::SeqCst);
+    h.set_stay(24).unwrap();
+    let mut l = (0..3).find_map(|_| t.call().ok()).expect("a line again");
+    assert!(says(&mut l, b"again"));
+}
+
+/// Lookup nodes that are gone: open sockets that say nothing.
+fn gone(net: u8, n: u8) -> (Vec<std::net::UdpSocket>, Vec<SocketAddrV4>) {
+    let l: Vec<_> = (1..=n).map(|i| { let s = std::net::UdpSocket::bind((Ipv4Addr::new(127, 0, net, i), 0)).unwrap(); s.set_nonblocking(true).unwrap(); s }).collect();
+    let at = l.iter().map(|s| s.local_addr().unwrap().to_string().parse().unwrap()).collect();
+    (l, at)
+}
+/// As on the real network, 29 Dec 2026: a device that knows 180 nodes calls for the first time after its pairing, and the home
+/// begins a day with as many.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_new_pair_with_full_books_gets_its_line_and_begins_with_a_few_nodes() {
+    let ((h, hat), (d, dat)) = (gone(21, 180), gone(22, 180));
+    let t = two_with(echo(), true, |l| [[l.clone(), hat].concat(), [l, dat].concat()]);
+    let mut l = t.call().unwrap();
+    assert!(says(&mut l, b"here"));
+    let asked = |l: &[std::net::UdpSocket]| l.iter().filter(|s| drain(std::slice::from_ref(*s)) > 0).count();
+    let n = (asked(&h), asked(&d));
+    assert!(n.0 < super::super::lookup::FIRST && n.1 < super::super::lookup::FIRST, "{n:?} of the 180 others were asked");
+}
+/// The nodes that answered last are all gone, and good ones stand behind them in the book.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_book_that_begins_with_nodes_that_are_gone_still_gets_a_line() {
+    let ((_h, hat), (_d, dat)) = (gone(23, 150), gone(24, 150));
+    let t = two_with(echo(), true, |l| [[hat, l.clone()].concat(), [dat, l].concat()]);
+    let mut l = (0..2).find_map(|_| t.call().ok()).expect("a line");
+    assert!(says(&mut l, b"here"));
 }

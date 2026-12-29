@@ -76,6 +76,9 @@ fn run() -> Result<(), String> {
     ASKED.store(has("--search"), Ordering::Relaxed);
     // on this computer alone: the only way in is the line from away
     r.switch(Arc::new(Mutex::new(Some(radio.hub.clone()))), &dir, ([127, 0, 0, 1], 0).into(), true)?;
+    // Begun anew with each run, for the device of the run before too: its folder may be of a build that knew no such time.
+    // It never ends before the run does, and the run's end is what holds.
+    r.stay(&dir, real::stays(length))?;
     let st = r.status(&dir)?;
     if !st.trouble.is_empty() || st.away != "ready" {
         return Err(format!("the line from away could not start. {}", st.trouble));

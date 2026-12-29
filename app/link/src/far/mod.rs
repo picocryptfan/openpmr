@@ -27,11 +27,16 @@ pub mod port;
 pub mod question;
 pub mod quic;
 pub mod record;
+pub mod tries;
 
 /// The debug build for the first test from away (once.rs, ../lib.rs).
 pub const AWAY_TEST: bool = cfg!(feature = "away-test");
-/// Stays false in every ordinary build until the security review is through and the owner says yes.
-pub const FAR: bool = AWAY_TEST;
+/// Each system is switched on by itself. Each stays false until the security review is through, that system's own line has
+/// been tried, and the owner says yes.
+pub const LINUX: bool = false;
+pub const WINDOWS: bool = false;
+pub const MACOS: bool = false;
+pub const FAR: bool = AWAY_TEST || (cfg!(target_os = "linux") && LINUX) || (cfg!(target_os = "windows") && WINDOWS) || (cfg!(target_os = "macos") && MACOS);
 
 /// The right to open this road's sockets.
 #[derive(Clone, Debug)]

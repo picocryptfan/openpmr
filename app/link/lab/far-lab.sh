@@ -7,7 +7,7 @@
 #   steady            two routers that keep a port and drop strangers
 #   steady-open       the home's router lets strangers' packets into its own system; whichever end speaks first
 #   steady-open-late  the same, the device silent for 9 s, so that the home speaks first
-#   away-open         the device's router does so; both-open: both
+#   away-open         the device's router does so; both-open: both; both-open-late: both, and the home speaks first
 #   again             three calls, one after the other     again-open: the same behind the open router
 # The device behind a hotspot (tools/road-try/lab2.sh: two routers in a row, another port for every address, 60 to 100 ms and
 # 1 % lost each way), the many ports on:
@@ -20,6 +20,9 @@
 #   hotspot-home      the home's address changes twice
 #   hotspot-reopen    the app is killed in a line and opened again, 3 times
 #   hotspot-idle      an hour on which nobody says anything
+# The device goes to another network, as a truck does: 20 s with none, then another router and another address, and back again:
+#   other             a line in use                other-app        the program ended on the one and started on the other
+#   other-hotspot     the other network changes the port
 # The home behind a VPN that changes its port, and the tick "round the VPN" on:
 #   vpn, vpn-hotspot  a call                       vpn-moves        as hotspot-moves
 #   vpn-off, vpn-blocks   without the tick, and with a VPN that blocks everything else: no line
@@ -56,7 +59,7 @@ con=; case $kind in con-*) con=1 kind=${kind#con-};; once-*) con=2 kind=${kind#o
 has() { case $kind in $1) return 0;; esac; return 1; }
 mobile=; if has 'hotspot*' || has 'vpn-hotspot' || has 'vpn-moves' || has 'vpn-off'; then mobile=1; fi
 hold=0 still=0 none=
-case $kind in *-moves|*-gap|*-tunnel) hold=160;; *midnight) hold=130;; *-home|*-reopen) hold=120;; *-idle) hold=${IDLE:-3600} still=1;; esac
+case $kind in *-moves|*-gap|*-tunnel) hold=160;; *midnight) hold=130;; *-home|*-reopen) hold=120;; other*) hold=130;; *-idle) hold=${IDLE:-3600} still=1;; esac
 case $kind in hotspot-off|vpn-off|vpn-blocks) none=1;; esac
 mount -t tmpfs none /run; mkdir -p /run/netns /run/far
 export XTABLES_LOCKFILE=/run/xtables.lock FAR_DIR=/run/far
@@ -64,7 +67,8 @@ printf '127.0.0.1 localhost\n20.0.1.1 dht.transmissionbt.com\n' > /run/hosts; ec
 mount --bind /run/hosts /etc/hosts; mount --bind /run/nss /etc/nsswitch.conf
 n() { local ns=$1; shift; ip netns exec "$ns" "$@"; }
 be() { local ns=$1 who=$2; shift 2; n "$ns" env FAR_LAB="$who" "$@" "$prog" --exact far::lab::run --ignored --nocapture; }
-for x in board prov hr mr pc tab; do
+second=; if has 'other*'; then second=mr2; fi
+for x in board prov hr mr pc tab $second; do
   ip netns add $x; ip -n $x link set lo up
   n $x sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward; for f in /proc/sys/net/ipv4/conf/*/rp_filter; do echo 0 > $f; done; for f in /proc/sys/net/ipv4/conf/*/send_redirects; do echo 0 > $f; done'
 done
@@ -86,11 +90,14 @@ if [ -n "$mobile" ]; then # the phone, which changes the port before the mobile 
   n phone iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
   n phone iptables -t nat -A POSTROUTING -o wan0 -p udp -j MASQUERADE --random-fully
 else wire tab eth0 alan 10.7.0.9/24; fi
+if [ -n "$second" ]; then
+  ip link add alan2 type bridge; ip link set alan2 up; wire mr2 wan0 prv 36.51.100.140/24; wire mr2 lan0 alan2 10.8.0.1/24
+fi
 ip -n board route add local 20.0.0.0/8 dev lo
 ip -n board route add 36.51.100.2 via 36.51.100.54
 for i in $(seq 129 140); do ip -n board route add 36.51.100.$i via 36.51.100.54; ip -n prov route add 36.51.100.$i dev eth1; done
 ip -n prov route add 36.51.100.2 dev eth1; ip -n prov route add default via 36.51.100.53
-for r in hr mr; do
+for r in hr mr $second; do
   # not neighbours: every packet between the two passes both providers' routers, board and prov
   [ $r = hr ] && up=36.51.100.53 || up=36.51.100.54
   ip -n $r route del 36.51.100.0/24 dev wan0; ip -n $r route add $up dev wan0; ip -n $r route add default via $up
@@ -102,10 +109,12 @@ for r in hr mr; do
     n mr iptables -t nat -A POSTROUTING -o wan0 -p udp -j MASQUERADE $half --random-fully
     for f in wan0 lan0; do tc -n mr qdisc replace dev $f root netem delay 80ms 20ms loss 1% limit 5000; done
     for x in mr phone; do n $x sh -c 'cd /proc/sys/net/netfilter; echo 60 > nf_conntrack_udp_timeout; echo 60 > nf_conntrack_udp_timeout_stream'; done
+  elif [ $r = mr2 ] && [ "$kind" = other-hotspot ]; then n mr2 iptables -t nat -A POSTROUTING -o wan0 -p udp -j MASQUERADE --random-fully
   else n $r iptables -t nat -A POSTROUTING -o wan0 -j MASQUERADE; fi
 done
-case $kind in steady-open*|again-open|both-open|hotspot-open) ;; *) n hr iptables -P INPUT DROP;; esac
-case $kind in away-open|both-open) ;; *) n mr iptables -P INPUT DROP;; esac
+case $kind in steady-open*|again-open|both-open*|hotspot-open) ;; *) n hr iptables -P INPUT DROP;; esac
+case $kind in away-open|both-open*) ;; *) n mr iptables -P INPUT DROP;; esac
+[ -z "$second" ] || n mr2 iptables -P INPUT DROP
 ip -n pc route add default via 192.168.1.1; ip -n tab route add default via $awaygw
 if has 'vpn*'; then # the computer's traffic goes to a VPN machine at home, which changes the port
   ip netns add vpn; wire vpn eth0 hlan 192.168.1.30/24; ip -n vpn link set lo up; ip -n vpn route add default via 192.168.1.1
@@ -153,7 +162,7 @@ if [ -n "$con" ]; then
 fi
 if [ -n "${WALKS:-}" ]; then n tab python3 -I "$(dirname "$me")/walks.py" "$log/walks" > /dev/null 2>&1 < /dev/null & fi
 wait=0 calls=1
-case $kind in steady-open-late) wait=9;; again*|hotspot-again) calls=3;; esac
+case $kind in steady-open-late|both-open-late) wait=9;; again*|hotspot-again) calls=3;; esac
 if [ "$kind" = off ]; then
   be pc off > "$log/home" 2>&1
   grep -q 'OFF ran' "$log/home" && [ "$(sent pc)" = "0 0" ] && [ "$(sent tab)" = "0 0" ] && r=ok || r=FAIL
@@ -161,7 +170,7 @@ if [ "$kind" = off ]; then
   exit
 fi
 if [ "$kind" != hotspot-off ]; then export FAR_MANY=1; fi
-case $kind in steady*|again*|away*|both*|stray|midnight|clock*) unset FAR_MANY;; esac
+case $kind in steady*|again*|away*|both*|stray|midnight|clock*|other|other-app) unset FAR_MANY;; esac
 off=0 off2=0; s=$(($(date +%s) % 86400))
 case $kind in *midnight) off=$((86400 - s - 60)) off2=$off;; clock-slow) off=$((7200 - s)) off2=$((off - 18000));; clock-fast) off=$((79200 - s)) off2=$((off + 18000));; esac
 round=0; if has 'vpn*' && [ "$kind" != vpn-off ]; then round=1; fi
@@ -176,7 +185,7 @@ if [ $hold != 0 ]; then # a line in use, and what happens to it
   touch "$log/device"
   {
     old=36.51.100.2 home=36.51.100.1
-    case $kind in *-idle) times=0;; *midnight) times=1;; *-home) times=2;; *) times=3;; esac
+    case $kind in *-idle) times=0;; *midnight) times=1;; *-home|other*) times=2;; *) times=3;; esac
     for i in $(seq $times); do
       # the line before is there, and has been for a while
       upto LINE "$i"; pause $((10 + RANDOM % 5))
@@ -192,6 +201,11 @@ if [ $hold != 0 ]; then # a line in use, and what happens to it
           ip -n hr route replace 36.51.100.53 dev wan0; ip -n hr route replace default via 36.51.100.53; home=$new;;
         *midnight) while [ $((($(date +%s) + off) % 86400)) -gt 43200 ]; do pause 0.5; done; pause 20; kill -9 "$(cat "$log/pid")";;
         *-reopen) kill -9 "$(cat "$log/pid")";;
+        other*)
+          echo "$(now) gap"; ip -n tab addr flush dev eth0
+          if [ "$kind" = other-app ]; then touch /run/far/hush; kill -9 "$(cat "$log/pid")"; fi
+          pause 20; if [ $((i % 2)) = 1 ]; then to=alan2 net=10.8.0; else to=alan net=10.7.0; fi
+          ip link set tab-eth0 master $to; ip -n tab addr add $net.9/24 dev eth0; ip -n tab route replace default via $net.1; rm -f /run/far/hush;;
       esac
       echo "$(now) moved"
       case $kind in *-gap|*-tunnel) for f in wan0 lan0; do tc -n mr qdisc replace dev $f root netem delay 80ms 20ms loss 1% limit 5000; done;; esac
@@ -199,6 +213,7 @@ if [ $hold != 0 ]; then # a line in use, and what happens to it
   } > "$log/moves" 2>&1 < /dev/null &
   end=$(($(date +%s) + hold))
   while left=$((end - $(date +%s))) && [ $left -gt 0 ]; do
+    if [ -e /run/far/hush ]; then pause 0.1; continue; fi
     ip netns exec tab env FAR_LAB=hold FAR_HOLD=$left FAR_STILL=$still "$prog" --exact far::lab::run --ignored --nocapture >> "$log/device" 2>&1 < /dev/null &
     echo $! > "$log/pid"; wait $! || true
   done

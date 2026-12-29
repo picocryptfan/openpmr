@@ -91,6 +91,36 @@ struct Page {
     /// At home: this road may go round a VPN. Off until the person there ticks it.
     #[serde(default)]
     round: bool,
+    /// At home. None: nobody was ever ticked, and nobody gets in.
+    #[serde(default)]
+    stay: Option<Stay>,
+}
+
+/// "Stay reachable from away", at home and for all ticked devices together: until when they get in. It goes by the clock, so
+/// it holds over a restart of the app and of the computer, and it never lasts longer than was asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stay {
+    /// 0: always.
+    pub hours: u32,
+    /// Unix s.
+    pub until: i64,
+    /// The latest time seen while it ran: a clock that is set back doesn't make it longer.
+    seen: i64,
+}
+/// What a person may choose, and what holds until they do.
+pub const STAYS: [u32; 4] = [6, 24, 168, 0];
+pub const STAY: u32 = 24;
+/// A clock may be put right by so much, in s, and the time is written down so often.
+const BACK: i64 = 300;
+const SEEN: i64 = 600;
+impl Stay {
+    pub fn new(hours: u32, now: i64) -> io::Result<Stay> {
+        if !STAYS.contains(&hours) {
+            return Err(io::Error::other("no such time"));
+        }
+        Ok(Stay { hours, until: if hours == 0 { 0 } else { now + i64::from(hours) * 3600 }, seen: now })
+    }
+    pub fn open(&self, now: i64) -> bool { self.hours == 0 || (now >= self.seen - BACK && now < self.until) }
 }
 
 pub struct Book {
@@ -124,10 +154,47 @@ impl Book {
         }
         Ok(Book { page, path })
     }
+    pub fn dir(&self) -> &Path { self.path.parent().unwrap_or(Path::new("")) }
     pub fn pairs(&self) -> &[Pair] { &self.page.pairs }
     pub fn get(&self, key: &str) -> Option<&Pair> { self.page.pairs.iter().find(|p| p.key == key) }
     pub fn known(&self) -> &[SocketAddrV4] { &self.page.known }
     pub fn round(&self) -> bool { self.page.round }
+    pub fn stay(&self) -> Option<Stay> { self.page.stay }
+    /// Whether a ticked device gets in now.
+    pub fn open(&self, now: i64) -> bool { self.page.stay.map_or(false, |s| s.open(now)) }
+    /// Whether the home looks out for anybody now: a ticked device in that time, or a one-time text's, which has its own.
+    pub fn waits(&self, now: i64) -> bool {
+        #[cfg(feature = "away-test")]
+        if self.page.pairs.iter().any(|p| p.once) {
+            return true;
+        }
+        self.open(now) && self.page.pairs.iter().any(|p| p.away)
+    }
+    /// The time begins now.
+    pub fn set_stay(&mut self, hours: u32, now: i64) -> io::Result<()> {
+        let s = Stay::new(hours, now)?;
+        self.change(|p| Ok(p.stay = Some(s)))
+    }
+    /// Time goes on: written down now and then.
+    pub fn saw(&mut self, now: i64) -> io::Result<()> {
+        match self.page.stay {
+            Some(s) if s.hours != 0 && s.open(now) && now >= s.seen + SEEN => self.change(|p| Ok(p.stay.iter_mut().for_each(|s| s.seen = s.seen.max(now)))),
+            _ => Ok(()),
+        }
+    }
+    /// The tick "May connect from away". The first one begins the time, as last chosen, and so does one after its end; one
+    /// more while it runs makes it no longer.
+    pub fn tick(&mut self, key: &str, on: bool, now: i64) -> io::Result<()> {
+        self.set(key, |p| p.away = on)?;
+        if on && !self.open(now) {
+            let hours = self.page.stay.map_or(STAY, |s| s.hours);
+            if let Err(e) = self.set_stay(hours, now) {
+                self.page.pairs.iter_mut().filter(|p| p.key == key).for_each(|p| p.away = false);
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
     pub fn set_round(&mut self, on: bool) -> io::Result<()> { self.change(|p| Ok(p.round = on)) }
 
     /// Changes the book on disk first; when that fails nothing has changed.
@@ -140,7 +207,7 @@ impl Book {
         let r = f(&mut next)?;
         #[cfg(feature = "away-test")]
         let next = {
-            let kept = Page { pairs: next.pairs.iter().filter(|p| !p.once).cloned().collect(), known: next.known.clone(), round: next.round };
+            let kept = Page { pairs: next.pairs.iter().filter(|p| !p.once).cloned().collect(), known: next.known.clone(), round: next.round, stay: next.stay };
             write_private(&self.path, &serde_json::to_vec(&kept).map_err(io::Error::other)?)?;
             next
         };
