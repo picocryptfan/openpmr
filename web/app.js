@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   let powerSteps = false; // power-steps: the radio's STATE carries a step (1.6)
-  const O = window.Oproto, { Session, SerialTransport, NativeTransport, dropsLine, dropsNews, secureLine } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
+  const O = window.Oproto, { Session, SerialTransport, NativeTransport, PageTransport, dropsLine, dropsNews, secureLine } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
   const $ = id => document.getElementById(id);
   const ui = {};
   for (const id of ['connect', 'demo', 'disconnect', 'cat-stop', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
@@ -29,7 +29,11 @@
   // --- browser support -------------------------------------------------------------------------------
   const native = NativeTransport.supported(); // in the OpenPMR app: its own serial bridge, no browser needed
   const R = window.PmrRelink; // the radio found again after it changes program (relink.js)
-  if (!native && !SerialTransport.supported()) {
+  // Inside Dashboard its connector has the radio (link.js, PageTransport): the page connects by itself, and again whenever
+  // the radio, the line or the connector was gone. It can't send from there yet.
+  const inDash = PageTransport.supported(), LATER = 'Transmit from here comes later.';
+  if (inDash) document.documentElement.classList.add('in-dash');
+  if (!inDash && !native && !SerialTransport.supported()) {
     ui['no-serial'].hidden = false;
     ui.connect.disabled = true;
     if (!window.isSecureContext) ui['no-secure'].hidden = false;
@@ -65,6 +69,7 @@
   let rxFor = null;   // the session the three were read for
   for (const c of S.RX_ALL) rxEl[c.key] = { input: document.getElementById('rx-' + c.key), out: document.getElementById('rx-' + c.key + '-v') };
   let preWas = null;  // preamp-row: the preamp last shown; an older radio has no such row, so its list stays hidden
+  const rxMay = key => !!session && (session.has(O.Cap.SETTINGS) || (!!session.t.far && (key === 'vol' || key === 'sql')));
   const rxHold = {}, rxLater = {};   // fix-78: the control being dragged, and the push that came meanwhile
   function rxShow(f) {
     const s0 = S.rxShown(f), s = S.rxHeld(rxHold, s0), e = s && rxEl[s.key];
@@ -81,7 +86,7 @@
     e.out.textContent = s.text;
   }
   function rxRead(key) {
-    if (!session || !session.has(O.Cap.SETTINGS)) return;
+    if (!rxMay(key)) return;
     const c = S.rxCtl(key);
     session.request(O.T.SET_GET, { item: c.item }, [O.T.SETTING]).then(rxShow).catch(() => {});
   }
@@ -153,6 +158,11 @@
         transport = new DemoTransport();
         demo = transport.radio;
         demo.onAsk = name => { ui['operator-text'].textContent = 'Allow ' + name + ' on USB to control and transmit?'; showOperator(); };
+      } else if (inDash) {
+        transport = new PageTransport();
+        transport.onWait = transport.onSay = say;
+        lastPort = transport.port;
+        demo = null;
       } else if (native) {
         transport = port ? new NativeTransport(port) : await NativeTransport.pick(choosePort, null, window.pmrHome ? await window.pmrHome.names() : []);
         lastPort = transport.port;
@@ -287,7 +297,7 @@
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   let quietOver = false; // it said that there is no point in trying again (a radio at home)
   window.pmrApp = { reconnect, session: () => session, why: () => quietWhy, connectTo: port => take(() => { R.free(); return connect(false, port); }),
-    far: () => !!(session && session.t.far) };
+    far: () => !!(session && session.t.far), inDash: () => inDash };
   function closed(why) {
     txHub.lost();   // a stop sent and not confirmed: the ends the close brings don't confirm it
     for (const id of ['ptt', 'tune']) txHub.report(id, false);
@@ -313,6 +323,7 @@
     cwStop();
     session = null; demo = null; modeRow = null; rowAt = -1; wanted = null;   // a dropped link drops its pending setting too, so it isn't sent to the next session
     enableControls();
+    if (inDash) { say((farWhy || 'The radio is gone.') + ' This page connects by itself when it is back.'); setTimeout(inDashOn, 300); return; }
     if (!hush) say(why && why.startsWith('home: ') ? why.slice(6) : why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again, farWhy));
     if (again && (!auto || auto.stopped)) {   // a restart or a pulled cable: back on its own, nothing keyed
       const me = auto = { stopped: false };
@@ -326,6 +337,15 @@
         });
     }
     ui.disconnect.hidden = !(auto && !auto.stopped);   // while it waits, Disconnect stops the tries
+  }
+  // Inside Dashboard: one try at a time, for as long as the page is there. A try waits until there is a radio.
+  let trying = false;
+  async function inDashOn() {
+    if (trying || session) return;
+    trying = true;
+    await connect(false);
+    trying = false;
+    if (!session || !session.connected) setTimeout(inDashOn, 1000);
   }
   // the buttons first end a running automatic try and close what it opened (R.userTakes); Connect by hand is also
   // the only way back to a port after a stock write (R.free)
@@ -377,7 +397,13 @@
     if (access === O.Access.WAITING) ui['access-text'].textContent = demo
       ? 'Waiting for the radio to accept. Answer on the demo radio’s screen below.'
       : 'Waiting for the radio to accept. Answer the prompt on the radio’s own screen.';
-    if (access === O.Access.CONTROL) { ui['ptt-why'].textContent = 'You have control.'; ui.giveback.hidden = false; ui.access.hidden = false; ui['access-text'].textContent = 'You have control of the radio.'; }
+    if (access === O.Access.CONTROL) {
+      const sends = session.has(O.Cap.PTT);   // a page that may only listen and tune says so, and nothing about control
+      $('dash-ctl').textContent = sends ? 'You have control' : 'Listen and tune';
+      ui['ptt-why'].textContent = inDash ? LATER : sends ? 'You have control.' : 'Listen and tune.';
+      ui.giveback.hidden = false; ui.access.hidden = false;
+      ui['access-text'].textContent = sends ? 'You have control of the radio.' : 'You can listen and tune here. This page can’t transmit.';
+    }
     if (access !== O.Access.CONTROL) { releasePtt(); cwStop(); }
     if (session && session.t.far) window.pmrHome.count({ access, reason, wait });
     showOperator();
@@ -411,7 +437,7 @@
     S.dock(document.body, on); if (!on) openNote(false);   // app-strip: the notices folded while control is held
     S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold
     ui.ptt.disabled = !(on && session.has(O.Cap.PTT)) && !txHub.sending();   // the one stop needs no control
-    for (const k in rxEl) if (rxEl[k].input) rxEl[k].input.disabled = !(on && session.has(O.Cap.SETTINGS));   // ctl-rx
+    for (const k in rxEl) if (rxEl[k].input) rxEl[k].input.disabled = !(on && rxMay(k));   // ctl-rx
     cwEnable();
     if (window.PmrScreen && state) window.PmrScreen.state(state);   // dash-screen: the dial, VFO, split and status line
   }
@@ -709,6 +735,11 @@
   // The keep-alive ticks from a worker: a hidden tab slows page timers to once a second (§6.3).
   function startTicker() {
     if (ticker) return;
+    if (inDash) {   // no worker from a blob: address there, and nothing to hold: PING may come late
+      const t = setInterval(() => session && session.pttTick(), 250);
+      ticker = { stop: () => clearInterval(t) };
+      return;
+    }
     try {
       const src = 'let t = setInterval(() => postMessage(0), 50); onmessage = () => clearInterval(t);';
       const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
@@ -878,7 +909,7 @@
     if (k === 'tx_tone' || k === 'rx_tone') return toneText(c[k]);
     return C.dcs(c[k]);
   }
-  function field(el, k, i) { el.dataset.k = k; el.disabled = !full(); el.setAttribute('aria-label', HEAD[k] + ' of channel ' + i); return el; }
+  function field(el, k, i) { el.dataset.k = k; el.disabled = inDash || !full(); el.setAttribute('aria-label', HEAD[k] + ' of channel ' + i); return el; }
   function rowOf(c, changed) {
     const tr = document.createElement('tr'), i = c.index;
     tr.dataset.i = i;
@@ -931,7 +962,7 @@
     chRadio = { model: ack.model, variant: ack.variant };
     const chans = session.has(O.Cap.CHANNELS), mems = session.has(O.Cap.MEMORIES);
     ch.read.disabled = !chans && !mems;
-    chSay(chans ? 'Read the channels to see and edit them here. Writing to the radio needs control.'
+    chSay(chans ? inDash ? 'Read the channels to see them here. They are changed at the radio or in the OpenPMR app.' : 'Read the channels to see and edit them here. Writing to the radio needs control.'
       : mems ? 'This radio’s firmware has no channel messages (protocol 1.1, capability bit 9): you can read its memories and export them as CSV, nothing more.'
         : 'This radio’s firmware has neither channel nor memory messages, so there is nothing to read.');
   }
@@ -944,7 +975,7 @@
       ch['bulk-k'].querySelector('option[value="power"]').textContent = C.bulkPowerLabel(chInfo, O.stepTop(state, false));
       chShow();
       const used = chWork.filter(C.inUse).length;
-      chSay(full() ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. Edit in the table; Write changes sends only what changed.'
+      chSay(inDash ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. They are changed at the radio or in the OpenPMR app.' : full() ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. Edit in the table; Write changes sends only what changed.'
         : 'Read ' + chWork.length + ' memories, ' + used + ' in use. This radio’s firmware has no channel messages (protocol 1.1, capability bit 9), so this page can only export them as CSV.');
     } catch (e) { chSay('Could not read the channels: ' + e.message); }
     ch.read.disabled = !(session && session.connected);
@@ -1212,4 +1243,22 @@
   });
   kochShow();
   cwEnable();
+  $('sb-rx').onclick = () => $('sb-rx').setAttribute('aria-expanded', String(document.body.classList.toggle('rx-open')));   // inside Dashboard: Receive's controls, under the waterfall while open
+  if (inDash) {
+    for (const id of ['connection', 'home-radio', 'dfu', 'sweep', 'no-serial', 'no-secure']) { const e = $(id); if (e) e.hidden = true; }   // the connector has the radio's port; no update, no restore, no carrier from here
+    ui['ptt-why'].textContent = LATER;
+    $('js8-count').after($('js8-band'), $('js8-autoflag'));   // of the decoder's row these two are left: they stand with the list's keys
+    // Dashboard's back key: an open menu closes, then the page goes back a step, and from the first page it leaves
+    const been = [];
+    let here = window.location.hash, back = false;
+    window.addEventListener('hashchange', () => { if (!back && here && here !== window.location.hash && !here.endsWith('/connection')) been.push(here); back = false; here = window.location.hash; });
+    PageTransport.door().onback = () => {
+      const menu = $('dash-menu');
+      if (menu && menu.getAttribute('aria-expanded') === 'true') { menu.click(); return true; }
+      if (!been.length) return false;
+      back = true; window.location.hash = been.pop();
+      return true;
+    };
+    window.addEventListener('load', inDashOn);   // the other pages' scripts first: each sets up on connected()
+  }
 })();

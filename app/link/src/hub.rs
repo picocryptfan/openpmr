@@ -390,7 +390,7 @@ pub fn remote_rule(send: bool, level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8
 /// STATE_SET.
 const REMOTE_CAPS: u32 = 1 | 1 << 1 | 1 << 3 | 1 << 4 | 1 << 6 | 1 << 8 | 1 << 9;
 const REMOTE_CAPS2: u32 = 1 << 8;
-fn remote_caps(send: bool, ack: &mut [u8]) {
+pub fn remote_caps(send: bool, ack: &mut [u8]) {
     let keep = |a: &mut [u8], at: usize, mask: u32| {
         if let Some(w) = a.get_mut(at..at + 4) {
             w.iter_mut().zip(mask.to_le_bytes()).for_each(|(b, m)| *b &= m);

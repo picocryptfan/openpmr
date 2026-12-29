@@ -325,6 +325,7 @@
   function drawPanel(radio) {
     letGoPtt();   // a held PTT key is let go before its button goes (app.js): its own release would never come
     const box = $('pn-keys'), p = S.panelFor(radio), face = wide.matches;
+    if (document.body && document.body.dataset) document.body.dataset.face = p ? 'on' : 'off';   // off: the columns beside the screen take no room
     for (const id of ['pn-keys', 'face-l', 'face-r']) $(id).textContent = '';
     caps = [];
     $('pn-turn').hidden = !p;
@@ -332,7 +333,6 @@
     if (!p) {
       const none = radio ? 'The app has no front panel for this radio (model ' + radio.model + ', board ' + radio.variant + '), so it shows no keys.' : 'Connect to a radio to see its keys.';
       box.append(el('p', {}, none));
-      if (face && radio) $('face-l').append(el('p', { className: 'pn-none-line' }, none));
       return;
     }
     const block = g => {

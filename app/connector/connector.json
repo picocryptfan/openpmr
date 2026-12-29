@@ -4,6 +4,7 @@
   "speaks": [1],
   "run": ["openpmr-connector"],
   "listen": ["--listen-only"],
+  "page": {"name": "OpenPMR", "file": "page/index.html"},
   "settings": [
     {"id": "road", "name": "Where the radio is", "kind": "choice", "choices": ["This computer's cable", "My radio at home"], "default": "This computer's cable"},
     {"id": "address", "name": "At home: address of the computer with the radio", "kind": "text", "default": ""},

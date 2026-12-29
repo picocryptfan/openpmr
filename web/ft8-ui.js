@@ -338,7 +338,7 @@
       sayTx('Not sending. Set the station, then each send is one tap.');
       $('ft8-station').textContent = 'Station not read yet: saving it reads it back.';
       $('ft8-state').textContent = '';
-      say('Pick FT8 or FT4 to start decoding; that and the clock need control.');
+      say(window.pmrApp && window.pmrApp.inDash() ? 'Decoding is started at the radio or in the OpenPMR app; what it hears shows here.' : 'Pick FT8 or FT4 to start decoding; that and the clock need control.');
       s.on('ft8state', showState).on('ft8list', addList).on('access', ready).on('ft8tx', showTx)
         .on('ft8station', f => showStation(F.parseStation(f.station)))
         .on('state', st => { if (session === s) { state = st; drawLine(); } })

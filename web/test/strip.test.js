@@ -169,7 +169,7 @@ test('a tap outside closes the sheet; taps in it, on a sheet button or on Hold t
 
 test('the phone\'s buttons show what each sheet holds', () => {
   assert.deepEqual(S.labels({ mode: 'FT8', sideband: 'USB', filter: '3 kHz', power: '5.0', watts: true }), { mode: 'FT8 USB', filter: '3 kHz', power: '5.0 W' });
-  assert.deepEqual(S.labels({ mode: 'AM', sideband: '', filter: '6 kHz', power: '12', watts: false }), { mode: 'AM', filter: '6 kHz', power: 'Power 12' });
+  assert.deepEqual(S.labels({ mode: 'AM', sideband: '', filter: '6 kHz', power: '12', watts: false }), { mode: 'AM', filter: '6 kHz', power: 'Step 12' });
   assert.deepEqual(S.labels({}), { mode: 'Mode', filter: 'Filter', power: 'Power' });
 });
 
