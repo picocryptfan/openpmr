@@ -53,6 +53,8 @@
     { name: 'Radio', addr: HOME }, { name: 'FT8', addr: 'digital/ft8' }, { name: 'JS8', addr: 'digital/js8' },
     { name: 'Text', addr: 'digital/keyboard' }, { name: 'CW', addr: 'operate/cw' }, { name: 'Pictures', addr: 'digital/pictures' },
   ];
+  // look-frame: the bar below adds the two pages opened most; the rest are the menu's.
+  const BAR = DASH_TABS.concat([{ name: 'Channels', addr: 'channels/channels' }, { name: 'Settings', addr: 'settings/radio' }]);
   // dash-menu: a page (any view but the dashboards, the front panel and the decoders) takes the area under the bar
   // wider than 40rem, as Settings takes the radio's whole screen (docs/app-dashboard.md § 3): body[data-page="on"].
   const SCREEN_VIEWS = DASH_TABS.map(t => t.addr).concat(['operate/panel', 'digital/decoders']);
@@ -73,6 +75,20 @@
   const viewsOfTab = tab => VIEWS.filter(v => tab.groups.includes(v.group));
   const sectionOwner = id => VIEWS.filter(v => v.sections.includes(id)).map(v => v.addr);
   const isPage = addr => byAddr.has(addr) && !SCREEN_VIEWS.includes(addr);
+
+  // The pictures on the bar's keys, one stroke on a 24 grid, by the key's name (the phone's five borrow the same ones).
+  const PICS = {
+    Radio: 'M4 9h16v11H4zM6 9l11-5M10.5 14.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM14 13h3M14 16h3', FT8: 'M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4',
+    JS8: 'M3 4h13v9H8l-5 4zM20 8v12l-4-3h-5', Text: 'M4 6h16M4 12h16M4 18h9', CW: 'M3 12h6M14 12h.01M19 12h2', Pictures: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5',
+    Channels: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', Settings: 'M4 7h9M19 7h1M4 17h1M11 17h9M19 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM11 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', Log: 'M5 4h14v16H5zM9 8h6M9 12h6',
+  };
+  const PHONE_PICS = { Operate: 'Radio', Digital: 'FT8', Channels: 'Channels', Log: 'Log', Radio: 'Settings' };
+  function picture(doc, a, name) {
+    if (!PICS[name] || !doc.createElementNS) return a;
+    const ns = 'http://www.w3.org/2000/svg', s = doc.createElementNS(ns, 'svg'), p = doc.createElementNS(ns, 'path');
+    s.setAttribute('class', 'ic'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', PICS[name]);
+    s.appendChild(p); a.insertBefore(s, a.firstChild); return a;
+  }
 
   // --- the page --------------------------------------------------------------------------------------------
   function init(doc, win) {
@@ -107,13 +123,13 @@
       for (const w of mine) { const i = link(w.addr, w.name); if (w.addr === current) i.setAttribute('aria-current', 'page'); tabs.appendChild(i); }
       bar.textContent = '';
       for (const t of PHONE_TABS) {
-        const first = viewsOfTab(t)[0].addr, i = link(first, t.name);
+        const first = viewsOfTab(t)[0].addr, i = picture(doc, link(first, t.name), PHONE_PICS[t.name]);
         if (t === tab) i.setAttribute('aria-current', 'page');
         bar.appendChild(i);
       }
       if (dash) {
         dash.textContent = '';
-        for (const t of DASH_TABS) { const i = link(t.addr, t.name); if (t.addr === current) i.setAttribute('aria-current', 'page'); dash.appendChild(i); }
+        for (const t of BAR) { const i = picture(doc, link(t.addr, t.name), t.name); if (t.addr === current) i.setAttribute('aria-current', 'page'); dash.appendChild(i); }
       }
     }
     // A view whose every section is hidden (a capability the radio doesn't report) says so in one line.
@@ -150,13 +166,17 @@
     // Menu is menu.js's. dash-frame: the bar's clock in UTC; the link line copies #status (read once there).
     const side = () => { doc.body.dataset.side = connected() ? 'off' : 'on'; };
     side();
-    const utc = $('dash-utc');
-    if (utc && win.setInterval) { const tick = () => { utc.textContent = new Date().toISOString().slice(11, 19) + ' UTC'; }; tick(); win.setInterval(tick, 1000); }
+    const utc = $('dash-utc'), local = $('dash-local'), bat = $('m-bat'), volts = $('dash-bat');
+    if (utc && win.setInterval) { const tick = () => { const d = new Date(); utc.textContent = d.toISOString().slice(11, 19) + ' UTC'; if (local) local.textContent = d.toTimeString().slice(0, 5); }; tick(); win.setInterval(tick, 1000); }
     const status = $('status'), line = $('dash-link');
     if (status && line && win.MutationObserver) {
       const copy = () => { line.textContent = status.textContent; line.title = status.textContent; };
       copy();
       new win.MutationObserver(copy).observe(status, { childList: true, characterData: true, subtree: true });
+    }
+    if (bat && volts && win.MutationObserver) {
+      const copy = () => { volts.textContent = /\d/.test(bat.textContent) ? bat.textContent : ''; };
+      copy(); new win.MutationObserver(copy).observe(bat, { childList: true, characterData: true, subtree: true });
     }
     // Once a radio answers, Connection has done its job: go to Receive (a reload keeps whatever view was open).
     const d = $('disconnect');
@@ -171,9 +191,14 @@
     return { show, route, current: () => current };
   }
 
-  const api = { GROUPS, PHONE_TABS, SCOPE_ON_PHONE, DASH_TABS, SCREEN_VIEWS, isPage, HOME, FIRST, VIEWS, parse, start, view, tabOf, viewsOfTab, sectionOwner, init };
+  const api = { PICS, PHONE_PICS, GROUPS, PHONE_TABS, SCOPE_ON_PHONE, DASH_TABS, BAR, SCREEN_VIEWS, isPage, HOME, FIRST, VIEWS, parse, start, view, tabOf, viewsOfTab, sectionOwner, init };
   root.PmrNav = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document !== 'undefined' && typeof window !== 'undefined' && document.getElementById('nav-list'))
     api.page = init(document, window);
+  // Inside another program (Dashboard) the screen's own keyboard covers the lower half: a text field goes to the upper half once touched
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('focusin', e => {
+    const f = e.target;
+    if (document.documentElement.dataset.held && f.matches && f.matches('textarea, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=button], [readonly])') && f.closest('.view') && f.getBoundingClientRect().bottom > innerHeight / 2) f.scrollIntoView({ block: 'start' });
+  });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -3,35 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="script-src 'self'; worker-src 'self' blob:; connect-src https://celestrak.org https://api.pota.app https://spots.wwff.co https://api.github.com https://release-assets.githubusercontent.com https://objects.githubusercontent.com; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self'; worker-src 'self' blob:; connect-src https://celestrak.org https://api.pota.app https://spots.wwff.co https://api.github.com https://release-assets.githubusercontent.com https://objects.githubusercontent.com; font-src 'self'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
 <script src="framed.js"></script>
+<script src="look.js"></script>
 <title>OpenPMR</title>
 <style>
-/* Warm paper and ink, with one accent: the amber of an old receiver's dial lamp. It marks the
-   tuned frequency, and the waterfall glows through the same colour. Red is kept for transmit. */
+/* The colours are look.js's table (Dark or Light, and Colour); these are the page's older names for them. Red (tx) is
+   for sending only. */
 :root {
-  --paper: #f5f1ea; --panel: #ebe5da; --ink: #1f1b16; --muted: #5d554b; --line: #cfc5b6;
-  --accent: #8f4c06; --accent-ink: #ffffff; --tx: #a4221a; --tx-ink: #ffffff; --ok: #2f6131;
-  --trace: #8f4c06; --trace-fill: rgba(143, 76, 6, 0.16); --grid: rgba(31, 27, 22, 0.13); --pass: rgba(143, 76, 6, 0.10); --tune: #b88e61;
+  --paper: var(--sheet); --panel: var(--field); --muted: var(--ink2); --line: var(--rule);
+  --accent: var(--fill); --accent-ink: var(--on-fill); --tx: var(--alarm-ink); --tx-ink: var(--sheet); --ok: var(--live);
+  --trace: var(--info); --trace-fill: color-mix(in srgb, var(--info) 17%, transparent); --grid: color-mix(in srgb, var(--ink) 13%, transparent);
+  --pass: color-mix(in srgb, var(--info) 10%, transparent); --tune: var(--info);
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
-  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
-  color-scheme: light dark;
+  --sans: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --mono: "Barlow", system-ui, "Segoe UI", Roboto, "Noto Sans", sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root { --paper: #171411; --panel: #221e1a; --ink: #eee7dc; --muted: #b3a999; --line: #3d362f;
-    --accent: #f0a845; --accent-ink: #1b1207; --tx: #ff7466; --tx-ink: #1d0503; --ok: #8fcf8a;
-    --trace: #f0a845; --trace-fill: rgba(240, 168, 69, 0.18); --grid: rgba(238, 231, 220, 0.12); --pass: rgba(240, 168, 69, 0.10); --tune: #996d30; }
-}
-:root[data-theme="light"] { color-scheme: light; --paper: #f5f1ea; --panel: #ebe5da; --ink: #1f1b16; --muted: #5d554b; --line: #cfc5b6;
-  --accent: #8f4c06; --accent-ink: #ffffff; --tx: #a4221a; --tx-ink: #ffffff; --ok: #2f6131;
-  --trace: #8f4c06; --trace-fill: rgba(143, 76, 6, 0.16); --grid: rgba(31, 27, 22, 0.13); --pass: rgba(143, 76, 6, 0.10); --tune: #b88e61; }
-:root[data-theme="dark"] { color-scheme: dark; --paper: #171411; --panel: #221e1a; --ink: #eee7dc; --muted: #b3a999; --line: #3d362f;
-  --accent: #f0a845; --accent-ink: #1b1207; --tx: #ff7466; --tx-ink: #1d0503; --ok: #8fcf8a;
-  --trace: #f0a845; --trace-fill: rgba(240, 168, 69, 0.18); --grid: rgba(238, 231, 220, 0.12); --pass: rgba(240, 168, 69, 0.10); --tune: #996d30; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 var(--sans); }
-main { max-width: 60rem; margin: 0 auto; padding: var(--s4); }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); padding-bottom: var(--s3); border-bottom: 1px solid var(--line); }
 h1 { font-size: 1.125rem; margin: 0 auto 0 0; font-weight: 650; }
 h1 small { font-weight: 400; color: var(--muted); }
@@ -78,8 +67,6 @@ select, input { background: var(--paper); border: 1px solid var(--line); border-
 .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--s3); }
 .controls label { display: flex; flex-direction: column; gap: var(--s1); font-size: 0.9rem; color: var(--muted); }
 .controls select, .controls input { color: var(--ink); width: 100%; }
-.tune { display: flex; gap: var(--s2); align-items: end; }
-.tune button { flex: 1; font: 600 1.1rem var(--mono); }
 table.meters { width: 100%; border-collapse: collapse; margin: var(--s5) 0 var(--s4); font-variant-numeric: tabular-nums; }
 .meters th { text-align: left; font-weight: 400; color: var(--muted); font-size: 0.85rem; padding: 0 var(--s3) var(--s1) 0; }
 .meters td { font: 1.05rem var(--mono); padding: 0 var(--s3) 0 0; white-space: nowrap; }
@@ -87,7 +74,6 @@ meter { width: 100%; height: 10px; }
 .scope { position: relative; background: #120f0c; border-radius: 4px; overflow: hidden; touch-action: pan-y; }   /* sideways and two fingers are the picture's (zoom.js) */
 #spectrum, #waterfall { display: block; width: 100%; touch-action: pan-y; }
 #spectrum { height: 150px; background: var(--panel); }
-#waterfall { height: 200px; }
 .wf-wrap { position: relative; }
 .wf-marks { position: absolute; left: 0; right: 0; top: 0; height: 0; pointer-events: none; }
 .wf-marks button { position: absolute; transform: translateX(-50%); pointer-events: auto; font: 11px ui-monospace, monospace; padding: 0 3px; min-height: 0; line-height: 16px; opacity: 0.85; }
@@ -95,7 +81,6 @@ meter { width: 100%; height: 10px; }
 .ptt-row { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; margin: var(--s5) 0; }
 #ptt { flex: 1 1 18rem; min-height: 72px; font-size: 1.15rem; font-weight: 650; user-select: none; -webkit-user-select: none; touch-action: none;
   background: var(--panel); border: 2px solid var(--tx); color: var(--tx); }
-#ptt.on { background: var(--tx); color: var(--tx-ink); }
 #ptt-why { color: var(--muted); flex: 1 1 14rem; margin: 0; }
 /* nav-strip: the operating strip (docs/app-nav-design.md § 3). A laptop: one row across the top, Hold to transmit at
    its right end. A phone: three rows above the bottom bar (the dial, -/+ and two meters; Mode, Filter and Power; Hold
@@ -105,7 +90,6 @@ meter { width: 100%; height: 10px; }
 label.button-like { max-width: 100%; } label.button-like input { min-width: 0; max-width: 100%; }   /* app-strip: the file fields in 390 px; a page wider than the phone pushes its bottom bar off screen */
 #strip { grid-area: strip; position: relative; z-index: 5; min-width: 0; display: flex; flex-wrap: wrap; align-items: end;
   gap: var(--s2); padding: var(--s2) var(--s4); background: var(--paper); box-shadow: inset 0 -1px 0 var(--line); }
-#strip.tx { box-shadow: inset 0 -3px 0 var(--tx); }
 #strip .dial { margin: 0; display: grid; grid-template-columns: auto auto; column-gap: var(--s2); align-items: baseline; align-self: center; }
 #strip #txfreq { grid-column: 1 / -1; font-size: 0.75rem; }   /* a split's TX frequency under the dial, so the row stays one row */
 #strip #txfreq:empty { display: none; }
@@ -113,10 +97,8 @@ label.button-like { max-width: 100%; } label.button-like input { min-width: 0; m
 #strip .unit { font-size: 0.875rem; }
 #strip .tune { display: flex; gap: var(--s1); align-items: end; }
 #strip .tune button { flex: none; width: 2.5rem; min-height: 2.25rem; padding: 0; font: 600 1.125rem var(--mono); }
-#strip .sheet { display: flex; gap: var(--s2); align-items: end; }
 #strip .lab { display: flex; flex-direction: column; gap: 2px; font-size: 0.75rem; color: var(--muted); }
 #strip .lab select, #strip .lab input { color: var(--ink); font-size: 0.9375rem; width: auto; min-height: 2.25rem; padding: var(--s1) var(--s2); }
-#strip #power { width: 4.5rem; }
 #vfo-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s2); align-items: end; }
 #vfo-row[hidden] { display: none; }
 #vfo-row > * { grid-column: span 2; }
@@ -124,7 +106,6 @@ label.button-like { max-width: 100%; } label.button-like input { min-width: 0; m
 #vfo-row > .sheet-hint { grid-column: 1 / -1; }
 #vfo-row button { min-height: 2.75rem; padding: 0 var(--s2); }
 #vfo-row button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 650; }
-#strip .sheet-head, #strip .sheet-hint, #strip .sheet-btns { display: none; }
 #mode-why { margin: 0; align-self: center; max-width: 15rem; font-size: 0.8125rem; color: var(--muted); }
 #mode-why:empty { display: none; }
 .strip-meters { display: flex; gap: var(--s2); }
@@ -141,28 +122,24 @@ label.button-like { max-width: 100%; } label.button-like input { min-width: 0; m
 body.held #ctl { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin-top: var(--s3);
   padding: var(--s1) var(--s3); border-left: 4px solid var(--accent); background: var(--panel); font-size: 0.9rem; }
 body.held #ctl .notice { margin: 0; padding: 0; border: 0; background: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
-body.held #ctl .notice[hidden], body.held #ctl [hidden] { display: none; }
 body.held #ctl .notice p { margin: 0; min-width: 0; flex: 1 1 14rem; }
 body.held #ctl .row { flex: none; flex-wrap: nowrap; }
 body.held #ctl button { flex: none; min-height: 32px; padding: 2px var(--s2); }
 body.held #operator-text { display: none; }
 @media (max-width: 40rem) {
   #strip { align-items: center; gap: var(--s1) var(--s2); padding: var(--s2) var(--s3); box-shadow: inset 0 1px 0 var(--line); }
-  #strip.tx { box-shadow: inset 0 3px 0 var(--tx); }
   #strip .dial { order: 1; flex: 1 1 7rem; min-width: 0; }
   #strip #freq { font-size: 1.375rem; width: 100%; }
   #strip .dial .unit, #strip #txfreq:empty { display: none; }
   #strip .tune { order: 2; }
   #strip .tune button { min-height: 2.5rem; }
   .strip-meters { order: 3; gap: var(--s2); }
-  .strip-meters b { font-size: 0.8125rem; }
   .strip-meters .m.more, .strip-meters .m.fwd, .strip-meters meter { display: none; }
   #strip.tx .m.fwd { display: flex; }
   #strip .sheet-btns { order: 4; flex: 1 1 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); }
   #strip .sheet-btns button { min-height: 2.5rem; padding: 0 var(--s2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #dash .ptt-row { order: 5; flex: 1 1 100%; }
   #dash #ptt { flex: 1 1 60%; min-height: 3rem; }
-  #dash #ptt-why { flex: 1 1 40%; }
   #strip .sheet { display: none; position: absolute; left: 0; right: 0; bottom: 100%; z-index: 1; flex-direction: column; align-items: stretch;
     gap: var(--s3); max-height: 60dvh; overflow-y: auto; padding: var(--s3) var(--s4) var(--s4); background: var(--panel);
     border: 1px solid var(--line); border-bottom: 0; border-radius: 8px 8px 0 0; box-shadow: 0 -4px 12px rgb(0 0 0 / 0.2); }
@@ -227,7 +204,7 @@ table.chans tr.changed td:first-child { box-shadow: inset 4px 0 0 var(--accent);
 @media (max-width: 40rem) { #ch-world .w-foot { bottom: calc(-1 * var(--s4)); } #ch-world .w-rows .w-about { flex-basis: 100%; margin: calc(-1 * var(--s2)) 0 var(--s1); } }
 footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); padding-top: var(--s3); }
 [hidden] { display: none !important; }
-.nbems-fields label { display: block; margin: var(--s1) 0; } .nbems-fields textarea { width: 100%; } .nbems-msg dd { white-space: pre-wrap; }
+.nbems-fields textarea { width: 100%; } .nbems-msg dd { white-space: pre-wrap; }
 .cw-rx { font: 1rem/1.5 var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: var(--s2) var(--s3);
   min-height: 4.5em; max-height: 9em; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 var(--s3); }
 .cw-send { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
@@ -242,7 +219,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 #sweep .row, #sweep-saved li { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: var(--s2) 0; }
 #sweep-plot { width: 100%; max-width: 720px; height: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
 #sweep-saved { list-style: none; padding: 0; } .sweep-swatch { display: inline-block; width: 18px; border-top: 3px dashed; vertical-align: middle; }
-@media (max-width: 30rem) { main { padding: var(--s3); } .meters th, .meters td { padding-right: var(--s2); } .meters td { font-size: 0.95rem; } }
+@media (max-width: 30rem) { .meters th, .meters td { padding-right: var(--s2); } .meters td { font-size: 0.95rem; } }
 #pn-keys { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s4); margin-bottom: var(--s2); }
 #pn-keys .pn-group { display: grid; gap: var(--s2); align-content: start; }
 #pn-keys .pn-row { display: grid; grid-template-columns: repeat(3, minmax(3.5rem, 5rem)); gap: var(--s2); }
@@ -262,16 +239,13 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   #set-tree select.choice { max-width: 100%; }
 }
 .tx-mark { font-weight: 700; }
-#ft8-send input { text-transform: uppercase; }
 .dec-rec { border-top: 1px solid var(--line); padding: var(--s2) 0; }
 .dec-rec h3 { font-size: 1rem; margin: 0 0 var(--s1); }
 .dec-rec pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); margin: 0; }
 .dec-rec dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--s1) var(--s3); margin: var(--s1) 0 0; }
 .dec-rec dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
 .dec-hell { overflow-x: auto; } .dec-hell canvas { image-rendering: pixelated; height: 42px; background: #fff; }
-.dec-list { max-height: 32rem; overflow-y: auto; }
 .dec-stations { max-height: 20rem; overflow: auto; } .dec-stations table { border-collapse: collapse; font-size: .9rem; } .dec-stations td, .dec-stations th { text-align: left; padding: 0 var(--s2) 0 0; vertical-align: top; }
-.js8-list { max-height: 18rem; overflow-y: auto; }
 .js8 td.num, .js8 th.num { text-align: right; } .js8 td.utc, .js8 td.num { white-space: nowrap; font-family: var(--mono); }
 .js8 td.msg { font-family: var(--mono); width: 100%; overflow-wrap: anywhere; } .js8 tr.cq td.msg { font-weight: 700; }
 @media (max-width: 30rem) { .js8 .dt { display: none; } }
@@ -283,12 +257,11 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 main.shell { max-width: none; margin: 0; padding: 0; display: grid; height: 100vh; height: 100dvh;
   grid-template-columns: 13rem minmax(0, 1fr) minmax(18rem, 36%); grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas: "strip strip strip" "side col scope"; }
-body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minmax(18rem, 26rem) minmax(0, 1fr); }
 .side { grid-area: side; min-height: 0; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: var(--s3) 0; }
 .side header { padding: 0 var(--s4) var(--s3); }
 .side, .col, .scope-col { position: relative; }   /* what a column holds stays inside it, scrolled with it */
 .col { grid-area: col; min-width: 0; min-height: 0; overflow-y: auto; padding: 0 var(--s5) var(--s6); }
-.scope-col { grid-area: scope; min-width: 0; min-height: 0; overflow-y: auto; padding: var(--s3); border-left: 1px solid var(--line); }
+.scope-col { grid-area: scope; min-width: 0; min-height: 0; overflow-y: auto; }
 .view { min-width: 0; overflow-x: auto; padding-top: var(--s4); }
 .view > section > h2:first-child { font-size: 1.125rem; }
 .view-empty { color: var(--muted); }
@@ -300,15 +273,12 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 .nav-list a:hover { text-decoration: underline; }
 .subtabs, .bar { display: none; }
 @media (max-width: 64rem) {
-  main.shell, body[data-view] main.shell { grid-template-columns: 12rem minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr);
-    grid-template-areas: "strip strip" "side scope" "side col"; }
-  .side { grid-row: 2 / 4; }
   .scope-col { border-left: 0; border-bottom: 1px solid var(--line); }
 }
 @media (max-width: 40rem) {
   :root { --bar-h: calc(3.25rem + 1px); }   /* the bar's height, fixed so the strip above it never waits on a measure */
-  main.shell, body[data-view] main.shell { height: calc(100vh - var(--bar-h)); height: calc(100dvh - var(--bar-h)); grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "side" "scope" "col" "strip" "ptt"; }
+  main.shell, body[data-view] main.shell { height: calc(100vh - var(--bar-h)); height: calc(100dvh - var(--bar-h));
+    }
   .side { grid-row: auto; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); padding: var(--s2) 0; }
   .side header { padding: 0 var(--s3); border-bottom: 0; }
   .nav-list { display: none; }
@@ -321,10 +291,10 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   .subtabs a { flex: 0 0 auto; padding: var(--s2) 0; color: inherit; text-decoration: none; font-size: 0.875rem; border-bottom: 3px solid transparent; }
   .subtabs a[aria-current] { border-bottom-color: var(--accent); font-weight: 650; }
   .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
-    background: var(--panel); border-top: 1px solid var(--line); }
+    border-top: 1px solid var(--line); }
   .bar a { display: flex; align-items: center; justify-content: center; height: 3.25rem; overflow: hidden; padding: 0 2px; text-align: center;
-    font-size: min(0.75rem, 4vw); color: var(--muted); text-decoration: none; border-top: 3px solid transparent; overflow-wrap: anywhere; }
-  .bar a[aria-current] { color: var(--ink); font-weight: 650; border-top-color: var(--accent); }
+    color: var(--muted); text-decoration: none; border-top: 3px solid transparent; overflow-wrap: anywhere; }
+  .bar a[aria-current] { font-weight: 650; border-top-color: var(--accent); }
 }
 /* nav-polish: every view's forms as rows, label left and control right, the unit beside its input (the mock-up's Noise
    and notch, docs/design/app-nav). A label is a row of three columns: its text, its control, the unit; a checkbox or radio
@@ -348,7 +318,7 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 #dsp-ctl h3 { font-size: 0.9375rem; margin: var(--s4) 0 var(--s1); }
 /* Hold to transmit: one line, at least the mock-up's 10rem beside the laptop's strip. */
 #dash .ptt-row { flex: 1 1 14rem; }   /* its basis, not the reason's full sentence, so the laptop strip stays one row */
-#dash #ptt { flex: 1 0 auto; min-width: 10rem; white-space: nowrap; }
+#dash #ptt { white-space: nowrap; }
 #dash #ptt-why { min-width: 0; }
 /* A phone: the strip's first row (the dial, -/+ and two meters) keeps its 16 px sizes at large text, capped against the
    width as the bar's labels are, so the strip stays three rows. */
@@ -356,7 +326,6 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   #dash #ptt { flex: 1 0 60%; min-width: auto; }
   #dash #ptt-why { flex: 1 1 0; }
   #strip .dial { flex: 1 1 min(7rem, 28.72vw); }
-  #strip #freq { font-size: min(1.375rem, 5.65vw); }
   #strip .tune button { width: min(2.5rem, 10.26vw); font-size: min(1.125rem, 4.62vw); }
   .strip-meters .m > span { font-size: min(0.75rem, 3.08vw); }
   .strip-meters b { font-size: min(0.8125rem, 3.34vw); }
@@ -370,40 +339,22 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 :root { --side-w: 13rem; --side-n: 12rem; }
 body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 @media (min-width: 40.0625rem) {
-  main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr) minmax(18rem, 34%); grid-template-rows: auto auto minmax(0, 1fr);
-    grid-template-areas: "dash dash dash" "side strip col" "side scope col"; }
-  body[data-view="operate/receive"] main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr) minmax(18rem, 26rem); }
   body[data-side="off"] .side { display: none; }
-  .dash { grid-area: dash; display: flex; align-items: center; gap: var(--s2); min-width: 0; padding: var(--s1) var(--s3);
+  .dash { grid-area: dash; align-items: center; gap: var(--s2); min-width: 0; padding: var(--s1) var(--s3);
     background: var(--panel); border-bottom: 1px solid var(--line); }
-  .dash-name { font-weight: 650; margin-right: var(--s2); white-space: nowrap; }
-  .dash-tabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; }
-  .dash-tabs a, #dash-menu { display: flex; align-items: center; justify-content: center; flex: none; min-width: 44px; min-height: 44px;
-    padding: 0 var(--s3); border-radius: 4px; color: inherit; text-decoration: none; white-space: nowrap; }
+  .dash-tabs { min-width: 0; overflow-x: auto; }
+  .dash-tabs a, #dash-menu {
+    text-decoration: none; white-space: nowrap; }
   .dash-tabs a:hover { background: var(--paper); }
-  .dash-tabs a[aria-current] { background: var(--paper); box-shadow: inset 0 -3px 0 var(--accent); font-weight: 650; }
-  #dash-menu[aria-expanded="true"] { background: var(--paper); }
-  .dash-state { margin-left: auto; display: flex; gap: var(--s3); align-items: center; min-width: 0; font-size: 0.875rem; color: var(--muted); }
+  .dash-state { font-size: 0.875rem; color: var(--muted); }
   #dash-link { min-width: 0; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #dash-utc { color: var(--ink); font: 600 0.9375rem var(--mono); white-space: nowrap; }
-  #dash .ptt-row { flex: 0 1 24rem; min-width: 10rem; margin: 0; flex-wrap: nowrap; gap: var(--s2); flex-direction: row-reverse; }
-  #dash #ptt { flex: none; min-width: 10rem; min-height: 44px; padding: 0 var(--s3); font-size: 1rem; white-space: nowrap; }
-  #dash #ptt-why { flex: 1 1 0; min-width: 0; text-align: right; font-size: 0.75rem; line-height: 1.3; max-height: 2.6em; overflow-y: auto; }
+  #dash-utc { white-space: nowrap; }
+  #dash .ptt-row { flex: 0 1 24rem; flex-wrap: nowrap; gap: var(--s2); flex-direction: row-reverse; }
+  #dash #ptt { flex: none; min-height: 44px; font-size: 1rem; white-space: nowrap; }
+  #dash #ptt-why { flex: 1 1 0; min-width: 0; }
 }
 @media (min-width: 40.0625rem) and (max-width: 60rem) {
   .dash-name, #dash-link { display: none; }
-  .dash-tabs a, #dash-menu { padding: 0 var(--s2); }
-}
-@media (min-width: 40.0625rem) and (max-width: 64rem) and (orientation: landscape) {
-  main.shell, body[data-view] main.shell { grid-template-columns: var(--side-n) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 2fr) minmax(0, 3fr);
-    grid-template-areas: "dash dash" "strip strip" "scope scope" "side col"; }
-  .side { grid-row: side; }
-}
-@media (min-width: 40.0625rem) and (orientation: portrait) {
-  main.shell, body[data-view] main.shell { grid-template-columns: var(--side-n) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 2fr) minmax(0, 3fr);
-    grid-template-areas: "dash dash" "strip strip" "scope scope" "side col"; }
-  .side { grid-row: side; }
-  .scope-col { border-left: 0; border-bottom: 1px solid var(--line); }
 }
 /* dash-screen: the virtual screen (docs/app-dashboard.md § 2, § 8 job 2; web/screen.js). Off a phone the strip is the
    screen's top: the status line, the dial by digit and the S-meter, then the VFO, step and split; the scope under it is
@@ -412,15 +363,12 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 .scr { display: none; }
 @media (min-width: 40.0625rem) {
   .scr { display: flex; }
-  #strip { align-items: center; gap: var(--s2) var(--s4); margin: var(--s2) var(--s2) 0; padding: 0 var(--s3) var(--s2); background: var(--panel);
-    border: 1px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0; box-shadow: none; }
-  #strip.tx { box-shadow: inset 0 3px 0 var(--tx); }
-  .scope-col { display: flex; flex-direction: column; overflow: hidden; margin: 0 var(--s2) var(--s2); padding: 0; border: 1px solid var(--line); border-radius: 0 0 10px 10px; }
-  .scope-col .scope { flex: 1 1 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); border-radius: 0; }
+  .scope-col { flex-direction: column; overflow: hidden; margin: 0 var(--s2) var(--s2); padding: 0; border: 1px solid var(--line); border-radius: 0 0 10px 10px; }
+  .scope-col .scope { flex: 1 1 0; min-height: 0; display: grid; border-radius: 0; }
   .scope-col #spectrum, .scope-col #waterfall { height: 100%; min-height: 0; }
   .scope-col .wf-wrap { min-height: 0; }
   .scope-col .scale { padding: 2px var(--s3); border-top: 1px solid var(--line); }
-  .scr-status { flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 0 2px; margin: 0 calc(-1 * var(--s3)); padding: 0 var(--s2); border-bottom: 1px solid var(--line); }
+  .scr-status { flex-wrap: wrap; align-items: center; margin: 0 calc(-1 * var(--s3)); }
   .scr-status button, .scr-sub button { background: none; border: 0; min-height: 2rem; padding: var(--s1) var(--s2); font: 600 0.875rem var(--sans); color: var(--ink); }
   .scr-status button:hover, .scr-sub button:hover { background: var(--paper); }
   .scr-status .md { color: var(--accent); }
@@ -429,37 +377,33 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   #strip .dial > .unit, #strip #freq { display: none; }
   #strip .dial.typing #freq { display: block; width: 12ch; font: 600 2rem var(--mono); }
   #strip .dial.typing #dial { display: none; }
-  #strip #txfreq { display: block; font: 0.8125rem var(--mono); color: var(--muted); }
-  #dial { align-items: baseline; font: 600 clamp(2rem, 3.4vw, 4rem)/1.1 var(--mono); font-variant-numeric: tabular-nums; cursor: ns-resize;
+  #strip #txfreq { font: 0.8125rem var(--mono); color: var(--muted); }
+  #dial { align-items: baseline; cursor: ns-resize;
     touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; }
   #dial .s { font-size: 0.55em; color: var(--muted); }
   #dial .d.sel { box-shadow: inset 0 -3px 0 var(--accent); }
   #dial .unit { font: 1rem var(--sans); color: var(--muted); margin-left: var(--s2); }
   #dial:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #dial[aria-disabled="true"] { cursor: default; }
-  #strip .tune { order: 2; }
-  .scr-meter { order: 3; flex: 1 1 12rem; max-width: 28rem; flex-direction: column; }
+  .scr-meter { max-width: 28rem; flex-direction: column; }
   .sm-scale { position: relative; height: 1.1rem; font: 0.75rem var(--mono); color: var(--muted); }
   .sm-scale span { position: absolute; transform: translateX(-50%); }
   .sm-scale span:last-child { transform: translateX(-100%); }
-  .sm-track { position: relative; height: 12px; background: var(--paper); border: 1px solid var(--line); }
-  .sm-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--trace); }
+  .sm-track { position: relative; border: 1px solid var(--line); }
+  .sm-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
   .sm-s9 { position: absolute; top: -3px; bottom: -3px; left: 60%; width: 2px; background: var(--ink); }
   .sm-read { display: flex; justify-content: space-between; font: 0.875rem var(--mono); margin-top: 2px; }
   .sm-tx { display: none; gap: var(--s4); font: 0.875rem var(--sans); color: var(--muted); }
   .sm-tx b { display: block; color: var(--ink); font: 650 1.375rem var(--mono); }
   #strip.tx .sm-rx { display: none; }
   #strip.tx .sm-tx { display: flex; }
-  .scr-sub { order: 4; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s5); font: 0.9375rem var(--mono); color: var(--muted); }
+  .scr-sub { flex-wrap: wrap; font: 0.9375rem var(--mono); color: var(--muted); }
   .scr-sub b { color: var(--ink); font-weight: 600; }
   .scr-sub button { font: inherit; color: inherit; border: 1px solid var(--line); }
   #strip .sheet-btns, .strip-meters { display: none; }
-  #strip .sheet { display: none; position: absolute; top: 2.75rem; left: var(--s2); z-index: 6; flex-direction: column; align-items: stretch; gap: var(--s2);
-    min-width: 16rem; max-width: calc(100% - 2 * var(--s2)); padding: var(--s3); background: var(--panel); border: 1px solid var(--accent); border-radius: 8px;
-    box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); }
-  #strip .sheet.open { display: flex; }
-  #strip .sheet-head { display: block; margin: 0; font-weight: 650; }
-  #strip .sheet-hint { display: block; margin: 0; font-size: 0.875rem; color: var(--muted); }
+  #strip .sheet {
+    min-width: 16rem; max-width: calc(100% - 2 * var(--s2));
+    }
 }
 @media (min-width: 40.0625rem) and (pointer: coarse) {
   .scr-status button, .scr-sub button { min-height: 44px; }
@@ -478,7 +422,6 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   .view label:has(> input[type=checkbox], > input[type=radio]) { min-height: 44px; }
 }
 @media (max-width: 40rem) {
-  .dash { display: contents; }
   .dash > :not(.ptt-row) { display: none; }
   #strip { padding-bottom: 0; }
   #dash .ptt-row { grid-area: ptt; margin: 0; padding: var(--s1) var(--s3) var(--s2); background: var(--paper); }
@@ -490,10 +433,9 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
    the group's other views are in its tabs. Under 40rem nothing here applies: the phone shell stays. */
 @media (min-width: 40.0625rem) {
   #dash { position: relative; z-index: 7; }
-  .menu-pop { position: absolute; top: calc(100% + 1px); left: 50%; transform: translateX(-50%); width: min(44rem, calc(100vw - 2 * var(--s3)));
-    max-height: calc(100vh - 5rem); max-height: calc(100dvh - 5rem); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s2);
-    padding: var(--s3); background: var(--panel); color: var(--ink); border: 2px solid var(--accent); border-radius: 6px; box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); }
-  .menu-pop[hidden] { display: none; }
+  .menu-pop { width: min(44rem, calc(100vw - 2 * var(--s3)));
+    max-height: calc(100vh - 5rem); display: flex; flex-direction: column; gap: var(--s2);
+    padding: var(--s3); color: var(--ink); border: 2px solid var(--accent); border-radius: 6px; box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); }
   .menu-head { margin: 0; padding-bottom: var(--s1); font-weight: 650; border-bottom: 1px solid var(--line); }
   .menu-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
   .menu-tile { position: relative; min-height: 3.5rem; display: flex; align-items: center; justify-content: center; padding: var(--s2); text-align: center; white-space: normal; }
@@ -501,11 +443,10 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   .menu-tile[aria-current] { box-shadow: inset 0 -3px 0 var(--accent); font-weight: 650; }
   .menu-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .menu-foot { display: flex; flex-wrap: wrap; gap: var(--s2); }
-  .menu-foot [hidden] { display: none; }
   .menu-keys { margin: 0; font-size: 0.8125rem; color: var(--muted); }
-  #strip .sheet-btns { display: flex; gap: var(--s2); align-self: center; }
-  #strip .sheet-btns button { min-height: 2.25rem; padding: 0 var(--s2); white-space: nowrap; }
-  #strip .sheet { display: none; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); z-index: 2; width: min(24rem, calc(100vw - 2 * var(--s3)));
+  #strip .sheet-btns { display: flex; }
+  #strip .sheet-btns button { min-height: 2.25rem; white-space: nowrap; }
+  #strip .sheet { display: none; position: absolute; left: 50%; transform: translateX(-50%); z-index: 2; width: min(24rem, calc(100vw - 2 * var(--s3)));
     flex-direction: column; align-items: stretch; gap: var(--s3); padding: var(--s3) var(--s4); background: var(--panel);
     border: 2px solid var(--accent); border-radius: 6px; box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); }
   #strip .sheet.open { display: flex; }
@@ -513,12 +454,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   #strip .sheet-hint { display: block; margin: 0; font-size: 0.875rem; color: var(--muted); }
   #strip .sheet .lab select, #strip .sheet .lab input, #strip .sheet #power { width: 100%; }
   .subtabs { display: flex; gap: var(--s3); overflow-x: auto; margin: var(--s3) 0 0; border-bottom: 1px solid var(--line); }
-  .subtabs[hidden] { display: none; }
-  .subtabs a { flex: 0 0 auto; display: flex; align-items: center; min-height: 2.25rem; color: inherit; text-decoration: none; font-size: 0.9375rem; border-bottom: 3px solid transparent; }
+  .subtabs a { flex: 0 0 auto; display: flex; align-items: center; color: inherit; text-decoration: none; font-size: 0.9375rem; border-bottom: 3px solid transparent; }
   .subtabs a[aria-current] { border-bottom-color: var(--accent); font-weight: 650; }
-  body[data-page="on"] main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "dash dash" "side col"; }
-  body[data-page="on"] #strip, body[data-page="on"] .scope-col { display: none; }
-  body[data-page="on"] .side { grid-row: side; }
 }
 @media (min-width: 40.0625rem) and (pointer: coarse) {
   .subtabs a, #strip .sheet-btns button { min-height: 44px; }
@@ -533,9 +470,6 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 @media (min-width: 40.0625rem) {
   #face { --key: clamp(2.75rem, min(6.5vh, 3.4vw), 4.5rem); }
   body:is([data-view="operate/receive"], [data-view="operate/panel"]):not([data-page="on"]) #face { display: contents; }
-  body:is([data-view="operate/receive"], [data-view="operate/panel"]):not([data-page="on"]) main.shell {
-    grid-template-columns: var(--side-w) auto minmax(0, 1fr) auto minmax(18rem, 24rem); grid-template-rows: auto auto minmax(0, 1fr);
-    grid-template-areas: "dash dash dash dash dash" "side keysl strip keysr col" "side keysl scope keysr col"; }
   #face-l, #face-r { display: flex; align-items: center; gap: var(--s3); min-height: 0; padding: var(--s2); }
   #face-l { grid-area: keysl; }
   #face-r { grid-area: keysr; }
@@ -543,17 +477,16 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   #face .pn-group { display: grid; grid-template-columns: repeat(var(--cols, 3), var(--key)); grid-auto-rows: var(--key); gap: var(--s2); }
   #face .pn-row { display: contents; }
   #face button { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; min-height: 0; padding: 0;
-    border-radius: 8px; border-bottom-width: 3px; font: 650 0.875rem/1.1 var(--sans); white-space: nowrap; }
+    font: 650 0.875rem/1.1 var(--sans); white-space: nowrap; }
   #face button .pn-cap { font: 400 0.6875rem/1.1 var(--sans); color: var(--muted); }
   #face button.pn-digit { font: 600 1.125rem var(--mono); }
-  #face button.pn-none { border-style: dashed; border-bottom-width: 1px; color: var(--muted); cursor: help; }
-  #face button.pn-ptt { color: var(--tx); border-color: var(--tx); }
+  #face button.pn-none { cursor: help; }
   #face button.pn-ptt.on { background: var(--tx); color: var(--paper); }
   #face .pn-knob { display: flex; flex-direction: column; align-items: center; gap: var(--s1); width: calc(var(--key) * 2 + var(--s2)); }
   #face .pn-ring { --turn: 0deg; width: calc(var(--key) * 2); aspect-ratio: 1; box-sizing: border-box; padding: 14%; border-radius: 50%; border: 2px solid var(--line);
     background: repeating-conic-gradient(var(--panel) 0 4deg, var(--line) 4deg 6deg); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
   #face .pn-ring:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  #face .pn-ring > button { position: relative; width: 100%; height: 100%; border-radius: 50%; border-bottom-width: 1px; font-size: 0; }
+  #face .pn-ring > button { position: relative; width: 100%; height: 100%; font-size: 0; }
   #face .pn-ring > button::after { content: ""; position: absolute; left: 50%; top: 50%; width: 22%; aspect-ratio: 1; border-radius: 50%; background: var(--paper);
     box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.3); transform: translate(-50%, -50%) rotate(var(--turn)) translateY(-150%); }
   #face .pn-knobcap { margin: 0; font-size: 0.8125rem; color: var(--muted); text-align: center; }
@@ -563,13 +496,6 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 }
 @media (min-width: 40.0625rem) and (max-width: 64rem) and (orientation: landscape), (min-width: 40.0625rem) and (orientation: portrait) {
   #face { --key: clamp(2.75rem, min(5vh, 6vw), 4rem); }
-  body:is([data-view="operate/receive"], [data-view="operate/panel"]):not([data-page="on"]) #face { grid-area: face; display: flex; justify-content: center;
-    gap: var(--s5); min-height: 0; }
-  body:is([data-view="operate/receive"], [data-view="operate/panel"]):not([data-page="on"]) main.shell {
-    grid-template-columns: var(--side-n) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 3fr) auto minmax(0, 2fr);
-    grid-template-areas: "dash dash" "strip strip" "scope scope" "face face" "side col"; }
-  /* 3fr and 2fr, not the frame's 2fr and 3fr: with the keys' row taken out of them, the scope fell to 191 px under a
-     217 px strip at 820x1180, under half the screen box (layout-check's dash-screen rule) */
   #face-l, #face-r { padding: var(--s2) 0; }
 }
 /* dash-ft8: the FT8 and FT4 dashboard (docs/app-dashboard.md § 4, docs/design/app-dashboard/ft8.html), after WSJT-X's
@@ -584,84 +510,52 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .ft8-rline.sending { border-color: var(--tx); box-shadow: inset 4px 0 0 var(--tx); }
 .ft8-f { font: 600 1.5rem/1 var(--mono); }
-.ft8-slot { display: flex; align-items: center; gap: var(--s2); font: 0.875rem var(--mono); }
 .ft8-slot .t { width: 5rem; height: 8px; background: var(--paper); border: 1px solid var(--line); position: relative; }
 .ft8-slot .t i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
 .ft8-slot.tx { color: var(--tx); } .ft8-slot.tx .t i { background: var(--tx); }
-.ft8-notes p { margin: 0; font-size: 0.8125rem; color: var(--muted); }
-.ft8-box { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; min-width: 0; background: var(--panel);
-  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-top: var(--s3); }
-.ft8-box > h3 { display: flex; justify-content: space-between; gap: var(--s2); align-items: baseline; margin: 0; padding: var(--s2) var(--s3);
-  font-size: 1rem; border-bottom: 1px solid var(--line); }
-.ft8-box > h3 span { font-weight: 400; font-size: 0.8125rem; color: var(--muted); }
-.ft8-txm { grid-template-rows: auto minmax(0, 1fr); }
-.ft8-dl { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; max-height: 18rem; }
-.ft8-cols, .ft8-dl .dec { display: grid; grid-template-columns: 4.6em 2.6em 2.6em 3.4em minmax(0, 1fr); gap: var(--s2); padding: 0 var(--s3); font: 0.875rem var(--mono); }
-.ft8-cols { font-size: 0.75rem; color: var(--muted); padding-top: 2px; padding-bottom: 2px; border-bottom: 1px solid var(--line); }
-.ft8-dl .dec { width: 100%; min-height: 44px; align-items: center; text-align: left; background: none; color: inherit; border: 0;
-  border-bottom: 1px solid var(--line); border-radius: 0; margin: 0; }
+.ft8-dl { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.ft8-dl .dec {
+  margin: 0; }
 .ft8-dl .dec:hover { background: var(--paper); }
 .ft8-dl .dec span { white-space: nowrap; }
 .ft8-dl .dec .msg { overflow: hidden; text-overflow: ellipsis; }
 .ft8-dl .dec.cq .msg { color: var(--ok); font-weight: 600; }
-.ft8-dl .dec.me { background: var(--trace-fill); } .ft8-dl .dec.me .msg { font-weight: 700; }
+.ft8-dl .dec.me .msg { font-weight: 700; }
 .ft8-dl .dec.sent { color: var(--tx); }
-.ft8-dl .tag { font-size: 0.75rem; font-weight: 400; margin-left: var(--s2); }
 .ft8-dl .period { padding: 1px var(--s3); font: 0.75rem var(--mono); color: var(--muted); background: var(--paper); border-bottom: 1px solid var(--line); }
 @media (pointer: fine) { .ft8-dl .dec { min-height: 30px; } }
-.ft8-in { display: grid; align-content: start; gap: var(--s2); padding: var(--s3); overflow-y: auto; min-height: 0; }
 .ft8-pair { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: var(--s2); align-items: end; }
 #ft8 .ft8-pair .lab { display: grid; gap: 2px; font-size: 0.8125rem; }
 #ft8 .ft8-pair input { font-family: var(--mono); width: 100%; }
-.ft8-note { margin: 0; font-size: 0.8125rem; color: var(--muted); }
-.ft8-msgs { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s1); }
-.ft8-txrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s1); align-items: center; }
-#ft8 .ft8-next { min-height: 44px; min-width: 3.8rem; gap: 6px; font: 0.8125rem var(--mono); color: var(--ink); }
+.ft8-note { margin: 0; color: var(--muted); }
+.ft8-msgs { list-style: none; margin: 0; display: grid; }
+.ft8-txrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+#ft8 .ft8-next { gap: 6px; }
 .ft8-txrow input { font: 0.875rem var(--mono); min-width: 0; width: 100%; }
-.ft8-now { padding: 0 var(--s2); min-width: 44px; font-size: 0.8125rem; }
-.ft8-ticks { display: flex; flex-wrap: wrap; gap: 0 var(--s4); }
+.ft8-now { min-width: 44px; }
+.ft8-ticks { display: flex; flex-wrap: wrap; }
 #ft8 .ft8-ticks .lab { min-height: 44px; }
 #ft8 .ft8-ticks input[type=number] { width: 5rem; }
 .ft8-acts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
 #ft8-enable[aria-pressed="true"] { background: var(--tx); color: var(--tx-ink); border-color: var(--tx); }
-.ft8-wf { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 7rem; margin-top: var(--s3); background: var(--paper);
-  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; }
-.ft8-wf canvas { width: 100%; height: 100%; min-height: 0; display: block; cursor: crosshair; touch-action: none; }
-.ft8-scale { display: flex; justify-content: space-between; padding: 2px var(--s3); font: 0.75rem var(--mono); color: var(--muted); border-top: 1px solid var(--line); }
-.ft8-mk { position: absolute; top: 0; bottom: 1.4rem; width: 1.7%; border: 2px solid var(--accent); border-top: 0; pointer-events: none; }
+.ft8-wf { position: relative;
+  }
+.ft8-wf canvas { min-height: 0; display: block; cursor: crosshair; touch-action: none; }
+.ft8-scale { display: flex; justify-content: space-between; color: var(--muted); }
+.ft8-mk { position: absolute; top: 0; width: 1.7%; border: 2px solid var(--accent); border-top: 0; pointer-events: none; }
 .ft8-mk span { position: absolute; top: 2px; left: 100%; margin-left: 4px; font: 0.75rem var(--mono); background: var(--paper); padding: 0 2px; }
 .ft8-mk.t { border-color: var(--tx); border-style: dashed; } .ft8-mk.t span { top: 1.3rem; color: var(--tx); }
 @media (min-width: 40.0625rem) {
-  body[data-view="digital/ft8"] main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
-    grid-template-areas: "dash dash" "side col"; }
-  body[data-view="digital/ft8"] .side { grid-row: auto; }
-  body[data-view="digital/ft8"] #strip, body[data-view="digital/ft8"] .scope-col { display: none; }
-  body[data-view="digital/ft8"] .col { overflow: hidden; padding: var(--s3); }
-  body[data-view="digital/ft8"] .view[data-view="digital/ft8"] { height: 100%; padding-top: 0; overflow: hidden; }
-  #ft8:not([hidden]) { display: grid; height: 100%; gap: var(--s2) var(--s3); min-height: 0;
-    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(19rem, 23rem); grid-template-rows: auto auto minmax(0, 1fr) clamp(6rem, 17vh, 11rem);
-    grid-template-areas: "rline rline rline" "notes notes notes" "act rx txm" "wf wf txm"; }
+  body[data-view="digital/ft8"] .col { overflow: hidden; }
+  body[data-view="digital/ft8"] .view[data-view="digital/ft8"] { overflow: hidden; }
   #ft8 .ft8-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .ft8-rline { grid-area: rline; } .ft8-notes { grid-area: notes; } .ft8-act { grid-area: act; } .ft8-rx { grid-area: rx; } .ft8-txm { grid-area: txm; }
-  .ft8-notes { display: flex; gap: var(--s4); min-width: 0; } .ft8-notes p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .ft8-box, .ft8-wf { margin-top: 0; }
-  .ft8-dl { max-height: none; }
-  .ft8-wf { grid-area: wf; height: auto; }
-}
-@media (min-width: 40.0625rem) and (orientation: portrait) {
-  #ft8:not([hidden]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto clamp(6rem, 11vh, 9rem);
-    grid-template-areas: "rline rline" "notes notes" "act rx" "txm txm" "wf wf"; }
-  .ft8-in { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); grid-template-areas: "msgs pair1" "msgs note1" "msgs pair2" "msgs ticks" "msgs acts" "tx tx" "note note"; }
-  .ft8-in > .ft8-msgs { grid-area: msgs; } .ft8-in > .ft8-pair:nth-of-type(1) { grid-area: pair1; } #ft8-station { grid-area: note1; }
-  .ft8-in > .ft8-pair:nth-of-type(2) { grid-area: pair2; } .ft8-in > .ft8-ticks { grid-area: ticks; } .ft8-in > .ft8-acts { grid-area: acts; }
-  #ft8-tx { grid-area: tx; } .ft8-in > .ft8-note:last-child { grid-area: note; }
 }
 /* dash-js8: the JS8 dashboard (docs/app-dashboard.md § 4, docs/design/app-dashboard/js8.html, docs/design/js8-tactical.md):
    a radio line, Heard, Traffic with its tabs, Send, and an audio waterfall from 0 to 3000 Hz. Off a phone the view takes
    the whole space under the bar (no strip, no scope column) and only the lists and the Send box scroll, inside their
    boxes. Under 40rem it stays one column, as the phone shell. Forms, watches and the map join later as Traffic tabs. */
 #js8 input, #js8 textarea { text-transform: uppercase; }
-#js8 .lab { display: flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: 0.875rem; margin: 0; }
+#js8 .lab { display: flex; align-items: center; gap: var(--s2); margin: 0; }
 #js8 .lab b { color: var(--ink); font-family: var(--mono); }
 #js8 .lab > input, #js8 .lab > select { color: var(--ink); min-width: 0; }
 #js8 .lab > input[type=number] { width: 5rem; }
@@ -669,24 +563,15 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .js8-rline.sending { border-color: var(--tx); box-shadow: inset 4px 0 0 var(--tx); }
 .js8-f { font: 600 1.5rem/1 var(--mono); }
-.js8-slot { display: flex; align-items: center; gap: var(--s2); font: 0.875rem var(--mono); }
 .js8-slot .t { width: 5rem; height: 8px; background: var(--paper); border: 1px solid var(--line); position: relative; }
 .js8-slot .t i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
 .js8-slot.tx { color: var(--tx); } .js8-slot.tx .t i { background: var(--tx); }
 .js8-autoflag { padding: 2px var(--s2); border-radius: 4px; background: var(--accent); color: var(--accent-ink); font: 700 0.875rem var(--mono); }
-.js8-notes p { margin: 0; font-size: 0.8125rem; color: var(--muted); }
-.js8-box { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; min-width: 0; background: var(--panel);
-  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin-top: var(--s3); }
-.js8-box > h3 { display: flex; gap: var(--s2); align-items: center; margin: 0; padding: var(--s1) var(--s3); font-size: 1rem; border-bottom: 1px solid var(--line); }
-.js8-box > h3 span { flex: 1; font-weight: 400; font-size: 0.8125rem; color: var(--muted); }
-.js8-small { padding: 0 var(--s2); font-size: 0.8125rem; }
 .js8-traffic, .js8-send { grid-template-rows: auto minmax(0, 1fr); }
 .js8-traffic > .js8-band:not([hidden]) { overflow-y: auto; min-height: 0; }
-.js8-dl { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; max-height: 18rem; }
-.js8-hcols, .js8-dl .hrow { display: grid; grid-template-columns: 6.2em 2.6em 3em 4em minmax(0, 1fr); gap: var(--s2); padding: 0 var(--s3); font: 0.875rem var(--mono); white-space: nowrap; }
-.js8-hcols { font-size: 0.75rem; color: var(--muted); padding-top: 2px; padding-bottom: 2px; border-bottom: 1px solid var(--line); }
-.js8-dl .hrow { width: 100%; min-height: 44px; align-items: center; text-align: left; background: none; color: inherit; border: 0;
-  border-bottom: 1px solid var(--line); border-radius: 0; margin: 0; }
+.js8-dl { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.js8-dl .hrow {
+  margin: 0; }
 .js8-dl .hrow:hover { background: var(--paper); }
 .js8-dl .hrow span { overflow: hidden; text-overflow: ellipsis; }
 @media (pointer: fine) { .js8-dl .hrow { min-height: 30px; } }
@@ -695,55 +580,27 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 .js8-tabs { display: flex; gap: 2px; padding: 0 var(--s2); border-bottom: 1px solid var(--line); overflow-x: auto; }
 .js8-tabs button { background: none; color: inherit; border: 0; border-radius: 0; border-bottom: 3px solid transparent; white-space: nowrap; margin: 0; }
 .js8-tabs button[aria-selected=true] { border-bottom-color: var(--accent); font-weight: 650; }
-.js8-dl .tm { display: grid; grid-template-columns: 4.6rem 11rem minmax(0, 1fr); gap: 2px var(--s2); padding: var(--s1) var(--s3); border-bottom: 1px solid var(--line); font: 0.875rem var(--mono); }
-.js8-dl .tm .t { color: var(--muted); } .js8-dl .tm .who, .js8-dl .tm .txt { overflow-wrap: anywhere; }
-.js8-dl .tm.cq .txt { color: var(--ok); font-weight: 600; }
-.js8-dl .tm.me { background: var(--trace-fill); } .js8-dl .tm.me .txt { font-weight: 700; }
+.js8-dl .tm { grid-template-columns: 4.6rem 11rem minmax(0, 1fr); }
+.js8-dl .tm .who, .js8-dl .tm .txt { overflow-wrap: anywhere; }
 .js8-dl .tm .miss { grid-column: 3; display: flex; align-items: center; gap: var(--s2); font: 0.8125rem var(--sans); color: var(--muted); }
 .js8-dl .tm .miss button { padding: 0 var(--s2); font-size: 0.8125rem; }
 .js8-dl .none { padding: var(--s2) var(--s3); color: var(--muted); font-size: 0.875rem; }
-.js8-in { display: grid; align-content: start; gap: var(--s2); padding: var(--s3); overflow-y: auto; min-height: 0; }
-.js8-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s2); align-items: end; }
-#js8 .js8-pair .lab { display: grid; gap: 2px; font-size: 0.8125rem; }
-#js8 .js8-pair input, #js8 .js8-pair select { width: 100%; font-family: var(--mono); }
-#js8 textarea#js8-text { width: 100%; font: 0.875rem/1.4 var(--mono); resize: none; }
+#js8 textarea#js8-text { width: 100%; resize: none; }
 .js8-go { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
-.js8-quick { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--s2); }
-.js8-quick button { padding: 0 var(--s1); margin: 0; }
+.js8-quick { display: grid; }
 #js8 .js8-opts { min-height: 44px; }
-.js8-note { margin: 0; font-size: 0.8125rem; color: var(--muted); }
-.js8-wf { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 7rem; margin-top: var(--s3); background: var(--paper);
-  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; }
-.js8-wf canvas { width: 100%; height: 100%; min-height: 0; display: block; cursor: crosshair; }
-.js8-scale { display: flex; justify-content: space-between; padding: 2px var(--s3); font: 0.75rem var(--mono); color: var(--muted); border-top: 1px solid var(--line); }
-.js8-mk { position: absolute; top: 0; bottom: 1.4rem; width: 1.7%; border: 2px dashed var(--tx); border-top: 0; pointer-events: none; }
+.js8-note { margin: 0; color: var(--muted); }
+.js8-wf { position: relative;
+  }
+.js8-wf canvas { min-height: 0; display: block; cursor: crosshair; }
+.js8-scale { display: flex; justify-content: space-between; color: var(--muted); }
+.js8-mk { position: absolute; top: 0; width: 1.7%; border: 2px dashed var(--tx); border-top: 0; pointer-events: none; }
 .js8-mk span { position: absolute; top: 2px; left: 100%; margin-left: 4px; font: 0.75rem var(--mono); background: var(--paper); color: var(--tx); padding: 0 2px; }
 @media (max-width: 40rem) { .js8-dl .tm { grid-template-columns: 4.6rem minmax(0, 1fr); } .js8-dl .tm .txt, .js8-dl .tm .miss { grid-column: 1 / -1; } }
 @media (min-width: 40.0625rem) {
-  body[data-view="digital/js8"] main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
-    grid-template-areas: "dash dash" "side col"; }
-  body[data-view="digital/js8"] .side { grid-row: auto; }
-  body[data-view="digital/js8"] #strip, body[data-view="digital/js8"] .scope-col { display: none; }
-  body[data-view="digital/js8"] .col { overflow: hidden; padding: var(--s3); }
-  body[data-view="digital/js8"] .view[data-view="digital/js8"] { height: 100%; padding-top: 0; overflow: hidden; }
-  #js8:not([hidden]) { display: grid; height: 100%; gap: var(--s2) var(--s3); min-height: 0;
-    grid-template-columns: minmax(18rem, 22rem) minmax(0, 1fr) minmax(19rem, 23rem); grid-template-rows: auto auto minmax(0, 1fr) clamp(5rem, 15vh, 9rem);
-    grid-template-areas: "rline rline rline" "notes notes notes" "heard traffic send" "wf wf send"; }
+  body[data-view="digital/js8"] .col { overflow: hidden; }
+  body[data-view="digital/js8"] .view[data-view="digital/js8"] { overflow: hidden; }
   #js8 .js8-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .js8-rline { grid-area: rline; } .js8-notes { grid-area: notes; } .js8-heard { grid-area: heard; } .js8-traffic { grid-area: traffic; } .js8-send { grid-area: send; }
-  .js8-notes { display: flex; gap: var(--s4); min-width: 0; } .js8-notes p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .js8-box, .js8-wf { margin-top: 0; }
-  .js8-dl { max-height: none; }
-  .js8-wf { grid-area: wf; height: auto; }
-  #js8:not([hidden]):has(#js8-sendbox[hidden]) { grid-template-areas: "rline rline rline" "notes notes notes" "heard traffic traffic" "wf wf wf"; }
-}
-@media (min-width: 40.0625rem) and (orientation: portrait) {
-  #js8:not([hidden]) { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto clamp(5rem, 10vh, 8rem);
-    grid-template-areas: "rline rline" "notes notes" "traffic heard" "send send" "wf wf"; }
-  #js8:not([hidden]):has(#js8-sendbox[hidden]) { grid-template-areas: "rline rline" "notes notes" "traffic heard" "wf wf" "wf wf"; }
-  .js8-in { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "pair quick" "text quick" "go opts" "tx tx" "note note"; }
-  .js8-in > .js8-pair { grid-area: pair; } #js8-text { grid-area: text; } .js8-in > .js8-go { grid-area: go; } .js8-in > .js8-quick { grid-area: quick; align-content: start; }
-  .js8-in > .js8-opts { grid-area: opts; } #js8-tx { grid-area: tx; } .js8-in > .js8-note:last-child { grid-area: note; }
 }
 /* app-small: the WSPR beacon view. The rows are the views' own (nav-polish). */
 .wspr-now { margin: var(--s3) 0; padding: var(--s2) var(--s3); background: var(--panel); border: 1px solid var(--line); }
@@ -770,7 +627,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 .txt-rline.sending { border-color: var(--tx); box-shadow: inset 4px 0 0 var(--tx); }
 .txt-f { font: 600 1.5rem/1 var(--mono); }
 .txt-modes { display: flex; gap: 2px; padding: 0 var(--s2); border-bottom: 1px solid var(--line); overflow-x: auto; }
-.txt-modes button { background: none; color: inherit; border: 0; border-radius: 0; border-bottom: 3px solid transparent; white-space: nowrap; margin: 0; }
+.txt-modes button { background: none; color: inherit; border: 0; border-bottom: 3px solid transparent; white-space: nowrap; margin: 0; }
 .txt-modes button[aria-selected=true] { border-bottom-color: var(--accent); font-weight: 650; }
 .txt-state { margin: 0; font-size: 0.875rem; color: var(--muted); }
 .txt-state b { color: var(--ink); font-family: var(--mono); font-weight: 600; }
@@ -793,20 +650,15 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 .txt-macros[hidden] { display: none; }
 .txt-mac { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .txt-mac button { margin: 0; }
-.txt-wf { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 7rem; background: var(--paper);
-  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; }
-.txt-wf canvas { width: 100%; height: 100%; min-height: 0; display: block; }
-.txt-scale { display: flex; justify-content: space-between; padding: 2px var(--s3); font: 0.75rem var(--mono); color: var(--muted); border-top: 1px solid var(--line); }
-.txt-mk { position: absolute; top: 0; bottom: 1.4rem; width: 0; border-left: 2px dashed var(--accent); pointer-events: none; }
-.txt-mk[hidden] { display: none; }
+.txt-wf { position: relative;
+  }
+.txt-wf canvas { min-height: 0; display: block; }
+.txt-scale { display: flex; justify-content: space-between; color: var(--muted); }
+.txt-mk { position: absolute; top: 0; width: 0; border-left: 2px dashed var(--accent); pointer-events: none; }
 .txt-mk span { position: absolute; top: 2px; left: 4px; font: 0.75rem var(--mono); background: var(--paper); color: var(--accent); padding: 0 2px; }
 @media (min-width: 40.0625rem) {
-  body[data-view="digital/keyboard"] main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
-    grid-template-areas: "dash dash" "side col"; }
-  body[data-view="digital/keyboard"] .side { grid-row: auto; }
-  body[data-view="digital/keyboard"] #strip, body[data-view="digital/keyboard"] .scope-col { display: none; }
-  body[data-view="digital/keyboard"] .col { overflow: hidden; padding: var(--s3); }
-  body[data-view="digital/keyboard"] .view[data-view="digital/keyboard"] { height: 100%; padding-top: 0; overflow: hidden; }
+  body[data-view="digital/keyboard"] .col { overflow: hidden; }
+  body[data-view="digital/keyboard"] .view[data-view="digital/keyboard"] { overflow: hidden; }
   #txt { display: grid; height: 100%; min-height: 0; gap: var(--s2); grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto minmax(0, 1fr) auto clamp(5rem, 14vh, 8rem);
     grid-template-areas: "rline" "modes" "state" "main" "macros" "wf"; }
@@ -814,7 +666,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   .txt-rline { grid-area: rline; } .txt-modes { grid-area: modes; } .txt-state { grid-area: state; } .txt-macros { grid-area: macros; }
   .txt-main { grid-area: main; display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; }
   .txt-state { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .txt-wf { grid-area: wf; height: auto; }
+  .txt-wf { grid-area: wf; }
   #txt[data-mode=aprs] #dec:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: auto auto minmax(0, 1fr); gap: var(--s2) var(--s3); }
   #txt[data-mode=aprs] #dec > .row, #txt[data-mode=aprs] #dec > #dec-why { grid-column: 1 / -1; }
@@ -834,7 +686,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 .cp-rline.sending { border-color: var(--tx); box-shadow: inset 4px 0 0 var(--tx); }
 .cp-f { font: 600 1.5rem/1 var(--mono); }
 .cp-tabs { display: flex; gap: 2px; padding: 0 var(--s2); border-bottom: 1px solid var(--line); overflow-x: auto; }
-.cp-tabs button { background: none; color: inherit; border: 0; border-radius: 0; border-bottom: 3px solid transparent; white-space: nowrap; margin: 0; }
+.cp-tabs button { background: none; color: inherit; border: 0; border-bottom: 3px solid transparent; white-space: nowrap; margin: 0; }
 .cp-tabs button[aria-selected=true] { border-bottom-color: var(--accent); font-weight: 650; }
 .cp-state { margin: 0; font-size: 0.875rem; color: var(--muted); }
 .cpd .cp-pane { display: none; flex-direction: column; gap: var(--s2); min-height: 0; min-width: 0; margin: 0; padding: var(--s2) var(--s3);
@@ -851,20 +703,14 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 .picd-gallery { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: var(--s2); align-content: start; }
 .picd-gallery li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); font-size: 0.875rem; }
 .picd-gallery canvas { width: 100%; height: auto; background: #000; }
-.cp-wf { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 7rem; background: var(--paper);
-  border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; }
-.cp-wf canvas { width: 100%; height: 100%; min-height: 0; display: block; }
-.cp-scale { display: flex; justify-content: space-between; padding: 2px var(--s3); font: 0.75rem var(--mono); color: var(--muted); border-top: 1px solid var(--line); }
+.cp-wf { position: relative;
+  }
+.cp-wf canvas { min-height: 0; display: block; }
+.cp-scale { display: flex; justify-content: space-between; color: var(--muted); }
 @media (min-width: 40.0625rem) {
-  body[data-view="operate/cw"] main.shell, body[data-view="digital/pictures"] main.shell { grid-template-columns: var(--side-w) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "dash dash" "side col"; }
-  body[data-view="operate/cw"] .side, body[data-view="digital/pictures"] .side { grid-row: auto; }
-  body[data-view="operate/cw"] #strip, body[data-view="operate/cw"] .scope-col,
-  body[data-view="digital/pictures"] #strip, body[data-view="digital/pictures"] .scope-col { display: none; }
-  body[data-view="operate/cw"] .col, body[data-view="digital/pictures"] .col { overflow: hidden; padding: var(--s3); }
-  body[data-view="operate/cw"] .view[data-view="operate/cw"], body[data-view="digital/pictures"] .view[data-view="digital/pictures"] { height: 100%; padding-top: 0; overflow: hidden; }
+  body[data-view="operate/cw"] .col, body[data-view="digital/pictures"] .col { overflow: hidden; }
+  body[data-view="operate/cw"] .view[data-view="operate/cw"], body[data-view="digital/pictures"] .view[data-view="digital/pictures"] { overflow: hidden; }
   #cwd, #pic { display: grid; height: 100%; min-height: 0; gap: var(--s2); grid-template-columns: minmax(0, 1fr); }
-  #cwd { grid-template-rows: auto auto auto minmax(0, 1fr) clamp(5rem, 14vh, 8rem); }
   #pic { grid-template-rows: auto auto minmax(0, 1fr) clamp(5rem, 14vh, 8rem); }
   .cpd .cp-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .cp-state { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -882,7 +728,6 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   #pic .picd-frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   #pic .picd-gallery { flex: 1 1 0; min-height: 0; overflow-y: auto; }
   #wefax .picd-gal { overflow-y: auto; }
-  .cp-wf { height: auto; }
 }
 @media (min-width: 40.0625rem) and (orientation: portrait) {
   #pic .cp-pane { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 3fr) minmax(0, 2fr); }
@@ -890,15 +735,273 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   #pic .picd-gal { grid-row: 3; grid-column: 1; }
   #pic .picd-send { grid-row: 3; grid-column: 2; }
 }
+@font-face { font-family: "Barlow"; font-weight: 500; font-display: swap; src: url("fonts/Barlow-Medium.ttf"); }
+@font-face { font-family: "Barlow"; font-weight: 600; font-display: swap; src: url("fonts/Barlow-SemiBold.ttf"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 500; font-display: swap; src: url("fonts/BarlowSemiCondensed-Medium.ttf"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; font-display: swap; src: url("fonts/BarlowSemiCondensed-SemiBold.ttf"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; font-display: swap; src: url("fonts/BarlowSemiCondensed-Bold.ttf"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url("fonts/BarlowCondensed-SemiBold.ttf"); }
+/* look-frame: the frame on every page. The strip on top (the app, its radio, supply and clock), the band (frequency,
+   mode, filter, power, signal, and the transmit key at its right end, in one place on every page), the page's room, and
+   the bar below. #app's grid wins over the older grids above it. On a phone: strip, band, page, transmit key, bar. */
+:root { --semi: "Barlow Semi Condensed", var(--sans); --tall: "Barlow Condensed", var(--semi); }
+body { font-weight: 500; }
+button, select, input, .button-like, .notice, kbd, .cw-rx, textarea { border-radius: 0 !important; }
+.frame { --paper: var(--sheet); --panel: var(--field); --muted: var(--ink2); --line: var(--rule); --accent: var(--fill); --accent-ink: var(--on-fill); background: var(--frame); color: var(--ink); }
+.scope { background: var(--field) !important; }
+.dash-top { grid-area: dash; display: flex; align-items: stretch; min-width: 0; font-family: var(--semi); }
+.dash-top > span { display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s3); min-width: 0; margin: 0; }
+.dash-name { font: 600 1.125rem/1.1 var(--semi); white-space: nowrap; flex: 1 1 auto; }
+.dash-name small { font: 500 0.875rem var(--semi); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; }
+.dash-state > * { font: 600 1.25rem var(--semi); white-space: nowrap; }
+#dash-bat:not(:empty) { padding-right: var(--s3); border-right: 1px solid var(--rule); }
+#dash #dash-utc { font: 500 0.9375rem var(--semi); color: var(--ink2); }
+main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nums; }
+.ptt-row #ptt { border: 2px solid var(--key-edge); background: var(--key); color: var(--on-key); font: 600 1.375rem var(--semi); }
+.ptt-row #ptt:disabled { opacity: 1; background: var(--tray); color: var(--off); border-color: var(--rule); }
+.ptt-row #ptt.on { background: var(--alarm); border-color: var(--alarm); color: #FFFFFF; }
+#strip.tx { box-shadow: inset 0 -6px 0 var(--alarm) !important; }
+.sm-track { background: var(--tray) !important; } .sm-fill { background: var(--ink) !important; }
+.tape { position: relative; height: 3rem; background: var(--sheet); border: solid var(--edge); border-width: 1px 0; font-family: "Barlow Semi Condensed", system-ui, sans-serif; }
+.tape canvas { display: block; width: 100%; height: 100%; cursor: ew-resize; touch-action: none; }
+.tape button { position: absolute; top: 0; bottom: 0; min-height: 0; width: 5rem; padding: 0; border: 0; background: var(--field); font: 600 0.9375rem var(--semi); white-space: nowrap; }
+.tape .t-down { left: 0; border-right: 1px solid var(--rule); } .tape .t-up { right: 0; border-left: 1px solid var(--rule); }
+.tape .t-back { background: var(--fill); color: var(--on-fill); } .tape .t-back[data-side=left] { left: 5rem; } .tape .t-back[data-side=right] { right: 5rem; }
+:root[data-held] #app .dash-top { display: none; }
+#app :is(#ft8-f, #ft8-rmode, #ft8-meter, #js8-f, #js8-rmode, #js8-meter, #txt-f, #txt-rmode, #txt-meter, #cwd-f, #cwd-rmode, #cwd-meter, #pic-f, #pic-rmode, #pic-meter) { display: none; }   /* the band says it on every page */
+.bar, .bar a { background: var(--sheet); font-family: var(--semi); font-weight: 600; }
+.bar a[aria-current] { background: var(--fill); color: var(--on-fill); }
+@media (min-width: 40.0625rem) {
+  main#app.shell { position: relative; height: 100vh; height: 100dvh; grid-template: "dash dash dash" 3.25rem "strip strip ptt" auto "side col col" minmax(0, 1fr) "foot foot foot" 3.5rem / var(--side-w) minmax(0, 1fr) 13rem; }
+  #app #dash { display: contents; }
+  #app .side { grid-row: auto; } #app .scope-col { display: none; }   /* the radio's own views show it, below */
+  .dash-foot { grid-area: foot; position: relative; z-index: 7; display: flex; align-items: stretch; min-width: 0; border-top: 1px solid var(--rule); }
+  #app .dash-tabs { display: flex; flex: 1 1 auto; gap: 0; }
+  #app .dash-foot :is(a, #dash-menu, #dash-look) { flex: 1 1 auto; min-width: 52px; min-height: 0; padding: 0 var(--s2); border: 0; border-right: 1px solid var(--rule); border-radius: 0; background: none; box-shadow: none; color: var(--ink); font: 600 1.125rem var(--semi); }
+  #app .dash-foot #dash-look, #app .dash-foot #dash-menu { flex: 0 1 6rem; }
+  #app .dash-foot :is(a[aria-current], #dash-menu[aria-expanded="true"]) { background: var(--fill); color: var(--on-fill); }
+  #dash .menu-pop { position: absolute; grid-row: 3 / -2; grid-column: 1 / -1; top: auto; bottom: var(--s2); right: var(--s2); left: auto; transform: none; z-index: 8; max-height: calc(100% - 2 * var(--s2)); overflow-y: auto; background: var(--field); font-family: var(--sans); }   /* the page's room, between the band and the bar: the transmit key is never covered */
+  #app #strip .sheet { top: calc(100% + 1px); max-height: calc(100dvh - 15rem); overflow-y: auto; }
+  #app #strip, body[data-view] #app #strip { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0; margin: 0; padding: 0; min-height: 6.25rem; background: var(--sheet); border: 0; border-radius: 0; border-bottom: 1px solid var(--edge); box-shadow: none; }
+  #app #strip > * { align-self: center; }
+  #app #strip .dial { padding: 0 var(--s4); } #app #dial { font: 600 clamp(2.5rem, 5.2vw, 4.25rem)/1 var(--tall); }
+  #app .scr-status { order: 5; flex: 0 0 auto; gap: 0; padding: 0; border: 0; } #app :is(#st-mode, #st-vfo, #st-filter, #st-pa, #st-bat) { display: none; }
+  #app #strip .tune { order: 2; gap: var(--s2); padding-right: var(--s3); }
+  #app #strip .sheet-btns { order: 3; align-self: stretch; gap: 0; }
+  #app #strip .sheet-btns button { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; height: auto; min-width: 5.5rem; padding: 0 var(--s3); border: 0; border-left: 1px solid var(--rule); background: none; font: 600 1.375rem var(--semi); }
+  #sb-mode::before { content: "Mode"; } #sb-filter::before { content: "Filter"; } #sb-power::before { content: "Power"; }
+  #app #strip .sheet-btns button::before { font: 500 0.875rem var(--semi); color: var(--ink2); }
+  #app #smeter { order: 4; flex: 1 1 10rem; min-width: 8rem; padding: 0 var(--s4); border: 0; border-left: 1px solid var(--rule); background: none; }
+  .sm-track { height: 1.375rem !important; border-radius: 0 !important; -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(100% / 30 - 2px), transparent 0 calc(100% / 30)); mask: repeating-linear-gradient(90deg, #000 0 calc(100% / 30 - 2px), transparent 0 calc(100% / 30)); }
+  body[data-view="operate/receive"] #app #strip .tune { display: none; }   /* the tape's ends are the same keys */
+  #app .sm-scale { font-size: 0.75rem; } #app #smeter { container-type: inline-size; }
+  @container (max-width: 17rem) { .sm-scale span:nth-child(7) { display: none; } }   /* +40 and +60 ran into each other */
+  /* what the strip on top already says takes no room from the page; the notes on control are one line */
+  body[data-side="off"] #app #status { display: none; }
+  body.held #app #ctl { margin: 0; padding: 2px var(--s3); font-size: 0.875rem; } body.held #app #ctl .notice p { flex: 0 1 auto; }
+  #app #secure { margin: 0; padding: 2px 0; font-size: 0.875rem; } #app .subtabs { margin-top: 0; } #app .subtabs a { min-height: 44px; }
+  #app .view { padding-top: var(--s2); }
+  #app .scr-sub { order: 7; flex: 0 0 auto; flex-direction: column; align-items: flex-start; gap: 0; padding: 0 var(--s3); font-size: 0.875rem; }
+  #app .ptt-row { grid-area: ptt; position: relative; display: block; min-width: 0; margin: 0; border-bottom: 1px solid var(--edge); }
+  #app .ptt-row #ptt { width: 100%; height: 100%; min-width: 0; padding: 0 var(--s2) 1rem; }
+  #app .ptt-row #ptt-why { position: absolute; left: 2px; right: 2px; bottom: 4px; padding: 0 var(--s2); max-height: 2.6em; overflow: hidden; text-align: center; font: 500 0.8125rem/1.3 var(--semi); color: var(--on-key); pointer-events: none; }
+  #app .ptt-row #ptt:disabled + #ptt-why { color: var(--off); } #app .ptt-row #ptt.on + #ptt-why { color: #FFFFFF; }
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]) main#app.shell { grid-template: "dash dash dash dash" 3.25rem "strip strip strip ptt" auto "side keysl scope keysr" minmax(0, 1fr) "side keysl col keysr" minmax(8rem, 11.5rem) "foot foot foot foot" 3.5rem / var(--side-w) 13rem minmax(0, 1fr) 13rem; }
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app .scope-col { display: flex; margin: 0; padding: 0; border: 0; border-radius: 0; }
+  #app .scope-col .scope { grid-template-rows: minmax(0, 1fr) 3rem minmax(0, 2fr); }
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app #face-l, body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app #face-r { flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 0; padding: 0; overflow-y: auto; border: solid var(--rule); border-width: 0 1px; }
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app #face .pn-group { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(3.25rem, 3.75rem); gap: 1px; }
+  #app #face button { border: 0; border-radius: 0; background: var(--field); color: var(--ink); font-family: var(--semi); font-weight: 600; } #app #face button.pn-ptt.on { background: var(--alarm); color: #FFFFFF; }
+  body[data-view="operate/receive"] #app #face .pn-knob { width: 100%; }   /* the tape turns the dial here; the knob's own press stays, as a key */
+  body[data-view="operate/receive"] #app #face .pn-ring { width: 100%; aspect-ratio: auto; padding: 0; border: 0; border-radius: 0; background: none; }
+  body[data-view="operate/receive"] #app #face .pn-ring > button { min-height: 3.25rem; border-radius: 0; font-size: 1rem; } body[data-view="operate/receive"] #app #face .pn-ring > button::after { display: none; }
+}
+@media (min-width: 40.0625rem) and (max-width: 64rem) {
+  #app #strip, body[data-view] #app #strip { flex-wrap: wrap; row-gap: var(--s2); padding: var(--s2) 0; }
+  #app #strip :is(#st-nr, #st-nb, .scr-status, .scr-sub:not(.split)), body[data-view] #app #strip .scr-sub:not(.split) { display: none; }   /* Radio's keys have them; the band is as tall on every page */
+  #app #strip .sheet-btns { min-height: 3.25rem; } #app .dash-foot :is(a, #dash-menu, #dash-look) { font-size: 1rem; padding: 0 var(--s1); }
+}
+@media (min-width: 40.0625rem) and (max-width: 64rem) and (orientation: landscape) {
+  #app #strip, body[data-view] #app #strip { flex-wrap: nowrap; padding: 0; } #app #strip .tune { display: none; }   /* the digits of the dial still turn */
+}
+@media (min-width: 40.0625rem) and (max-width: 64rem) and (orientation: portrait) { #app #strip, body[data-view] #app #strip { height: 9.75rem; } }
+@media (min-width: 40.0625rem) and (orientation: portrait) {
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]) main#app.shell { grid-template: "dash dash dash dash" 3.25rem "strip strip strip ptt" auto "side scope scope scope" minmax(0, 3fr) "side keysl col keysr" minmax(0, 2fr) "foot foot foot foot" 3.5rem / var(--side-w) 13rem minmax(0, 1fr) 13rem; }
+  body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app #face { display: contents; }
+}
+@media (max-width: 40rem) {
+  main#app.shell, body[data-view] main#app.shell { grid-template: "dash" 3rem "side" auto "strip" auto "scope" auto "col" minmax(0, 1fr) "ptt" auto / minmax(0, 1fr); }
+  body[data-side="off"]:not([data-view="radio/connection"]) #app .side { display: none; }
+  #app .dash-top, #app .dash-top > :is(.dash-name, .dash-state) { display: flex; } #app .dash-top > .dash-state { flex-wrap: wrap; height: 3rem; row-gap: 3rem; overflow: hidden; }   /* large text: what has no room is left out */
+    /* an older rule hid the whole strip on a phone, all but the transmit key */
+  #app #dash { display: contents; } .dash-name small { display: none; }
+  #app #strip .sheet { top: 100%; bottom: auto; border-width: 0 0 1px; border-radius: 0; box-shadow: 0 6px 12px rgb(0 0 0 / 0.25); }
+  #app #strip #freq { color: var(--ink); font-family: var(--tall); font-size: min(2.25rem, 9vw); min-width: 0; }
+}
+/* look-build-3: the mode pages as drawn. FT8 and JS8: one list with its keys under it and the waterfall's strip at the
+   foot, the contact or the traffic beside it with what is sent. Nothing over the page's own room: the lists give way. */
+:root { --strip: 5.5rem; --line-h: 36px; --line-f: 1.0625rem; } :root[data-strip=tall] { --strip: min(14rem, 38vh); }
+@media (pointer: coarse) { :root { --line-h: 44px; } }
+:root[data-compact=on] { --line-h: 27px; --line-f: 1rem; }
+.wfs { display: grid; grid-template: "scale key" 1.25rem "fall key" minmax(0, 1fr) / minmax(0, 1fr) 4.25rem; height: var(--strip); min-height: 0; margin: 0; overflow: hidden; background: var(--field); border: 0; border-top: 1px solid var(--rule); border-radius: 0; }
+.wfs > div[aria-hidden] { grid-area: scale; align-items: center; padding: 0 var(--s1); border: 0; font: 500 0.8125rem/1 var(--semi); }
+.wf-in { grid-area: fall; position: relative; min-width: 0; min-height: 0; overflow: hidden; } .wf-in canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wf-in > div { bottom: 0; }
+.wfs .wf-key { grid-area: key; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-left: 1px solid var(--rule); background: none; color: var(--ink); font: 600 0.9375rem var(--semi); }
+.wf-key svg { transition: none; } :root[data-strip=tall] .wf-key svg { transform: rotate(180deg); }
+.m-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--sheet); }
+.m-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; background: var(--sheet); }
+.m-list > ol, .m-side ol.m-lines { flex: 1 1 0; min-height: 0; max-height: none; position: relative; }
+.m-list > ol { min-height: 5rem; }
+.m-cols, .m-list ol .dec, .m-list ol .hrow { display: grid; gap: var(--s2); align-items: center; padding: 0 var(--s3); font: 500 var(--line-f)/1.2 var(--semi); font-variant-numeric: tabular-nums; }
+.m-cols { min-height: 1.5rem; border-bottom: 1px solid var(--edge); color: var(--ink2); font-size: 0.9375rem; }
+.ft8-act :is(.m-cols, .dec) { grid-template-columns: 4.1em 2.1em 2.1em 2.8em minmax(0, 1fr) 5em 3.2em; }
+.js8-heard :is(.m-cols, .hrow) { grid-template-columns: minmax(0, 1fr) 2.2em 2.9em 5em 3.2em 3em; }
+.m-cols .n, .m-list :is(.dec, .hrow) .n { text-align: right; }
+.m-list ol .dec, .m-list ol .hrow { width: 100%; min-height: var(--line-h); border: 0; border-bottom: 1px solid var(--rule); background: none; color: var(--ink); text-align: left; white-space: nowrap; }
+.m-list ol :is(.dec, .hrow) > .q { color: var(--ink2); }
+.m-list ol .part { border-top: 2px solid var(--ink); }
+.m-list ol .period, .m-list ol .none, .m-side ol .none { padding: var(--s1) var(--s3); font: 500 0.9375rem var(--semi); color: var(--ink2); background: none; border: 0; }
+.dec .msg { display: flex; align-items: center; gap: var(--s2); min-width: 0; overflow: hidden; } .dec .msg > .t { overflow: hidden; text-overflow: ellipsis; } .dec b, .hrow b { font-weight: 700; }
+.dec .tag { flex: none; margin: 0; padding: 0 5px; border: 1px solid var(--edge); font: 600 0.875em/1.25 var(--semi); }
+#app .dec.me { background: none; } #app .dec.me .tag { background: var(--fill); color: var(--on-fill); border-color: var(--fill); }
+#app .dec.cq .msg { color: inherit; font-weight: 500; }
+#app .m-list ol :is(.dec, .hrow).on, #app .m-list ol :is(.dec, .hrow).on > .q { background: var(--fill); color: var(--on-fill); } #app .m-list ol .dec.on .tag { background: none; color: var(--on-fill); border-color: var(--on-fill); }
+@media (max-width: 72rem) { #app .m-tray label:has(> #ft8-band, > #ft8-mode) { font-size: 0; gap: 0; } #app .m-tray .m-count { flex-basis: 6rem; } }
+#app .m-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s2); margin: 0; padding: 2px var(--s2) 2px var(--s3); min-height: 48px; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: var(--field); font: 500 0.9375rem var(--semi); }
+#app .m-tray.sending { box-shadow: none; }
+.m-tray .m-count { flex: 1 1 11rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); } .m-tray .m-count b { color: var(--ink); }
+.m-tray button, .m-side button { margin: 0; padding: 0 var(--s2); min-height: 44px; font: 600 1rem var(--semi); } .m-tray :is(select, input) { min-height: 44px; font: 500 1rem var(--semi); }
+.compact-key[aria-pressed=true], #ft8-edit[aria-pressed=true] { background: var(--fill); color: var(--on-fill); }
+.m-notes { display: flex; gap: var(--s3); min-width: 0; padding: 1px var(--s3) 3px; background: var(--field); } #app .m-notes p { flex: 0 1 auto; margin: 0; font: 500 0.875rem/1.3 var(--semi); color: var(--ink2); }
+.m-who { display: flex; align-items: center; gap: var(--s3); min-height: 3.75rem; margin: 0 var(--s3); border-bottom: 2px solid var(--ink); font: 500 1rem/1.25 var(--semi); color: var(--ink2); }
+.m-who > b { font: 600 2.75rem/1 var(--tall); color: var(--ink); white-space: nowrap; } .m-who > b:empty { display: none; } .m-who span b { display: block; color: var(--ink); }
+#app .m-tabs { display: flex; padding: 0; border-bottom: 1px solid var(--rule); overflow-x: auto; flex: none; }
+#app .m-tabs button { min-height: 44px; padding: 0 var(--s3); border: 0; border-bottom: 3px solid transparent; border-right: 1px solid var(--rule); background: none; color: var(--ink); font: 600 1rem var(--semi); white-space: nowrap; }
+#app .m-tabs button[aria-selected=true] { background: var(--field); border-bottom-color: var(--ink); }
+.ft8-rx { display: flex; flex-direction: column; flex: 1 1 0; min-height: 12rem; }
+.ft8-rx .dec { display: grid; grid-template-columns: 3.6em 2.4em minmax(0, 1fr); gap: var(--s2); align-items: center; width: 100%; min-height: var(--line-h); padding: 0 var(--s3); border: 0; background: none; color: var(--ink); font: 500 1.0625rem/1.2 var(--semi); text-align: left; }
+.ft8-rx .dec > :nth-child(n+3):not(.msg) { display: none; } .ft8-rx .dec > span:not(.msg) { color: var(--ink2); font-size: 0.9375rem; } #app .ft8-rx .dec.sent .msg { font-weight: 700; color: var(--ink); }
+.m-send { flex: none; display: grid; gap: var(--s2); margin: 0; padding: 0 var(--s3) var(--s2); }
+.m-head { display: flex; align-items: center; gap: var(--s3); border-top: 2px solid var(--ink); } .m-head h3 { flex: 1; margin: 0; font: 600 1rem var(--semi); } .m-head span { font: 500 0.9375rem var(--semi); color: var(--ink2); }
+/* Two a row where the longest message fits whole beside its number and Now (--msg: its characters, ft8-ui.js), else one: what tells one from the next, the report or 73, stands at its end */
+#app .ft8-msgs { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(50% - 1px, var(--msg, 18) * 0.5rem + 5.5rem)), 1fr)); gap: 1px; padding: 1px; background: var(--rule); }
+.ft8-txrow { min-height: 48px; padding-left: var(--s2); gap: var(--s1); background: var(--field); }
+#ft8 .ft8-txrow .ft8-next { min-width: 0; min-height: 44px; padding-right: 2px; font: 600 1rem var(--semi); color: var(--ink2); } .ft8-next input { position: absolute; opacity: 0; width: 1px; min-height: 0; height: 1px; }
+.ft8-txrow input[maxlength] { min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: 600 0.9375rem var(--semi); } .ft8-txrow input[readonly] { cursor: pointer; } #ft8 .ft8-txrow input:not([readonly])[maxlength] { background: var(--sheet); color: var(--ink); }
+.ft8-txrow:has(.ft8-next input:checked) { background: var(--fill); } #ft8 .ft8-txrow:has(.ft8-next input:checked) :is(.ft8-next, input[readonly]) { color: var(--on-fill); }
+.ft8-txrow:has(.ft8-next input:focus-visible, input[maxlength]:focus) { outline: 3px solid var(--ink); outline-offset: -3px; } .ft8-txrow:has(.ft8-next input:checked):has(.ft8-next input:focus-visible, input[maxlength]:focus) { outline: 2px solid var(--on-fill); outline-offset: -5px; } .ft8-txrow input:focus-visible { outline: none; }
+#ft8 :is(.dec, .ft8-now, .m-tabs button, .wf-key, canvas):focus-visible { outline: 3px solid currentColor; outline-offset: -4px; } #ft8 ol:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }   /* inside: a list and a row of keys cut off what is around them */
+#ft8 .m-side { scroll-padding-bottom: 4rem; }   /* Enable TX stands over its foot */
+.ft8-txrow .ft8-now { border: 0; border-left: 1px solid var(--rule); font-size: 0.9375rem; }
+#ft8 .ft8-ticks { gap: 0 var(--s3); } #ft8 .ft8-ticks .lab, #js8 .lab { font: 500 0.9375rem var(--semi); color: var(--ink); }
+.m-send { grid-template-columns: minmax(0, 1fr) auto; } .m-send > * { grid-column: 1 / -1; min-width: 0; } .m-send > #ft8-tx { grid-column: 1; align-self: center; } .m-send > .m-set { grid-column: 2; margin: 0; padding: 0; border: 0; } .m-send > .m-set[open] { grid-column: 1 / -1; }
+.m-set > summary { min-height: 44px; display: flex; align-items: center; font: 600 1rem var(--semi); cursor: pointer; } .m-set > summary::before { content: "+"; width: 1.2em; } .m-set[open] > summary::before { content: "\2212"; } .m-set > div { display: grid; gap: var(--s2); }
+.hrow .call { display: flex; align-items: center; gap: var(--s2); overflow: hidden; } .hrow .st { order: 0; font-size: 0.875rem; color: var(--ink2); }
+#js8 .m-lines .tm { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s2); padding: 7px var(--s3); border-bottom: 1px solid var(--rule); font: 500 1.0625rem/1.3 var(--semi); }
+:root[data-compact=on] #js8 .m-lines .tm { padding: 3px var(--s3); font-size: 1rem; }
+#js8 .tm .t, #js8 .tm .who { color: var(--ink2); } #js8 .tm .who b { color: var(--ink); } #js8 .tm .txt { flex: 0 1 auto; color: var(--ink); font-weight: 500; } #js8 .tm.me { background: var(--field); } #js8 .tm.cq .txt { color: var(--ink); } #js8 .tm .miss { flex: 1 1 auto; justify-content: flex-end; font: 500 0.9375rem var(--semi); }
+.js8-say > * { height: 48px; margin: 0; } .js8-say { display: grid; grid-template-columns: 9rem minmax(0, 1fr) 6rem; gap: var(--s2); padding-top: var(--s2); } #js8 .js8-say .lab { padding-left: var(--s2); border: 1px solid var(--edge); color: var(--ink2); } #js8 .js8-say .lab input { border: 0; background: none; padding: 0; font: 600 1.0625rem var(--semi); }
+#js8 textarea#js8-text { height: 48px; min-height: 48px; padding: 11px var(--s2); border: 1px solid var(--edge); font: 500 1.0625rem/1.4 var(--semi); }
+#app .js8-quick { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; padding: 1px; background: var(--rule); } #app .js8-quick button { border: 0; padding: 0 2px; font-size: 0.9375rem; }
+.js8-go > #js8-tx { flex: 1 1 8rem; }
+#app .m-send .ft8-note, #app .m-send .js8-note { font: 500 0.875rem/1.3 var(--semi); }
+.ic { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } #app .dash-foot :is(a, #dash-menu) { display: flex; align-items: center; justify-content: center; gap: var(--s2); } @media (max-width: 72rem) { .dash-foot a .ic, .dash-foot #dash-menu .ic { display: none; } }
+#strip > .slot { display: none; } #ft8 .m-set input[type=number] { width: 5rem; }
+body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8"] #app #strip #js8-slot { display: flex; }
+@media (min-width: 40.0625rem) {
+  /* a note over a page takes its room from the lists; it never pushes the waterfall off the foot */
+  body:is([data-view="digital/ft8"], [data-view="digital/js8"], [data-view="operate/cw"], [data-view="digital/keyboard"], [data-view="digital/pictures"]) #app .col { display: flex; flex-direction: column; padding: 0; }
+  body:is([data-view="digital/ft8"], [data-view="digital/js8"], [data-view="operate/cw"], [data-view="digital/keyboard"], [data-view="digital/pictures"]) #app .col > .view:not([hidden]) { flex: 1 1 0; height: auto; min-height: 0; padding: 0; }
+  body:is([data-view="digital/ft8"], [data-view="digital/js8"], [data-view="operate/cw"], [data-view="digital/keyboard"], [data-view="digital/pictures"]) #app .subtabs { display: none; }   /* the bar below has these pages; WSPR is in Menu */
+  #app .col > button { align-self: flex-start; }
+  #app #ft8:not([hidden]), #app #js8:not([hidden]) { display: grid; height: 100%; gap: 0; grid-template-rows: minmax(0, 1fr) auto; }
+  #app #ft8:not([hidden]) { grid-template-columns: minmax(0, 1fr) minmax(20rem, 27rem); grid-template-areas: "list side" "wf side"; }
+  #app #js8:not([hidden]) { grid-template-columns: minmax(20rem, 1fr) minmax(0, 1.5fr); grid-template-areas: "list side" "wf side"; }
+  #app :is(#txt, #pic) > .wfs { position: sticky; bottom: 0; z-index: 1; }   /* a low window: the rest of the page scrolls behind it */
+  .ft8-acts { position: sticky; bottom: 0; z-index: 1; padding: var(--s1) 0; background: var(--sheet); }
+  .m-list { grid-area: list; } .m-side { grid-area: side; border-left: 1px solid var(--edge); } #app :is(#ft8, #js8) > .wfs { grid-area: wf; }
+  #app .m-notes p { white-space: nowrap; }
+  #app #cwd, #app #pic { padding: var(--s2) 0 0; } #app #cwd > :not(.wfs), #app #pic > :not(.wfs) { margin-left: var(--s3); margin-right: var(--s3); } #app :is(#cwd, #pic, #txt) > .wfs { height: var(--strip); }
+  #app #cwd { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr) auto; } #app #cwd > :is(.cp-state, .cwd-main, .wfs) { grid-column: 1 / -1; } #app #cwd > .cp-rline { grid-column: 2; grid-row: 1; border: 0; background: none; }
+  #app #cwd > .cp-tabs { grid-column: 1; grid-row: 1; } #app .cwd-main > .cp-pane { margin: 0; border-radius: 0; }
+  body:is([data-view="digital/ft8"], [data-view="digital/js8"]) #app #strip :is(.tune, #st-nr, #st-nb, .scr-status, .scr-sub:not(.split)) { display: none; }
+  body:is([data-view="digital/ft8"], [data-view="digital/js8"]) #app #smeter { order: 5; }
+  #app #strip > .slot { order: 4; align-self: stretch; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-width: 7rem; padding: 0 var(--s3); border-left: 1px solid var(--rule); font: 500 0.875rem var(--semi); color: var(--ink2); }
+  #strip > .slot > :last-child { order: 1; font: 600 1.375rem/1.15 var(--semi); color: var(--ink); } #strip > .slot > .t { order: 2; width: 5.5rem; } #strip > .slot.tx > * { color: var(--alarm); }
+  #app #strip > #js8-slot > :last-child { font-size: 0.9375rem; }
+  body.held:not(.ctl-open) #app #ctl { display: none; }
+}
+@media (max-width: 64rem) { .ft8-act :is(.m-cols, .dec) { grid-template-columns: 4.1em 2.1em 0 2.8em minmax(0, 1fr) 5em 0; } .ft8-act :is(.m-cols, .dec) > :is(:nth-child(3), :nth-child(7)) { overflow: hidden; } #app .js8-quick { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 40rem) {
+  body.held:not(.ctl-open) #app #ctl { display: none; }
+  body:is([data-view="digital/ft8"], [data-view="digital/js8"]) #app .scope-col { display: none; }   /* the mode's own waterfall takes its place, over the list */
+  #app #ft8:not([hidden]), #app #js8:not([hidden]) { display: flex; flex-direction: column; } #app :is(#ft8, #js8) > h2 { display: none; } #app :is(#ft8, #js8) > .wfs { order: -1; flex: none; border: 1px solid var(--rule); }
+  :root { --line-f: 1rem; } .m-cols, .m-list ol .dec, .m-list ol .hrow { padding: 0 var(--s2); }
+  .m-list > ol { flex: none; max-height: 45vh; overflow-y: auto; } .m-side { overflow: visible; } .ft8-rx > ol, .m-side ol.m-lines { flex: none; max-height: 40vh; overflow-y: auto; }
+  .ft8-act :is(.m-cols, .dec) { grid-template-columns: 3.9em 2em minmax(0, 1fr) auto; gap: 6px; } .ft8-act :is(.m-cols, .dec) > :is(:nth-child(3), :nth-child(4), :nth-child(7)) { display: none; }
+  .js8-heard :is(.m-cols, .hrow) { grid-template-columns: minmax(0, 1fr) 2.2em 2.9em 4.8em 3em; } .js8-heard :is(.m-cols, .hrow) > :nth-child(5) { display: none; }
+  #strip > .slot { order: 20; flex: 1 1 100%; grid-column: 1 / -1; align-items: center; gap: var(--s2); font: 500 0.875rem var(--semi); }
+  #app #dash #dash-utc { display: none; } #app .dash-top > span { padding: 0 var(--s2); } .dash-state > * { font-size: 1.0625rem; }
+  .bar a { flex-direction: column; gap: 1px; font-size: 0.8125rem; } .m-notes { display: block; } #app .js8-quick { grid-template-columns: repeat(3, minmax(0, 1fr)); } .js8-say { grid-template-columns: minmax(0, 1fr) 6rem; } .js8-say textarea { grid-column: 1 / -1; order: -1; }
+}
+#dash-ctl { align-self: stretch; margin: 0; padding: 0 var(--s3); min-height: 44px; border: solid var(--rule); border-width: 0 1px; background: none; color: var(--ink); font: 600 0.9375rem var(--semi); white-space: nowrap; } #dash-ctl[aria-expanded=true] { background: var(--fill); color: var(--on-fill); } body:not(.held) #dash-ctl { display: none; }
+:root[data-held] #ft8 #ft8-tx { min-height: 2.6em; }   /* room for its two lines: the keys over it stand still as a send starts */
+/* look-build-4: inside another program, Dashboard (tools/radio-connector/design.md, "Pages of your own"). Its colours come
+   first and ours fill in what it doesn't give; keys are 52 px high and 8 px apart but in the pads; nothing of ours is red
+   but a distress call; orange is lines, words and edges, as filled orange means caution there. The key "You have control"
+   is in the bar below, as there is no strip on top. */
+:root[data-held]:not([data-colour=orange], [data-colour=grey], [data-colour=grey-orange]) { --frame: var(--sheet); --key: var(--fill); --on-key: var(--on-fill); --key-edge: var(--fill); }
+:root[data-held][data-look][data-colour$=orange], :root[data-held][data-look][data-colour$=orange] .frame { --orange: #FFB43C; --accent: var(--orange); --accent-ink: var(--sheet); --fill: var(--tray) !important; --on-fill: var(--orange) !important; --key: var(--sheet) !important; --on-key: var(--orange) !important; --key-edge: var(--orange) !important; }
+:root[data-held][data-look=day][data-colour$=orange], :root[data-held][data-look=day][data-colour$=orange] .frame { --orange: #8F4C06; }
+:root[data-held][data-colour$=orange] #app button.main { background: var(--tray); color: var(--orange); border: 2px solid var(--orange); }
+:root[data-held][data-colour$=orange] #app :is([aria-current], [aria-expanded=true], [aria-pressed=true]) { box-shadow: inset 0 -3px 0 var(--orange); }
+:root[data-held] #app #dash-look { display: none; }
+:root[data-held] #app #strip.tx { box-shadow: inset 0 -6px 0 var(--ink) !important; }
+:root[data-held] #app .ptt-row { padding-left: 8px; background: var(--frame); } :root[data-held] #app .ptt-row #ptt.on { background: var(--ink); border-color: var(--ink); color: var(--sheet); } :root[data-held] #app .ptt-row #ptt.on + #ptt-why { color: var(--sheet); }
+@media (min-width: 40.0625rem) {
+  :root[data-held] main#app.shell { grid-template-rows: 0 auto minmax(0, 1fr) 4.3125rem; }
+  :root[data-held] body:is([data-view="operate/receive"], [data-view="operate/panel"]) main#app.shell { grid-template-rows: 0 auto minmax(0, 1fr) minmax(8rem, 11rem) 4.3125rem; }
+  :root[data-held] #app .scope-col .scope { grid-template-rows: minmax(0, 1fr) 3.25rem minmax(0, 2fr); } :root[data-held] .tape { height: 3.25rem; }
+  :root[data-held] #app :is(button, select, summary, .button-like, nav a, .dash-foot a):not(.dec, .hrow, .pn-group *, .pad *, .wf-marks *) { min-height: 52px; }
+  :root[data-held] #app :is(.dash-foot, .dash-tabs, .subtabs, .m-tabs, .m-tray, .ft8-acts, .ft8-msgs, .js8-quick, .js8-go, .cp-tabs, .cp-row, .row, .sheet-btns, .menu-grid, .nav-list, .pn-ring, .tune, .scr-sub) { gap: 8px; }
+  :root[data-held] #app .dash-foot { padding: 8px; } :root[data-held] #app .dash-foot :is(a, #dash-menu, #dash-ctl) { border: 1px solid var(--rule); } :root[data-held] #app .dash-foot #dash-ctl { flex: 0 1 auto; }
+  :root[data-held] #app #strip { min-height: 6rem; } :root[data-held] #app #strip .scr-sub { flex-direction: row; align-items: center; }
+  :root[data-held] #app #strip :is(.sheet-btns, .scr-sub, .scr-status, .tune) { gap: 8px; } :root[data-held] #app .view:not(:has(> #ft8, > #js8)) :is(button, select, summary, .button-like):not(.wf-key, .pn-group *, .pad *) { margin: 4px; }
+  :root[data-held] #app .view :is(input, textarea) { scroll-margin-top: 4rem; }
+  :root[data-held] #app #strip .sheet-btns { padding: 8px 0; } :root[data-held] #app #strip .sheet-btns button { border: 1px solid var(--rule); }
+  :root[data-held] #app .m-tray { row-gap: 8px; padding-block: 0; }
+  /* FT8's tools in one row, so that the list shows five messages: the count without its tail, and a lower waterfall */
+  :root[data-held] #app #ft8-count { flex-basis: 4.5rem; } :root[data-held] #ft8-count > span { display: none; } :root[data-held]:not([data-strip=tall]) { --strip: 5.125rem; }
+  /* everything on FT8 and JS8 without scrolling, and what is typed in the upper half, over the screen's own keyboard */
+  :root[data-held] #app #ft8:not([hidden]) { grid-template-columns: minmax(0, 1fr) 42rem; } :root[data-held] #app .ft8-msgs { grid-template-columns: repeat(3, minmax(0, 1fr)); background: none; }
+  :root[data-held] #ft8 .m-head { grid-column: 1; grid-row: 1; } :root[data-held] #ft8 .m-send > .m-set:not([open]) { grid-column: 2; grid-row: 1; border-top: 2px solid var(--ink); }
+  :root[data-held] #ft8 .ft8-txrow { padding-left: 4px; } :root[data-held] #app .m-notes p { white-space: normal; }
+  :root[data-held] #ft8 .m-who { display: none; } :root[data-held] .ft8-rx { min-height: 5rem; }
+  :root[data-held] #ft8 .m-send { grid-template-columns: minmax(0, 1fr) auto; } :root[data-held] #ft8 .m-send > .ft8-ticks { grid-column: 1; flex-wrap: nowrap; } :root[data-held] #ft8 .m-send > .ft8-acts { grid-column: 2; }
+  :root[data-held] #ft8:has(#ft8-edit[aria-pressed=true], .m-set[open]) .ft8-rx { display: none; } :root[data-held] #ft8 .m-send:has(.m-set[open]) :is(.ft8-msgs, .ft8-ticks, .ft8-acts) { display: none; }
+  :root[data-held] #js8 #js8-rline { order: -1; border-top: 0; border-bottom: 1px solid var(--edge); }
+  :root[data-held] body:is([data-view="operate/receive"], [data-view="operate/panel"]):has(.view :is(textarea, input:not([type=checkbox], [type=radio], [type=range])):focus) main#app.shell { grid-template-rows: 0 auto 0 minmax(0, 1fr) 4.3125rem; }   /* the page takes the scope's room while you type */
+  :root[data-held] body:has(.view :is(textarea, input:not([type=checkbox], [type=radio], [type=range])):focus) #app .scope-col { visibility: hidden; }
+  :root[data-held] #js8 .m-send { order: -1; padding-top: 0; border-bottom: 1px solid var(--edge); }
+  :root[data-held] #app .col:has(:is(textarea, input):not([type=checkbox], [type=radio], [type=range]):focus) > .view:not(:has(> #ft8, > #js8)) { padding-bottom: 60vh; }   /* those two have their fields in the upper half already */
+  :root[data-held] body:is([data-view="operate/cw"], [data-view="digital/keyboard"], [data-view="digital/pictures"]) #app .col:has(:is(textarea, input):not([type=checkbox], [type=radio], [type=range]):focus) > .view:not([hidden]) { flex: 0 0 calc(100% + 60vh); }   /* room to scroll under the page, not out of it */
+}
 </style>
 </head>
 <body>
-<main class="shell">
+<main id="app" class="shell">
 <header id="dash" class="dash" aria-label="Dashboards and transmit">
-  <span class="dash-name">OpenPMR</span>
+  <div class="dash-top frame">
+    <span class="dash-name">OpenPMR <small id="dash-link" aria-hidden="true"></small></span>
+    <button type="button" id="dash-ctl" aria-controls="ctl" aria-expanded="false" title="Give control back">You have control</button>
+    <span class="dash-state"><span id="dash-bat"></span><b id="dash-local"></b><b id="dash-utc"></b></span>
+  </div>
+  <div class="dash-foot frame">
   <nav id="dash-tabs" class="dash-tabs" aria-label="Dashboards"></nav>
-  <button type="button" id="dash-menu" aria-controls="menu" aria-expanded="false" aria-haspopup="dialog" title="Menu (F9)">Menu</button>
-  <span class="dash-state"><span id="dash-link" aria-hidden="true"></span><b id="dash-utc"></b></span>
+  <button type="button" id="dash-menu" aria-controls="menu" aria-expanded="false" aria-haspopup="dialog" title="Menu (F9)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/></svg>Menu</button>
+  <button type="button" id="dash-look" aria-label="Dark or Light" title="Dark or Light"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button>
+  </div>
   <div class="ptt-row">
     <button id="ptt" disabled aria-pressed="false">Hold to transmit</button>
     <p id="ptt-why" role="status" aria-live="polite"></p>
@@ -927,6 +1030,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <div class="sm-read"><b id="s-units">S&ndash;</b><span id="s-dbm">&ndash; dBm</span></div></div>
     <div class="sm-tx"><span>Forward <b id="s-fwd">&ndash;</b></span><span>SWR <b id="s-swr">&ndash;</b></span></div>
   </div>
+  <div class="slot ft8-slot" id="ft8-slot" role="group" aria-label="Time in this period"><span id="ft8-slot-p">Not decoding</span><span class="t" aria-hidden="true"><i id="ft8-slot-bar"></i></span><span id="ft8-slot-s"></span></div>
+  <div class="slot js8-slot" id="js8-slot" role="group" aria-label="Time in this period"><span id="js8-slot-p">Not decoding</span><span class="t" aria-hidden="true"><i id="js8-slot-bar"></i></span><span id="js8-slot-s"></span></div>
   <div class="scr scr-sub"><span>VFO <b id="sub-vfo">A</b></span><button type="button" class="sheet-btn" id="sub-step" aria-controls="sheet-freq" aria-haspopup="true">step</button><span>split <b id="sub-split">off</b></span></div>
   <div id="sheet-freq" class="sheet" role="group" aria-label="Frequency and step">
     <p class="sheet-head">Frequency</p>
@@ -987,6 +1092,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <section class="scope-col" aria-label="Spectrum and waterfall">
   <div class="scope">
     <canvas id="spectrum" aria-label="Spectrum; tap or drag sideways to tune, two fingers, the wheel or the + and - keys zoom, 0 shows it as it was"></canvas>
+    <div id="tape" class="tape"><canvas role="spinbutton" tabindex="0" aria-label="Tuning tape: drag it sideways, or use the wheel or the arrow keys; Home returns to the dial"></canvas><button type="button" class="t-down" aria-label="Tune down one step" disabled></button><button type="button" class="t-up" aria-label="Tune up one step" disabled></button><button type="button" class="t-back" title="Back to the dial" hidden></button></div>
     <div class="wf-wrap"><canvas id="waterfall" aria-label="Waterfall"></canvas><div id="wf-marks" class="wf-marks" aria-label="Spots on the waterfall"></div></div>
   </div>
   <div class="scale"><span id="lo"></span><span id="span"></span><span id="hi"></span></div>
@@ -1138,9 +1244,10 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <p id="koch-progress" class="hint"></p>
 </section>
   </div>
-  <section class="cp-wf" aria-label="Audio waterfall, 0 to 3000 Hz">
-    <canvas id="cwd-wf"></canvas>
+  <section class="cp-wf wfs" aria-label="Audio waterfall, 0 to 3000 Hz">
     <div class="cp-scale" aria-hidden="true"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
+    <div class="wf-in"><canvas id="cwd-wf"></canvas></div>
+    <button type="button" class="wf-key" data-for="cwd-wf"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.5" d="M5 15l7-7 7 7"/></svg><span>Taller</span></button>
   </section>
 </section>
 </div>
@@ -1232,24 +1339,50 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <div class="view" data-view="digital/ft8" hidden>
 <section id="ft8" class="ft8" aria-label="FT8 and FT4" hidden>
   <h2 class="ft8-title">FT8 and FT4</h2>
-  <div class="ft8-rline" id="ft8-rline" role="group" aria-label="Radio">
-    <span class="ft8-f" id="ft8-f">-</span>
-    <span class="lab" id="ft8-rmode"></span>
-    <span class="lab" id="ft8-meter"></span>
-    <label class="lab">Band <select id="ft8-band" disabled></select></label>
-    <label class="lab">Decode <select id="ft8-mode" disabled><option value="0">Off</option><option value="1">FT8</option><option value="2">FT4</option></select></label>
-    <span class="ft8-slot" id="ft8-slot"><span id="ft8-slot-p">Not decoding</span><span class="t" aria-hidden="true"><i id="ft8-slot-bar"></i></span><span id="ft8-slot-s"></span></span>
-    <button id="ft8-clock" disabled>Set clock</button>
-    <button id="ft8-clear">Clear lists</button>
-  </div>
-  <div class="ft8-notes"><p id="ft8-why" role="status" aria-live="polite"></p><p id="ft8-state"></p></div>
-  <section class="ft8-box ft8-act" aria-label="Band activity"><h3>Band activity <span>every decode, newest at the foot</span></h3>
-    <div class="ft8-cols" aria-hidden="true"><span>UTC</span><span>dB</span><span>DT</span><span>Hz</span><span>Message</span></div>
-    <ol class="ft8-dl" id="ft8-act"></ol></section>
-  <section class="ft8-box ft8-rx" aria-label="RX frequency"><h3>RX frequency <span id="ft8-rx-what"></span></h3>
-    <div class="ft8-cols" aria-hidden="true"><span>UTC</span><span>dB</span><span>DT</span><span>Hz</span><span>Message</span></div>
-    <ol class="ft8-dl" id="ft8-rx"></ol></section>
-  <section class="ft8-box ft8-txm" id="ft8-send" aria-label="Send" hidden><h3>Send <span id="ft8-offsets"></span></h3><div class="ft8-in">
+  <section class="m-list ft8-act" aria-label="What was heard, newest on top">
+    <span hidden><span id="ft8-f">-</span><span id="ft8-rmode"></span><span id="ft8-meter"></span></span>
+    <div class="m-cols" aria-hidden="true"><span>UTC</span><span class="n">dB</span><span class="n">DT</span><span class="n">Hz</span><span>Message</span><span class="n">Distance</span><span class="n">Bearing</span></div>
+    <ol class="ft8-dl" id="ft8-act"></ol>
+    <div class="m-tray" id="ft8-rline" role="group" aria-label="The list and the decoder">
+      <span class="m-count" id="ft8-count"></span>
+      <label class="lab">Band <select id="ft8-band" disabled></select></label>
+      <label class="lab">Decode <select id="ft8-mode" disabled><option value="0">Off</option><option value="1">FT8</option><option value="2">FT4</option></select></label>
+      <button id="ft8-clock" disabled>Set clock</button>
+      <button type="button" class="compact-key" id="ft8-compact" aria-pressed="false" title="More lines on the screen, here and on JS8">Compact</button>
+      <button id="ft8-clear" title="Empty the lists">Clear</button>
+    </div>
+    <div class="m-notes"><p id="ft8-why" role="status" aria-live="polite"></p><p id="ft8-state"></p></div>
+  </section>
+  <section class="ft8-wf wfs" aria-label="Audio waterfall, 0 to 3000 Hz; click sets RX, right-click or a long press sets TX">
+    <div class="ft8-scale" aria-hidden="true"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
+    <div class="wf-in"><canvas id="ft8-wf" tabindex="0" role="slider" aria-label="RX offset, left and right arrows" aria-valuemin="200" aria-valuemax="2900"></canvas><div class="ft8-mk" id="ft8-mk-rx"><span>RX</span></div><div class="ft8-mk t" id="ft8-mk-tx"><span>TX</span></div></div>
+    <button type="button" class="wf-key" data-for="ft8-wf"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.5" d="M5 15l7-7 7 7"/></svg><span>Taller</span></button>
+  </section>
+  <div class="m-side">
+  <section class="ft8-rx" aria-label="The station you picked">
+    <div class="m-who"><b id="ft8-who"></b><span><b id="ft8-who-grid"></b><span id="ft8-who-way"></span></span></div>
+    <div class="m-tabs" role="tablist" aria-label="Messages"><button type="button" role="tab" id="ft8-side-dx" aria-selected="false">With this station</button><button type="button" role="tab" id="ft8-side-hz" aria-selected="true"><span id="ft8-rx-what"></span></button></div>
+    <ol class="ft8-dl m-lines" id="ft8-rx"></ol>
+  </section>
+  <section class="m-send" id="ft8-send" aria-label="Send" hidden>
+    <div class="m-head"><h3>Next to send</h3><span id="ft8-offsets"></span><button type="button" id="ft8-edit" aria-pressed="false" title="Change the words of the six messages">Edit</button></div>
+    <ol class="ft8-msgs" id="ft8-msgs">
+<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-1" value="1" aria-label="Message 1 next">1</label><input id="ft8-tx-1" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 1" readonly><button id="ft8-now-1" class="ft8-now" disabled aria-label="Send message 1 now">Now</button></li>
+<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-2" value="2" aria-label="Message 2 next">2</label><input id="ft8-tx-2" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 2" readonly><button id="ft8-now-2" class="ft8-now" disabled aria-label="Send message 2 now">Now</button></li>
+<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-3" value="3" aria-label="Message 3 next">3</label><input id="ft8-tx-3" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 3" readonly><button id="ft8-now-3" class="ft8-now" disabled aria-label="Send message 3 now">Now</button></li>
+<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-4" value="4" aria-label="Message 4 next">4</label><input id="ft8-tx-4" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 4" readonly><button id="ft8-now-4" class="ft8-now" disabled aria-label="Send message 4 now">Now</button></li>
+<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-5" value="5" aria-label="Message 5 next">5</label><input id="ft8-tx-5" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 5" readonly><button id="ft8-now-5" class="ft8-now" disabled aria-label="Send message 5 now">Now</button></li>
+<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-6" value="6" checked aria-label="Message 6 next">6</label><input id="ft8-tx-6" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 6" readonly><button id="ft8-now-6" class="ft8-now" disabled aria-label="Send message 6 now">Now</button></li>
+    </ol>
+    <div class="ft8-ticks">
+      <label class="lab"><input type="checkbox" id="ft8-auto">Auto sequence</label>
+      <label class="lab"><input type="checkbox" id="ft8-hold">Hold TX frequency</label>
+      <label class="lab">Slot <select id="ft8-parity"><option value="0">1st (even)</option><option value="1">2nd (odd)</option></select></label>
+    </div>
+    <div class="ft8-acts"><button id="ft8-enable" class="main" aria-pressed="false" disabled>Enable TX</button><button id="ft8-log">Log QSO</button></div>
+    <p id="ft8-tx" class="ft8-note" role="status" aria-live="polite"></p>
+    <details class="m-set"><summary>Calls, grids and TX offset</summary><div>
+      <label class="lab">TX offset <input id="ft8-hz" type="number" min="200" max="2900" step="10" value="1500"> Hz, or hold a finger on the waterfall</label>
     <div class="ft8-pair">
       <label class="lab">My call <input id="ft8-call" maxlength="11" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
       <label class="lab">My grid <input id="ft8-grid" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
@@ -1259,75 +1392,60 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <div class="ft8-pair">
       <label class="lab">DX call <input id="ft8-dx" maxlength="11" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
       <label class="lab">DX grid <input id="ft8-dxgrid" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
-      <button id="ft8-gen" title="Make Tx1-Tx6 from the DX call and grid">Make</button>
+      <button id="ft8-gen" title="Make messages 1 to 6 from the DX call and grid">Make</button>
     </div>
-    <ol class="ft8-msgs">
-<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-1" value="1">Tx1</label><input id="ft8-tx-1" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 1"><button id="ft8-now-1" class="ft8-now" disabled aria-label="Send message 1 now">Now</button></li>
-<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-2" value="2">Tx2</label><input id="ft8-tx-2" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 2"><button id="ft8-now-2" class="ft8-now" disabled aria-label="Send message 2 now">Now</button></li>
-<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-3" value="3">Tx3</label><input id="ft8-tx-3" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 3"><button id="ft8-now-3" class="ft8-now" disabled aria-label="Send message 3 now">Now</button></li>
-<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-4" value="4">Tx4</label><input id="ft8-tx-4" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 4"><button id="ft8-now-4" class="ft8-now" disabled aria-label="Send message 4 now">Now</button></li>
-<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-5" value="5">Tx5</label><input id="ft8-tx-5" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 5"><button id="ft8-now-5" class="ft8-now" disabled aria-label="Send message 5 now">Now</button></li>
-<li class="ft8-txrow"><label class="lab ft8-next"><input type="radio" name="ft8-next" id="ft8-next-6" value="6" checked>Tx6</label><input id="ft8-tx-6" maxlength="35" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Message 6"><button id="ft8-now-6" class="ft8-now" disabled aria-label="Send message 6 now">Now</button></li>
-    </ol>
-    <div class="ft8-ticks">
-      <label class="lab"><input type="checkbox" id="ft8-auto">Auto sequence</label>
-      <label class="lab"><input type="checkbox" id="ft8-hold">Hold TX frequency</label>
-      <label class="lab">Slot <select id="ft8-parity"><option value="0">1st (even)</option><option value="1">2nd (odd)</option></select></label>
-      <label class="lab">TX <input id="ft8-hz" type="number" min="200" max="2900" step="10" value="1500"> Hz</label>
-    </div>
-    <div class="ft8-acts"><button id="ft8-enable" class="main" aria-pressed="false" disabled>Enable TX</button><button id="ft8-log">Log QSO</button></div>
-    <p id="ft8-tx" class="ft8-note" role="status" aria-live="polite"></p>
-    <p class="ft8-note">Each send is one tap: Enable TX sends the Next message (with Auto sequence, the radio runs the exchange); Now sends that message. Free text can't be sent.</p>
-  </div></section>
-  <section class="ft8-wf" aria-label="Audio waterfall, 0 to 3000 Hz; click sets RX, right-click or a long press sets TX">
-    <canvas id="ft8-wf"></canvas>
-    <div class="ft8-scale" aria-hidden="true"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
-    <div class="ft8-mk" id="ft8-mk-rx"><span>RX</span></div><div class="ft8-mk t" id="ft8-mk-tx"><span>TX</span></div>
+    <p class="ft8-note">Each send is one tap: Enable TX sends the lit message (with Auto sequence, the radio runs the exchange); Now sends that message. Free text can't be sent.</p>
+    </div></details>
   </section>
+  </div>
 </section>
 </div>
 
 <div class="view" data-view="digital/js8" hidden>
 <section id="js8" class="js8d" aria-label="JS8" hidden>
   <h2 class="js8-title">JS8</h2>
-  <div class="js8-rline" id="js8-rline" role="group" aria-label="Radio">
-    <span class="js8-f" id="js8-f">-</span>
-    <span class="lab" id="js8-rmode"></span>
-    <span class="lab" id="js8-meter"></span>
-    <label class="lab">Band <select id="js8-band" disabled></select></label>
-    <label class="lab">Speed <select id="js8-mode" disabled><option value="0">Off</option><option value="1">Normal</option><option value="2">Fast</option><option value="3">Turbo</option><option value="4">Slow</option></select></label>
-    <label class="lab">Offset <input id="js8-offset" type="number" min="-5000" max="5000" step="50" value="0" disabled> ms</label>
-    <button id="js8-set" disabled>Set</button>
-    <span class="js8-slot" id="js8-slot"><span id="js8-slot-p">Not decoding</span><span class="t" aria-hidden="true"><i id="js8-slot-bar"></i></span><span id="js8-slot-s"></span></span>
-    <b class="js8-autoflag" id="js8-autoflag" hidden title="Automatic replies are on">AUTO</b>
-    <button id="js8-clear">Clear lists</button>
-  </div>
-  <div class="js8-notes"><p id="js8-why" role="status" aria-live="polite"></p><p id="js8-state"></p></div>
-  <section class="js8-box js8-heard" aria-label="Heard"><h3>Heard <span>newest first; a tap puts the call in To</span><button id="js8-ask" class="js8-small" disabled>Read radio</button></h3>
-    <div class="js8-hcols" aria-hidden="true"><span>Call</span><span>dB</span><span>Grid</span><span>Last</span><span>Status</span></div>
-    <ol class="js8-dl" id="js8-heard"></ol></section>
-  <section class="js8-box js8-traffic" aria-label="Traffic">
-    <div class="js8-tabs" id="js8-tabs" role="tablist" aria-label="Traffic"></div>
-    <ol class="js8-dl" id="js8-traffic"></ol>
-    <div class="js8-band" id="js8-bandbox" hidden><table class="mems js8" id="js8-frames"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num dt">DT s</th><th class="num">Hz</th><th>Frame</th></tr></thead></table></div>
-  </section>
-  <section class="js8-box js8-send" id="js8-sendbox" aria-label="Send" hidden><h3>Send <span id="js8-offsets"></span></h3><div class="js8-in">
-    <div class="js8-pair">
-      <label class="lab">To <input id="js8-to" maxlength="11" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="@GROUP or call"></label>
-      <label class="lab">Send as <select id="js8-as"><option value="tactical">JS8-Tactical</option><option value="commstat">CommStat</option><option value="spotter">JS8Spotter</option></select></label>
+  <section class="m-list js8-heard" aria-label="Stations heard, newest on top">
+    <span hidden><span id="js8-f">-</span><span id="js8-rmode"></span><span id="js8-meter"></span></span>
+    <div class="m-cols" aria-hidden="true"><span>Station</span><span class="n">dB</span><span>Grid</span><span class="n">Distance</span><span class="n">Bearing</span><span class="n">Heard</span></div>
+    <ol class="js8-dl" id="js8-heard"></ol>
+    <div class="m-tray"><span class="m-count" id="js8-count"></span>
+      <button id="js8-ask" disabled title="Ask the radio for the stations it has heard">Read radio</button>
+      <button type="button" class="compact-key" id="js8-compact" aria-pressed="false" title="More lines on the screen, here and on FT8">Compact</button>
+      <button id="js8-clear" title="Empty the lists">Clear</button></div>
+    <div class="m-tray" id="js8-rline" role="group" aria-label="The decoder">
+      <select id="js8-band" aria-label="Band" disabled></select>
+      <label class="lab">Speed <select id="js8-mode" disabled><option value="0">Off</option><option value="1">Normal</option><option value="2">Fast</option><option value="3">Turbo</option><option value="4">Slow</option></select></label>
+      <label class="lab">Offset <input id="js8-offset" type="number" min="-5000" max="5000" step="50" value="0" disabled> ms</label>
+      <button id="js8-set" disabled>Set</button>
+      <b class="js8-autoflag" id="js8-autoflag" hidden title="Automatic replies are on">AUTO</b>
     </div>
-    <textarea id="js8-text" rows="3" maxlength="159" aria-label="Message" autocomplete="off" autocapitalize="characters" spellcheck="false" disabled></textarea>
-    <div class="js8-go"><button id="js8-send" class="main" disabled>Send</button><button id="js8-wipe">Clear</button><label class="lab">At <input id="js8-hz" type="number" min="200" max="2900" step="10" value="1500" disabled> Hz</label></div>
-    <div class="js8-quick"><button id="js8-hb" disabled>Heartbeat</button><button id="js8-cq" disabled>CQ</button><button id="js8-snrq" disabled>SNR?</button><button id="js8-checkin" disabled>Check-in</button><button id="js8-sitrep" disabled>SITREP</button><button id="js8-pos" disabled>Position</button></div>
-    <label class="lab js8-opts"><input id="js8-auto" type="checkbox" disabled>Auto replies (AUTO shows while on)</label>
-    <p id="js8-tx" class="js8-note" role="status" aria-live="polite">Not sending.</p>
-    <p class="js8-note">Heartbeat and CQ send at once. SNR?, Check-in, SITREP and Position put their line in the message to check first; Send sends it to To.</p>
-  </div></section>
-  <section class="js8-wf" aria-label="Audio waterfall, 0 to 3000 Hz; a click sets the send offset">
-    <canvas id="js8-wf"></canvas>
-    <div class="js8-scale" aria-hidden="true"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
-    <div class="js8-mk" id="js8-mk"><span>TX</span></div>
+    <div class="m-notes"><p id="js8-why" role="status" aria-live="polite"></p><p id="js8-state"></p></div>
   </section>
+  <section class="js8-wf wfs" aria-label="Audio waterfall, 0 to 3000 Hz; a click sets the send offset">
+    <div class="js8-scale" aria-hidden="true"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
+    <div class="wf-in"><canvas id="js8-wf"></canvas><div class="js8-mk" id="js8-mk"><span>TX</span></div></div>
+    <button type="button" class="wf-key" data-for="js8-wf"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.5" d="M5 15l7-7 7 7"/></svg><span>Taller</span></button>
+  </section>
+  <div class="m-side">
+    <div class="m-tabs" id="js8-tabs" role="tablist" aria-label="Traffic"></div>
+    <ol class="js8-dl m-lines" id="js8-traffic" aria-label="Traffic"></ol>
+    <div class="js8-band" id="js8-bandbox" hidden><table class="mems js8" id="js8-frames"><thead><tr><th>UTC</th><th class="num">dB</th><th class="num dt">DT s</th><th class="num">Hz</th><th>Frame</th></tr></thead></table></div>
+  <section class="m-send js8-send" id="js8-sendbox" aria-label="Send" hidden>
+    <div class="js8-say">
+      <label class="lab">To <input id="js8-to" maxlength="11" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="call, @GROUP"></label>
+      <textarea id="js8-text" rows="1" maxlength="159" aria-label="Message" placeholder="Message" autocomplete="off" autocapitalize="characters" spellcheck="false" disabled></textarea>
+      <button id="js8-send" class="main" disabled>Send</button>
+    </div>
+    <div class="js8-quick"><button id="js8-cq" disabled>CQ</button><button id="js8-hb" disabled>Heartbeat</button><button id="js8-snrq" disabled>SNR?</button><button id="js8-checkin" disabled>Check-in</button><button id="js8-sitrep" disabled>SITREP</button><button id="js8-pos" disabled>Position</button><button id="js8-wipe">Clear</button></div>
+    <div class="js8-go">
+      <label class="lab">Send as <select id="js8-as"><option value="tactical">JS8-Tactical</option><option value="commstat">CommStat</option><option value="spotter">JS8Spotter</option></select></label>
+      <label class="lab">At <input id="js8-hz" type="number" min="200" max="2900" step="10" value="1500" disabled> Hz</label>
+      <label class="lab js8-opts"><input id="js8-auto" type="checkbox" disabled>Auto replies</label>
+      <p id="js8-tx" class="js8-note" role="status" aria-live="polite">Not sending.</p>
+    </div>
+    <p class="js8-note">Heartbeat and CQ send at once. SNR?, Check-in, SITREP and Position put their line in the message to check first; Send sends it to To.</p>
+  </section>
+  </div>
 </section>
 </div>
 
@@ -1453,10 +1571,10 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <label class="lab">To <input id="txt-call" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
     <span class="txt-mac" id="txt-mac"></span>
   </div>
-  <section class="txt-wf" aria-label="Audio waterfall, 0 to 3000 Hz">
-    <canvas id="txt-wf"></canvas>
+  <section class="txt-wf wfs" aria-label="Audio waterfall, 0 to 3000 Hz">
     <div class="txt-scale" aria-hidden="true"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
-    <div class="txt-mk" id="txt-mk" hidden><span>Centre</span></div>
+    <div class="wf-in"><canvas id="txt-wf"></canvas><div class="txt-mk" id="txt-mk" hidden><span>Centre</span></div></div>
+    <button type="button" class="wf-key" data-for="txt-wf"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.5" d="M5 15l7-7 7 7"/></svg><span>Taller</span></button>
   </section>
 </section>
 </div>
@@ -1530,9 +1648,10 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 </section>
 <p id="pic-off" class="cp-pane">Not connected. Pictures show here once a radio, or the demo, is connected.</p>
   </div>
-  <section class="cp-wf" aria-label="Audio waterfall, 0 to 3000 Hz">
-    <canvas id="pic-wf"></canvas>
+  <section class="cp-wf wfs" aria-label="Audio waterfall, 0 to 3000 Hz">
     <div class="cp-scale" aria-hidden="true"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
+    <div class="wf-in"><canvas id="pic-wf"></canvas></div>
+    <button type="button" class="wf-key" data-for="pic-wf"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.5" d="M5 15l7-7 7 7"/></svg><span>Taller</span></button>
   </section>
 </section>
 </div>
@@ -1572,7 +1691,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
       <label>Latitude <input id="ch-rep-lat" inputmode="decimal" size="9"></label>
       <label>Longitude <input id="ch-rep-lon" inputmode="decimal" size="9"></label>
       <button type="button" id="ch-rep-gps">The radio's GPS position</button>
-      <label>Within km <input id="ch-rep-km" inputmode="numeric" size="5" value="50"></label>
+      <label>Within <span id="ch-rep-unit">km</span> <input id="ch-rep-km" inputmode="numeric" size="5" value="50"></label>
       <span id="ch-rep-bands">Bands
         <label><input type="checkbox" value="6 m"> 6 m</label> <label><input type="checkbox" value="2 m" checked> 2 m</label>
         <label><input type="checkbox" value="70 cm" checked> 70 cm</label> <label><input type="checkbox" value="HF"> HF</label>
@@ -1736,6 +1855,9 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <div class="view" data-view="settings/app" hidden>
 <section id="this-app" aria-label="This app">
   <h2>This app</h2>
+  <label class="lab">Dark or Light <select id="look-theme"><option value="auto">As the device</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
+  <label class="lab">Colour <select id="look-colour"></select></label>
+  <p id="look-held" class="hint" hidden>Dark or Light follows the program this page is shown in.</p>
 <details id="keys-list" open>
   <summary>Keys</summary>
   <table class="keys">
@@ -1996,9 +2118,10 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="contest.js"></script>
 <script src="strip.js"></script>
 <script src="screen.js"></script>
-<script src="look.js"></script>
+<script src="tape.js"></script>
 <script src="iq.js"></script>
 <script src="fall.js"></script>
+<script src="lists.js"></script>
 <script src="zoom.js"></script>
 <script src="face.js"></script>
 <script src="settings-table.js"></script>

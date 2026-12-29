@@ -375,9 +375,10 @@
       g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = c.ground; g.fillRect(0, 0, w, h);
       const cw = w / d, ch = h / d;
       g.setTransform(d, 0, 0, d, 0, 0);
-      if (this.o.scale) {   // a line every 10 dB, its words at the left
-        g.font = '500 12px ' + (this.o.font || 'ui-monospace, monospace'); g.textBaseline = 'alphabetic';
-        for (let v = Math.ceil(lo / 10) * 10; v < hi; v += 10) { const yy = Math.round(y(v) / d) + 0.5; if (yy < 16 || yy > ch - 3) continue; g.fillStyle = alpha(c.grid, 1); g.fillRect(0, yy - 0.5, cw, 1); g.fillStyle = c.words; g.fillText(this.o.scale(v), 5, yy - 4); }
+      const said = [];
+      if (this.o.scale) {   // a line every 10 dB, or 20; its words at the left come last, over the trace on a plate of the ground
+        const gap = Math.abs(y(10) - y(0)) / d < 16 ? 20 : 10;   // a short spectrum has room for every other one
+        for (let v = Math.ceil(lo / gap) * gap; v < hi; v += gap) { const yy = Math.round(y(v) / d) + 0.5; if (yy < 16 || yy > ch - 3) continue; g.fillStyle = alpha(c.grid, 1); g.fillRect(0, yy - 0.5, cw, 1); said.push([this.o.scale(v), yy - 4]); }
       }
       if (this.pass) this.passband(g, ch, 1);
       if (this.o.marks) this.o.marks(g, this, 'under');
@@ -392,6 +393,10 @@
       g.lineJoin = 'round'; g.lineWidth = 1; g.strokeStyle = alpha(c.peak, 0.75); g.beginPath(); line(top); g.stroke();
       g.beginPath(); line(cur); g.lineWidth = 1.5; g.strokeStyle = c.trace; g.stroke();
       g.lineTo(cw + 1, ch + 1); g.lineTo(-1, ch + 1); g.closePath(); g.fillStyle = this.fade; g.fill();
+      if (said.length) {
+        g.font = '500 12px ' + (this.o.font || 'ui-monospace, monospace'); g.textBaseline = 'alphabetic';
+        for (const [t, yy] of said) { g.fillStyle = alpha(c.ground, 0.85); g.fillRect(2, yy - 11, t.length * 7.3 + 6, 15); g.fillStyle = c.words; g.fillText(t, 5, yy); }
+      }
       if (this.o.marks) this.o.marks(g, this, 'trace');
       return lively;
     }
@@ -442,7 +447,8 @@
       this.fall.o.falls.fall = this.fall;   // to look at from a test or the console
       this.ear = new Ear({ size: this.o.size || 2048 }, db => this.row('audio', { centre: this.dial + 1500, span: 3000, db }));
     }
-    look() {   // the page's own colours: paper, through the trace's, to the ink
+    look() {   // the look's own waterfall colours; without look.js, the page's: paper, through the trace's, to the ink
+      const L = root.PmrLook && root.PmrLook.now && root.PmrLook.now(); if (L) { this.colours = L.name; return L.fall; }
       const css = typeof getComputedStyle === 'function' ? getComputedStyle(page().documentElement) : null, v = n => (css && css.getPropertyValue(n).trim()) || '#000000', p = v('--paper'), t = v('--trace'), i = v('--ink');
       this.colours = p + t; return { ground: p, ramp: [[0, p], [0.7, t], [1, i]], trace: t, under: t, peak: t, pass: t, tune: t, grid: t, words: i };
     }

@@ -85,15 +85,21 @@
     if (calls.length > KEEP_HEARD) { calls.sort((a, b) => heard[a].at - heard[b].at); delete heard[calls[0]]; }
   }
   function drawHeard() {
-    const list = $('js8-heard'), now = Date.now(), rows = Object.values(heard).sort((a, b) => b.at - a.at);
-    list.textContent = '';
+    const P = window.PmrLists, now = Date.now(), rows = Object.values(heard).sort((a, b) => b.at - a.at), late = rows.filter(h => now - h.at < 1800000).length;
+    $('js8-count').textContent = ''; $('js8-count').append(el('b', '', late + (late === 1 ? ' station' : ' stations')), ' in the last half hour');
+    if (P) P.fill($('js8-heard'), list => heardRows(list, rows, now, P)); else { $('js8-heard').textContent = ''; heardRows($('js8-heard'), rows, now, null); }
+  }
+  function heardRows(list, rows, now, P) {
     if (!rows.length) { list.append(el('li', 'none', 'No stations heard yet.')); return; }
     for (const h of rows) {
-      const li = el('li'), b = el('button', 'hrow'), word = h.status || 'none';
-      const st = el('span', 'st'); st.append(el('i', 'js8-dot ' + word), word);
-      b.append(el('span', 'call', h.call), el('span', '', snrText(h.snr)), el('span', '', h.grid || '-'), el('span', '', J.age(Math.max(0, Math.round((now - h.at) / 1000)))), st);
-      b.setAttribute('aria-label', h.call + ', ' + snrText(h.snr) + ' dB, ' + (h.grid ? 'grid ' + h.grid + ', ' : '') + 'status ' + word + '. Put in To.');
-      b.onclick = () => { $('js8-to').value = h.call; toChanged(); say(h.call + ' in To.' + speedNote(h.sub)); };
+      const li = el('li'), b = el('button', 'hrow' + (h.call === up('js8-to') ? ' on' : '')), word = h.status || 'none', w = P ? P.way(myGrid, h.grid) : null, call = el('span', 'call');
+      call.append(el('b', '', h.call));
+      if (h.status) { const st = el('span', 'st'); st.append(el('i', 'js8-dot ' + word), word); call.append(st); }
+      const ago = J.age(Math.max(0, Math.round((now - h.at) / 1000)));
+      b.append(call, el('span', 'n', snrText(h.snr).replace('-', '\u2212')), el('span', 'q', h.grid || ''), el('span', 'n q', w ? P.kmText(w) : ''), el('span', 'n q', w ? P.degText(w) : ''), el('span', 'n q', new Date(h.at).toISOString().slice(11, 16)));
+      b.title = 'Heard ' + ago + ' ago'; li.dataset.k = h.call;
+      b.setAttribute('aria-label', h.call + ', ' + snrText(h.snr) + ' dB, ' + (h.grid ? 'grid ' + h.grid + ', ' : '') + (w ? P.kmText(w) + ', ' + P.degText(w) + ', ' : '') + 'heard ' + ago + ' ago, status ' + word + '. Put in To.');
+      b.onclick = () => { $('js8-to').value = h.call; toChanged(); drawHeard(); say(h.call + ' in To.' + speedNote(h.sub)); };
       li.append(b); list.append(li);
     }
   }
@@ -129,7 +135,9 @@
     if (m.flags & O.Js8Flag.CQ) li.classList.toggle('cq', true);
     if (mine) li.classList.toggle('me', true);
     if (lost) li.classList.toggle('lost', true);
-    li.append(el('span', 't', m.time), el('span', 'who', (m.from || '?') + (to ? ' to ' + to : '') + (mine ? ', to you' : '') + (other(m.sub) ? ', on ' + O.JS8_SUBS[m.sub] : '')),
+    const who = el('span', 'who');
+    who.append(el('b', '', m.from || '?'), (to ? ' to ' + to : '') + (mine ? ', to you' : '') + (other(m.sub) ? ', on ' + O.JS8_SUBS[m.sub] : ''));
+    li.append(el('span', 't', m.time), who,
       el('span', 'txt', J.msgText(Object.assign({}, m, { from: '', to: '', flags: m.flags & ~O.Js8Flag.LOST }))));
     if (lost) {
       const miss = el('span', 'miss', 'Incomplete or damaged. '), b = el('button', 'agn', 'Ask again (AGN?)');
@@ -271,14 +279,17 @@
     $('js8-text').value = kind === 'checkin' ? '#CHECKIN S:GOOD L:' + myGrid + ' N:' : kind === 'sitrep' ? '#SITREP S:GREEN L:' + myGrid + ' N:' : '#POSREP L:' + myGrid;
     say('Check the line' + (kind === 'pos' ? '' : ', its status and the note after N:') + ', then Send.' + (to ? '' : ' To is empty: it goes to everyone who hears it.'));
   }
-  $('js8-send').onclick = () => {
+  const steady = id => (window.PmrLists && window.PmrLists.steady ? window.PmrLists.steady($(id), sayTx) : () => true);   // a key that has just moved sends nothing
+  const still = { send: steady('js8-send'), hb: steady('js8-hb'), cq: steady('js8-cq') };
+  $('js8-send').onclick = e => {
+    if (!still.send(e)) return;
     const to = up('js8-to'), text = ($('js8-text').value || '').trim().toUpperCase();
     if (!text) { sayTx('No message to send.'); return; }
     return sendLine((to && !text.startsWith(to + ' ') ? to + ' ' : '') + text, '');
   };
   $('js8-wipe').onclick = () => { $('js8-text').value = ''; };
-  $('js8-hb').onclick = () => start(J.Js8Send.HB, '', 'Heartbeat from the next slot.');
-  $('js8-cq').onclick = () => start(J.Js8Send.CQ, '', 'CQ from the next slot.');
+  $('js8-hb').onclick = e => { if (still.hb(e)) start(J.Js8Send.HB, '', 'Heartbeat from the next slot.'); };
+  $('js8-cq').onclick = e => { if (still.cq(e)) start(J.Js8Send.CQ, '', 'CQ from the next slot.'); };
   $('js8-snrq').onclick = () => fill('snr');
   $('js8-checkin').onclick = () => fill('checkin');
   $('js8-sitrep').onclick = () => fill('sitrep');
@@ -344,7 +355,7 @@
   };
   $('js8-ask').onclick = ask;
   $('js8-clear').onclick = () => { frames.clear(); msgs.clear(); heard = {}; drawTraffic(); drawHeard(); };
-  function station(st) { if (st) { myCall = (st.call || '').toUpperCase(); myGrid = isGrid((st.grid || '').toUpperCase()) ? st.grid.toUpperCase() : ''; drawTraffic(); } }
+  function station(st) { if (st) { myCall = (st.call || '').toUpperCase(); myGrid = isGrid((st.grid || '').toUpperCase()) ? st.grid.toUpperCase() : ''; drawTraffic(); drawHeard(); } }
   if (window.setInterval) window.setInterval(tick, 250);
 
   const views = window.pmrViews || {};
@@ -369,5 +380,7 @@
     },
     closed() { if (views.closed) views.closed(); session = null; window.pmrTxStop.report('js8', false); enable(); say('Not connected. The lists stay until you clear them.'); },
   });
+  if (window.PmrLists) window.PmrLists.hold($('js8-heard'));
+  if (window.MutationObserver) new MutationObserver(() => drawHeard()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-units'] });
   toChanged(); marks(); drawTraffic(); drawHeard();
 })();
