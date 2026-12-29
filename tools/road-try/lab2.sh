@@ -1,7 +1,7 @@
 #!/bin/bash
 # try2.py in a sealed network: two homes, their routers, a VPN machine and a made-up lookup network, inside a user
 # namespace of its own. No way out, nothing left behind; a packet to anywhere else is dropped and counted ("strays").
-#   lab2.sh all OUTDIR [ROW...]   every row, 3 at a time (each in a namespace of its own); one line a row
+#   lab2.sh all OUTDIR [ROW...]   every row, 3 at a time or JOBS=n (each in a namespace of its own); one line a row
 #   one row: unshare -rnm --kill-child bash lab2.sh row OUTDIR ROW
 # The routers are Linux's own ("linux"), or lab2_net.py's where a habit is wanted that Linux hasn't ("nat ALLOC FILTER LIMIT BUSY").
 set -euo pipefail
@@ -13,7 +13,7 @@ if [ "$1" = all ]; then
   out=$2; shift 2
   mkdir -p "$out"
   list=${*:-$(rows | sed '/^#/d;s/|.*//')}
-  for r in $list; do echo "$r"; done | xargs -P3 -I{} sh -c 'unshare -rnm --kill-child bash "$0" row "$1" "$2" < /dev/null || echo "FAIL $2: the lab itself stopped"' "$here/lab2.sh" "$out" {}
+  for r in $list; do echo "$r"; done | xargs -P"${JOBS:-3}" -I{} sh -c 'unshare -rnm --kill-child bash "$0" row "$1" "$2" < /dev/null || echo "FAIL $2: the lab itself stopped"' "$here/lab2.sh" "$out" {}
   exit
 fi
 
@@ -128,7 +128,7 @@ for x in pc tab; do
 done
 
 n board python3 -I "$here/lab2_net.py" nodes > "$log.nodes" 2>&1 < /dev/null &
-timeout 60 sh -c "until grep -q ready '$log.nodes'; do read -t 0.2 x < /dev/zero || true; done" 2>/dev/null || true
+for _ in $(seq 300); do grep -q ready "$log.nodes" && break; timeout 0.5 tail -f /dev/null || true; done # a busy computer needs a while
 grep -q ready "$log.nodes" || { echo "FAIL $row: no lookup network"; exit 1; }
 if has stray; then n pc python3 -I -c 'import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", ("8.8.8.8", 53))' || true; fi
 text=$(python3 -I "$here/try2.py" new | sed -n 1p)
