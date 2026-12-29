@@ -1013,7 +1013,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 .in-dash :is(.no-dash, .side, .menu-foot, #face, .scr-status, #look-held,
   #txt-rline, #txt-macros, #kbd-form, #kbd > p, #nbems > :not(h2, #nbems-partial, #nbems-got), #olivia-form, #olivia > p, #hell-tx, #cw-form, #cw > p, #cw-side,
   #ch-export, #ch-chirp, #ch-backup, #log-export, #log-pota, .picd-send, #pn-turn, #set-backup, #js8-ask, #gh-access, #sstv-save, #wefax-save, #sweep-csv, body[data-view="operate/receive"] #nav-tabs) { display: none !important; }
-.in-dash label:has(> :is(#look-theme, #ch-import, #ch-rep-file, #ch-restore, #log-import, #set-restore)) { display: none !important; }
+.in-dash label:has(> :is(#look-theme, #ch-import, #ch-rep-file, #ch-restore, #log-import, #set-restore, #sat-file, #sweep-file)) { display: none !important; }
 :root.in-dash:not(.dash-whole) :is(#rx-pre-lab, #dsp, #scan, #ft8-clock, #js8-rline, #olivia-ctl, #ch-write, #ch-world-open, #ch-tools > .ch-gap, #ch-tools > .ch-gap ~ *) { display: none !important; }
 :root.in-dash:not(.dash-whole) label:has(> :is(#rx-rfg, #ft8-mode)) { display: none !important; }
 .dash-whole p.dash-only, .dash-whole #ft8-send > :not(.m-set), .dash-whole #ft8-send .m-set > div > :not(.ft8-pair:has(#ft8-call), #ft8-station) { display: none !important; }
@@ -1031,7 +1031,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   /* Radio: the waterfall has the page; Receive's controls stand under it while their key is on */
   :root.in-dash[data-look] body[data-view="operate/receive"] main#app.shell { grid-template: "dash dash dash" 0 "strip strip ptt" auto "scope scope scope" minmax(15rem, 1fr) "col col col" minmax(0, auto) "foot foot foot" 4.3125rem / 0 minmax(0, 1fr) auto; }
   :root.in-dash[data-look] body[data-view="operate/panel"] main#app.shell { grid-template: "dash dash dash" 0 "strip strip ptt" auto "col col col" minmax(0, 1fr) "foot foot foot" 4.3125rem / 0 minmax(0, 1fr) auto; }
-  .in-dash body[data-view="operate/panel"] #app .scope-col { display: none; }
+  .in-dash body[data-view="operate/panel"] #app .scope-col { display: none; } .in-dash #app #pn-keys button { min-height: 3.25rem; min-width: 3.25rem; }
   .in-dash body[data-view="operate/receive"].rx-open #app .view { display: flex; flex-wrap: wrap; gap: 0 var(--s4); padding-top: 0; } .in-dash body[data-view="operate/receive"] #app .view > section { flex: 1 1 24rem; min-width: 0; margin: 0; }
   .in-dash body[data-view="operate/receive"] #app .col { max-height: 45dvh; padding-block: 0; overflow-y: auto; }
   .in-dash body[data-view="operate/receive"]:not(.rx-open) #app .view { display: none; }

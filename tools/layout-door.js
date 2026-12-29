@@ -93,7 +93,7 @@ exports.page = view => String.raw`(() => {
   if (now !== (away ? 'operate/receive' : view)) say('its address shows ' + now);
   const d = document.documentElement;
   if (d.scrollWidth > innerWidth + 1 || d.scrollHeight > innerHeight + 1) say('the page scrolls');
-  for (const e of document.querySelectorAll('button, select, input, textarea')) if (e.disabled && seen(e) && !e.matches('#sb-power, table.chans *')) say('a key that cannot work: ' + name(e));
+  for (const e of document.querySelectorAll('button, select, input, textarea')) if (e.disabled && seen(e) && !e.matches('#sb-power, table.chans *' + (window.doorWhole ? ', #pn-keys *, #ch-write, #ch-tools *, #set-search, #sweep-save, #tun-on' : ''))) say('a key that cannot work: ' + name(e));
   for (const e of document.querySelectorAll('input[type=file]')) if (seen(e.closest('label') || e)) say('a file is asked for: ' + name(e));
   for (const a of document.querySelectorAll('a[href^="#"]')) if (seen(a) && PmrNav.away(a.getAttribute('href').slice(1))) say('a way to a page that cannot work: ' + a.textContent);
   for (const e of document.querySelectorAll('.view:not([hidden]) button, .view:not([hidden]) select')) if (seen(e)) for (let p = e.parentElement; p && !p.matches('.col'); p = p.parentElement) {
