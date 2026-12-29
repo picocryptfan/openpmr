@@ -46,6 +46,13 @@ jobs:
         working-directory: app
         run: cargo tauri build --bundles nsis,msi
 
+      # app/link/src/far/once.rs: a program with this mark could be paired from away
+      - name: No test build
+        shell: bash
+        run: |
+          test -s app/target/release/openpmr.exe
+          if grep -aqF 'OPENPMR ONE-TIME TEST BUILD, NOT TO BE GIVEN TO ANYBODY' app/target/release/openpmr.exe; then echo "this is a test build"; exit 1; fi
+
       - name: List the installers
         run: ls -l app/target/release/bundle/nsis app/target/release/bundle/msi
 

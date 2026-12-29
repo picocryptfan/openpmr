@@ -4,7 +4,8 @@
 //!
 //! Near means all of these: the other end has an address of a home network (192.168, 10, 172.16 to 172.31, 169.254) in
 //! the subnet of the card its connection came in on; that card is Ethernet or Wi-Fi hardware, which no VPN's card is;
-//! and the other end isn't this computer's gateway, since some routers put their own address on what they pass in, nor
+//! the other end lies beside such a card, with a hardware address in the system's list of neighbours, and not behind another
+//! computer or a router; and it isn't this computer's gateway, since some routers put their own address on what they pass in, nor
 //! this computer itself, where a program could be passing on a line from anywhere.
 use std::net::{IpAddr, Ipv4Addr, TcpStream};
 
@@ -19,12 +20,14 @@ struct Card {
     nets: Vec<(Ipv4Addr, u8)>,
 }
 
-/// What is known of a connection: this computer's cards and gateways, the card it came in on, and the other end.
+/// What is known of a connection: this computer's cards and gateways, the card it came in on, the other end, and whether
+/// that is a neighbour on a real card.
 struct Sight {
     cards: Vec<Card>,
     gateways: Vec<Ipv4Addr>,
     card: u32,
     peer: IpAddr,
+    beside: bool,
 }
 
 fn v4(ip: IpAddr) -> Option<Ipv4Addr> {
@@ -41,7 +44,7 @@ fn rule(s: &Sight) -> bool {
     let (Some(peer), Some(card)) = (v4(s.peer), s.cards.iter().find(|c| c.no == s.card)) else { return false };
     let mine = s.cards.iter().flat_map(|c| &c.nets).any(|n| n.0 == peer);
     // is_private leaves out 100.64.0.0/10, which private networks over the internet use, and so do providers
-    (peer.is_private() || peer.is_link_local()) && card.real && card.nets.iter().any(|n| within(peer, n.0, n.1)) && !s.gateways.contains(&peer) && !mine
+    (peer.is_private() || peer.is_link_local()) && s.beside && card.real && card.nets.iter().any(|n| within(peer, n.0, n.1)) && !s.gateways.contains(&peer) && !mine
 }
 
 /// At home: whether the device at the other end of `tcp`, a connection this computer took, is near.
@@ -53,7 +56,8 @@ pub fn near(tcp: &TcpStream) -> bool {
     }
     let Some((cards, gateways)) = system::cards() else { return false };
     let Some(card) = system::came_in_on(tcp, &cards) else { return false };
-    rule(&Sight { cards, gateways, card, peer })
+    let beside = system::beside(peer, &cards);
+    rule(&Sight { cards, gateways, card, peer, beside })
 }
 
 /// At the device, before it sends a code: whether the computer it reached is near, so that the person hears why it can't
@@ -69,7 +73,8 @@ pub fn reached(tcp: &TcpStream) -> bool {
     }
     let Some((cards, gateways)) = system::cards() else { return false };
     let Some(card) = with(&cards, me) else { return false };
-    rule(&Sight { cards, gateways, card, peer })
+    let beside = system::beside(peer, &cards);
+    rule(&Sight { cards, gateways, card, peer, beside })
 }
 
 /// The network card that leads out of the home without any VPN: real, with a gateway in one of its own subnets. The
@@ -115,10 +120,10 @@ fn at_home(cards: &[Card], gateways: &[Ipv4Addr], sent_from: Option<Ipv4Addr>) -
 
 #[cfg(target_os = "linux")]
 mod system {
-    use super::Card;
+    use super::{v4, Card};
     use std::ffi::CStr;
     use std::mem::{size_of, size_of_val, zeroed};
-    use std::net::{Ipv4Addr, TcpStream};
+    use std::net::{IpAddr, Ipv4Addr, TcpStream};
     use std::os::fd::AsRawFd;
     use std::path::Path;
 
@@ -190,6 +195,40 @@ mod system {
         Ok(())
     }
 
+    /// Whether the other end is a neighbour on a real card. Both ends of a TCP connection have had to find each other by
+    /// then, so a device on the same network is always on the list; a list that can't be read or is empty says no.
+    pub fn beside(peer: IpAddr, cards: &[Card]) -> bool {
+        let says = |f: &str| std::fs::read_to_string(f).unwrap_or_default();
+        listed(&says("/proc/net/arp"), peer, cards) && straight(&says("/proc/net/route"), peer)
+    }
+
+    /// From /proc/net/route (card, address, gateway, flags, .., mask): whether this computer's own way to the other end goes
+    /// over no gateway (flag 2) and isn't barred (flag 0x200). The list of neighbours keeps an address for hours after its
+    /// device has left, and it may lie behind another box by now.
+    pub fn straight(table: &str, peer: IpAddr) -> bool {
+        let Some(peer) = v4(peer).map(u32::from) else { return false };
+        let hex = |s: Option<&&str>| u32::from_str_radix(s?, 16).ok();
+        let way = |l: &str| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            let (to, flags, mask) = (u32::from_be(hex(f.get(1))?), hex(f.get(3))?, u32::from_be(hex(f.get(7))?));
+            (peer & mask == to).then_some((mask, flags & 0x202 == 0))
+        };
+        // of the ways that lead there the narrowest is taken; with two as narrow, both have to be straight
+        let ways: Vec<_> = table.lines().skip(1).filter_map(way).collect();
+        ways.iter().map(|w| w.0).max().is_some_and(|m| ways.iter().all(|w| w.0 != m || w.1))
+    }
+
+    /// From /proc/net/arp (address, type, flags, hardware address, mask, card): an Ethernet address that was found (flag 2).
+    /// An address behind another box has no line of its own there: the kernel looks for that box instead.
+    pub fn listed(table: &str, peer: IpAddr, cards: &[Card]) -> bool {
+        let no = |name: &str| std::ffi::CString::new(name).map_or(0, |n| unsafe { libc::if_nametoindex(n.as_ptr()) }); // SAFETY: a C string
+        let hex = |s: &str| u32::from_str_radix(s.trim_start_matches("0x"), 16).unwrap_or(0);
+        table.lines().skip(1).map(|l| l.split_whitespace().collect::<Vec<_>>()).any(|f| {
+            let &[ip, kind, flags, _, _, card] = f.as_slice() else { return false };
+            ip.parse().ok() == v4(peer) && hex(kind) == 1 && hex(flags) & 2 != 0 && cards.iter().any(|c| c.real && c.no == no(card))
+        })
+    }
+
     /// The card the connection's own packets came in on, as the kernel kept it, whichever of this computer's addresses
     /// they asked for: a VPN's far end that asks for the home network's address still came in on the VPN's card.
     pub fn came_in_on(tcp: &TcpStream, _: &[Card]) -> Option<u32> {
@@ -220,10 +259,10 @@ mod system {
 #[cfg(windows)]
 mod system {
     use super::{v4, with, Card};
-    use std::net::{Ipv4Addr, TcpStream};
+    use std::net::{IpAddr, Ipv4Addr, TcpStream};
     use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
     use windows_sys::Win32::NetworkManagement::IpHelper::*;
-    use windows_sys::Win32::Networking::WinSock::{setsockopt, AF_INET, IPPROTO_IP, IP_UNICAST_IF, SOCKADDR_IN, SOCKET, SOCKET_ADDRESS};
+    use windows_sys::Win32::Networking::WinSock::{setsockopt, NlnsProbe, AF_INET, IN_ADDR, IN_ADDR_0, IPPROTO_IP, IP_UNICAST_IF, SOCKADDR_IN, SOCKADDR_INET, SOCKET, SOCKET_ADDRESS};
 
     /// SAFETY: `a` is one the system filled.
     unsafe fn ip(a: &SOCKET_ADDRESS) -> Option<Ipv4Addr> {
@@ -288,6 +327,49 @@ mod system {
         if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
     }
 
+    /// Whether the other end is a neighbour on a real card, by the system's list: a hardware address that was found (the
+    /// states from Probe up; before it are Unreachable and Incomplete). A list that can't be read says no.
+    pub fn beside(peer: IpAddr, cards: &[Card]) -> bool {
+        let Some(peer) = v4(peer) else { return false };
+        let mut list: *mut MIB_IPNET_TABLE2 = std::ptr::null_mut();
+        // SAFETY: the system fills `list` with NumEntries rows of the family asked for, read before FreeMibTable.
+        unsafe {
+            if GetIpNetTable2(AF_INET, &mut list) != ERROR_SUCCESS || list.is_null() {
+                return false;
+            }
+            let rows = std::slice::from_raw_parts(std::ptr::addr_of!((*list).Table).cast::<MIB_IPNET_ROW2>(), (*list).NumEntries as usize);
+            let found = rows.iter().any(|r| {
+                Ipv4Addr::from(u32::from_be(r.Address.Ipv4.sin_addr.S_un.S_addr)) == peer
+                    && r.State >= NlnsProbe
+                    && r.PhysicalAddressLength == 6
+                    && r.PhysicalAddress[..6] != [0; 6]
+                    && cards.iter().any(|c| c.real && c.no == r.InterfaceIndex)
+            });
+            FreeMibTable(list.cast());
+            found && straight(peer)
+        }
+    }
+
+    /// Whether this computer's own way to the other end goes over no gateway: the next hop is all zeros then. The list of
+    /// neighbours may keep an address whose device has left. What the system doesn't say counts as no.
+    fn straight(peer: Ipv4Addr) -> bool {
+        let to = SOCKADDR_INET {
+            Ipv4: SOCKADDR_IN {
+                sin_family: AF_INET,
+                sin_port: 0,
+                sin_addr: IN_ADDR { S_un: IN_ADDR_0 { S_addr: u32::from(peer).to_be() } },
+                sin_zero: [0; 8],
+            },
+        };
+        let (mut way, mut from) = (MIB_IPFORWARD_ROW2::default(), SOCKADDR_INET::default());
+        // SAFETY: it reads `to` and fills the other two; a next hop of family AF_INET is a SOCKADDR_IN.
+        unsafe {
+            GetBestRoute2(std::ptr::null(), 0, std::ptr::null(), &to, 0, &mut way, &mut from) == ERROR_SUCCESS
+                && way.NextHop.si_family == AF_INET
+                && way.NextHop.Ipv4.sin_addr.S_un.S_addr == 0
+        }
+    }
+
     /// The card that has the address the connection asked for, which is the one it came in on unless this computer passes
     /// packets on; so the way back to the other end must lie over that card too.
     pub fn came_in_on(tcp: &TcpStream, cards: &[Card]) -> Option<u32> {
@@ -304,7 +386,8 @@ mod system {
 #[cfg(not(any(target_os = "linux", windows)))]
 mod system {
     use super::Card;
-    use std::net::{Ipv4Addr, TcpStream};
+    use std::net::{IpAddr, Ipv4Addr, TcpStream};
+    pub fn beside(_: IpAddr, _: &[Card]) -> bool { false }
     pub fn cards() -> Option<(Vec<Card>, Vec<Ipv4Addr>)> { None }
     pub fn keep_to(_: &std::net::UdpSocket, _: u32) -> std::io::Result<()> { Err(std::io::ErrorKind::Unsupported.into()) }
     pub fn came_in_on(_: &TcpStream, _: &[Card]) -> Option<u32> { None }

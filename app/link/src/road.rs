@@ -64,6 +64,16 @@ fn ticks(hub: &Arc<Hub>, stop: &Arc<AtomicBool>) -> Result<(), String> {
 /// The radio on this computer's cable. RTS then DTR are set before any byte (the RTS rule, docs/protocol.md §6.5). A
 /// pseudo-terminal, which is what a simulated radio has on Linux, has neither line.
 pub fn cable(path: &str, baud: u32, dtr: bool, rts: bool) -> Result<Road, String> {
+    // The test from away never has a real radio here, whatever is typed: a pretended one is a pseudo-terminal. Its home may
+    // have one, by real.rs alone.
+    #[cfg(feature = "away-test")]
+    if !std::fs::canonicalize(path).map_or(false, |p| p.starts_with("/dev/pts")) {
+        return Err(format!("{path}: this test build opens no real radio"));
+    }
+    wire(path, baud, dtr, rts, |_| true)
+}
+/// `passes`: whether a frame may go to the radio at all.
+pub(crate) fn wire(path: &str, baud: u32, dtr: bool, rts: bool, passes: fn(&[u8]) -> bool) -> Result<Road, String> {
     let mut port = serialport::new(path, baud).timeout(Duration::from_millis(100)).open().map_err(|e| format!("{path}: {e}"))?;
     if !path.starts_with("/dev/pts/") {
         port.write_request_to_send(rts).map_err(|e| format!("{path}: RTS: {e}"))?;
@@ -74,6 +84,9 @@ pub fn cable(path: &str, baud: u32, dtr: bool, rts: bool) -> Result<Road, String
     let w = port.clone();
     let hub = Hub::new(
         Box::new(move |b: &[u8]| {
+            if !passes(b) {
+                return true;
+            }
             let mut p = lock(&w);
             p.write_all(b).and_then(|_| p.flush()).is_ok()
         }),
@@ -135,7 +148,7 @@ fn places(address: &str) -> Result<Vec<SocketAddr>, Fault> {
 fn private(address: &str) -> Result<Vec<SocketAddr>, Fault> {
     let near: Vec<SocketAddr> = places(address)?.into_iter().filter(|a| lan(a.ip())).collect();
     if near.is_empty() {
-        return Err(never("That address is on the open internet. Use the home network's own, or that of a private network between your devices."));
+        return Err(never(OPEN));
     }
     Ok(near)
 }
@@ -177,14 +190,21 @@ pub(crate) fn first_of(l: Vec<SocketAddr>, pin: &str, own: &Own, dial: &dyn Fn(&
 /// An error in TLS or after it, in words.
 pub(crate) fn after_knock(e: String) -> Fault {
     if e.contains("pin mismatch") {
-        never("Another computer answers at that address than the one this device was paired with. Pair again if it is yours.")
+        never(ANOTHER)
     } else if e.contains("fatal alert") {
-        never(UNKNOWN)
+        never(if e.starts_with(crate::remote::SHOWN) { UNKNOWN } else { STRANGER })
     } else {
         later("The line broke while connecting.")
     }
 }
-const UNKNOWN: &str = "The computer at home doesn't know this device, or has removed it. Pair it with a new code.";
+const ANOTHER: &str = "Another computer answers at that address than the one this device was paired with. Pair again if it is yours.";
+/// It broke off before it had shown who it is.
+const STRANGER: &str = "The computer that answers at that address refuses the connection and doesn't show that it is yours. Is the address right?";
+const OPEN: &str = "That address is on the open internet. Use the home network's own, or that of a private network between your devices.";
+/// Whether it only says who is at home's address here. On another network that is somebody else, or a name leads elsewhere.
+pub(crate) fn elsewhere(f: &Fault) -> bool { [ANOTHER, STRANGER, OPEN].contains(&f.why.as_str()) }
+/// Said by the computer with the right pin alone.
+pub(crate) const UNKNOWN: &str = "The computer at home doesn't know this device, or has removed it. Pair it at home, with a new code.";
 
 /// The home end's last word (`remote::Answer::why`).
 pub fn last_word(why: &str) -> Fault {

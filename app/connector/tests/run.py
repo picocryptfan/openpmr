@@ -3,6 +3,8 @@
 
     python3 run.py CONNECTOR HOME-TEST [--check CHECK.PY] [--only WORD] [--net] [--ears WORK]
 
+--net needs the program `openssl` as well: without it the run ends at once and says so.
+
 CONNECTOR is the built program: `cargo build -p openpmr-connector` in app/. HOME-TEST is the link's test program, which
 `cargo test -p openpmr-link --no-run` builds and names (its place differs by cargo's version); its ignored test
 `road::tests::home_end` plays the computer at home. Neither needs Tauri or a web view. CHECK.PY is tools/radio-connector/check.py. The line goes over Road, a
@@ -261,6 +263,8 @@ def line_works(a):
         c.ask(type="want", list=["meter", {"stream": "spectrum", "points": 200, "per_second": 10}, "heard", "supply"])
         for kind in ("meter", "spectrum", "heard", "supply"):
             r.ok(bool(c.wait(lambda m, k=kind: m["type"] == k)), f"{kind} comes over the line")
+        first = [m["hz"] for _, m in list(c.got) if m["type"] == "state"][:3]
+        r.ok(bool(first) and all(first), f"no state before the radio has said where it is: {first}")
         t0 = time.monotonic()
         time.sleep(4)
         rows = sum(1 for at, m in list(c.got) if m["type"] == "spectrum" and at > t0)
@@ -480,6 +484,12 @@ def codes(a):
     with Row("codes and addresses", a) as r:
         c = r.talk("")
         r.ok("isn't paired" in c.radio(False)["why"] and c.p.wait(5) == 0, "without a code it says how to pair")
+        if "ONE-TIME TEST BUILD" in subprocess.run([a.connector, "--version"], capture_output=True, text=True).stdout:
+            c = r.talk("A" * 111)               # a one-time text that lost a letter (link/src/far/once.rs)
+            ended = c.p.wait(5)
+            time.sleep(0.3)
+            said = [m["type"] for _, m in list(c.got) if "isn't whole" in json.dumps(m)]
+            r.ok(ended == 0 and said == ["note"], f"a one-time text that isn't whole is said so once: {said}")
         code = r.home.do("code")
         wrong = f"{(int(code) + 1) % 10**8:08}"
         c = r.talk(wrong)
@@ -860,6 +870,8 @@ if __name__ == "__main__":
     q.add_argument("--seconds", type=float, default=40)
     args = q.parse_args()
     args.connector = str(pathlib.Path(args.connector).resolve())
+    if args.net and not shutil.which("openssl"):
+        sys.exit("Nothing was run: --net needs the program openssl, which isn't on this computer. Install it, or leave --net out.")
     for case in CASES:
         if not args.only or args.only in case.__name__:
             case(args)

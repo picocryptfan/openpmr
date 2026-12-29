@@ -47,12 +47,15 @@ trap 'podman rm -f -t 5 "$name" >/dev/null 2>&1 || true' EXIT
 nice -n 10 "$ROOT/tools/capped.sh" 8G podman run --rm --init --name "$name" --memory=8g --memory-swap=8g \
   -v "$ROOT/app:/src/app:ro" -v "$ROOT/web:/src/web:ro" -v "$ROOT/tools/test-images.txt:/src/tools/test-images.txt:ro" \
   -v "$CACHE/registry:/opt/cargo/registry" -v "$CACHE/target:/target" -v "$CACHE:/cache" -v "$OUT:/out" \
-  -e CARGO_TARGET_DIR=/target "$IMG" bash -c '
+  -e CARGO_TARGET_DIR=/target -e MARK='OPENPMR ONE-TIME TEST BUILD, NOT TO BE GIVEN TO ANYBODY' "$IMG" bash -c '
     set -euo pipefail
     rm -rf /build && mkdir -p /build && cp -a /src/app /src/web /src/tools /build/
     rm -rf /build/app/target /target/release/bundle
     cd /build/app && { cargo tauri build > /cache/build.log 2>&1 || { tail -30 /cache/build.log; exit 1; }; }
     grep -E "Finished|Built application|Bundling .*(deb|AppImage)" /cache/build.log || true
+    # app/link/src/far/once.rs: a program with this mark could be paired from away
+    test -s /target/release/openpmr
+    if grep -aqF "$MARK" /target/release/openpmr; then echo "this is a test build"; exit 1; fi
     test -n "$(ls /target/release/bundle/deb/*.deb /target/release/bundle/appimage/*.AppImage 2>/dev/null)"
     cp /target/release/bundle/deb/*.deb /target/release/bundle/appimage/*.AppImage /out/'
 echo "packages in $OUT:"

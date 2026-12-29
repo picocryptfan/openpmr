@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::io::{self, IoSliceMut};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{ready, Context, Poll};
 use std::time::{Duration, Instant};
@@ -24,9 +25,13 @@ pub const PATIENCE: Duration = Duration::from_secs(4);
 const ANSWER: usize = 1500;
 /// What the call's code has not read yet, at most.
 const EVENTS: usize = 128;
+/// WSAENETRESET: at the next read Windows says that a packet sent before passed its last router, as every short one does.
+const NET_RESET: i32 = 10052;
+/// So many such errors with nothing between them, not even an empty read, are the socket's own.
+const FAULTS: u32 = 1000;
 /// How many routers a short packet passes: the home's own, and a second one behind it. It ends at the next, in the
 /// provider's network, long before the other end's router.
-const SHORT: u32 = 3;
+pub(super) const SHORT: u32 = 3;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
@@ -74,6 +79,7 @@ enum Verdict {
 
 impl Table {
     /// One look at the table a packet.
+    /// `heard` is set by a word alone: anybody can make up a packet with QUIC's bit and the other end's address.
     fn judge(&mut self, from: SocketAddr, b: &[u8], now: Instant) -> Verdict {
         let SocketAddr::V4(v4) = from else { return Verdict::Drop };
         if b.first() == Some(&b'd') {
@@ -90,7 +96,6 @@ impl Table {
         }
         // QUIC sets this bit in every packet (neither end greases it, quic.rs)
         if b.first().map_or(false, |x| x & 0x40 != 0) {
-            here.for_each(|g| g.heard = Some(now));
             return Verdict::Quic;
         }
         if b.len() == WORD {
@@ -118,6 +123,8 @@ pub struct Door {
     full: u32,
     table: Mutex<Table>,
     events: mpsc::Sender<Event>,
+    /// Errors passed over since the last read that was none.
+    faults: AtomicU32,
 }
 impl std::fmt::Debug for Door {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Door") }
@@ -140,7 +147,7 @@ impl Door {
     pub fn around(s: std::net::UdpSocket) -> io::Result<(Arc<Door>, mpsc::Receiver<Event>)> {
         let (raw, full) = (s.try_clone()?, s.ttl()?);
         let (events, rx) = mpsc::channel(EVENTS);
-        Ok((Arc::new(Door { inner: TokioRuntime.wrap_udp_socket(s)?, raw, full, table: Mutex::default(), events }), rx))
+        Ok((Arc::new(Door { inner: TokioRuntime.wrap_udp_socket(s)?, raw, full, table: Mutex::default(), events, faults: AtomicU32::new(0) }), rx))
     }
 
     /// Lets the pair's other end in from `places` for `life`, or for as long as its line stands (None). False when 16
@@ -163,7 +170,7 @@ impl Door {
         let now = Instant::now();
         lock(&self.table).guests.iter().filter(|g| g.in_time(now) && g.places.iter().any(|p| p.has(from))).map(|g| g.key.clone()).collect()
     }
-    /// How long ago the pair's other end was last heard.
+    /// How long ago the pair's other end last said a word.
     pub fn quiet(&self, key: &str) -> Option<Duration> { lock(&self.table).guests.iter().find(|g| g.key == key)?.heard.map(|t| t.elapsed()) }
     pub fn dropped(&self) -> u64 { lock(&self.table).dropped }
 
@@ -232,7 +239,21 @@ impl AsyncUdpSocket for Door {
     fn poll_recv(&self, cx: &mut Context, bufs: &mut [IoSliceMut<'_>], meta: &mut [RecvMeta]) -> Poll<io::Result<usize>> {
         // a flood gives the other tasks their turn after so many reads
         for _ in 0..32 {
-            let n = ready!(self.inner.poll_recv(cx, bufs, meta))?;
+            let r = self.inner.poll_recv(cx, bufs, meta);
+            let n = match r {
+                // about one packet sent before, not about this socket: QUIC would take the second for its end
+                Poll::Ready(Err(e)) if e.kind() == io::ErrorKind::ConnectionReset || e.raw_os_error() == Some(NET_RESET) => {
+                    if self.faults.fetch_add(1, Ordering::Relaxed) < FAULTS {
+                        continue;
+                    }
+                    // one that stays; by its own name QUIC would read on and on without a pause
+                    return Poll::Ready(Err(io::Error::other(e)));
+                }
+                r => {
+                    self.faults.store(0, Ordering::Relaxed);
+                    ready!(r)?
+                }
+            };
             let mut kept = 0;
             for i in 0..n {
                 if self.sort(&mut bufs[i], &mut meta[i]) {

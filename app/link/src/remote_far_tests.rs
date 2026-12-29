@@ -81,7 +81,7 @@ fn a_pairing_hands_the_secret_and_remove_ends_everything() {
     assert_eq!(p.tick(), Some(true));
     let mut l = p.call().unwrap();
     let r = p.talk(&mut l);
-    assert!(p.r.status(&p.h.0).unwrap().devices[0].here);
+    assert!(p.r.status(&p.h.0).unwrap().devices[0].here && p.r.status(&p.h.0).unwrap().devices[0].far, "and the page says from where");
     p.press(|r, d| r.remove(d, &p.who())).unwrap();
     assert!(book(&p.h, DEVICES).is_empty(), "its secret is gone when the press returns");
     assert!(is_over(r));
@@ -198,6 +198,16 @@ fn the_addresses_at_home_come_first_and_then_the_line_from_away() {
     assert!(r.away && steps.len() == 2 && steps[1].1 == Step::Away(device::longest()) && steps[1].0 < 1.0, "{steps:?}");
     assert!(p.r.status(&p.h.0).unwrap().devices[0].here, "the link inside is past its hello");
     closed(r);
+    // paired by a text, it has no address at home: nobody is told of a look there
+    let (r, steps, _) = p.reach("", &Stop::default());
+    let r = r.unwrap_or_else(|f| panic!("{f:?}"));
+    assert!(r.away && steps == [(steps[0].0, Step::Away(device::longest()))], "{steps:?}");
+    closed(r);
+    let told = |who: &str| std::fs::read_to_string(if who == "home" { &p.h.0 } else { &p.d.0 }.join(crate::far::tries::FILE)).unwrap();
+    for who in ["home", "device"] {
+        let l = told(who);
+        assert!(l.lines().count() == 2 && l.lines().all(|l| l.contains("; a line after ")) && !l.contains("127.0"), "{who}: {l}");
+    }
     // somebody there who says nothing: 1.5 s ahead, no more
     let mute = TcpListener::bind("127.0.0.1:0").unwrap();
     let (r, steps, _) = p.reach(&mute.local_addr().unwrap().to_string(), &Stop::default());
@@ -334,6 +344,32 @@ fn tries_in_a_row_ask_the_public_network_less_often() {
     assert_eq!(steps.get(), n + 1, "and so does a person");
 }
 
+/// The nodes known from before are silent, as they are without a network: that try is none of the five.
+#[test]
+fn a_try_that_no_lookup_node_answered_does_not_count() {
+    ON_HERE.set(true);
+    let d = Dir::new();
+    let own = Own::load(Some(&d.0)).unwrap();
+    let h = road::Home { name: "House".into(), address: nobody(), pin: "ab".repeat(32), code: String::new() };
+    let silent: Vec<std::net::UdpSocket> = (0..4).map(|_| std::net::UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+    let known = silent.iter().map(|s| if let std::net::SocketAddr::V4(a) = s.local_addr().unwrap() { a } else { unreachable!() });
+    let mut b = FarBook::load(&d.0, HOMES).unwrap();
+    b.put(Pair::new(&h.pin).unwrap()).unwrap();
+    b.keep_known(known).unwrap();
+    let (pace, steps, stop) = (reach::Pace::default(), std::cell::Cell::new(0), Stop::default());
+    let go = |stopped: bool| {
+        stop.store(stopped, Ordering::SeqCst); // a stopped try is over at once, and counts
+        let f = why(pace.reach(&h, &own, &d.0, &stop, &|s| if stopped || matches!(s, Step::Away(_)) { steps.set(steps.get() + 1) }));
+        (f.why, steps.get())
+    };
+    for i in 1..=4 {
+        assert_eq!(go(true), ("Stopped.".to_string(), i));
+    }
+    assert_eq!(go(false), (reach::NO_LOOKUP.to_string(), 5));
+    assert_eq!(go(true), ("Stopped.".to_string(), 6), "the fifth that counts is still to come");
+    assert_eq!(go(true).1, 6, "and after it the lookup network rests");
+}
+
 #[test]
 fn a_pairing_that_could_not_keep_its_secret_says_so_at_both_ends() {
     let p = Pairing::new();
@@ -385,6 +421,7 @@ fn the_page_gets_the_refusals_and_the_tick_round_a_vpn() {
 
 /// `FAR` false, as every program is: the files of this road lie there and can't be read, and nobody notices.
 #[test]
+#[cfg(not(feature = "away-test"))] // there the road is on
 fn switched_off_nothing_of_it_is_read_said_or_shown() {
     ON_HERE.set(false);
     let (h, d, rig, r) = (Dir::new(), Dir::new(), Rig::new(), Remotes::default());
@@ -410,4 +447,180 @@ fn switched_off_nothing_of_it_is_read_said_or_shown() {
     for (at, name) in [(&h, DEVICES), (&d, HOMES)] {
         assert_eq!(std::fs::read_to_string(at.0.join(name)).unwrap(), "not a list");
     }
+}
+
+/// The device forgets the home while its line stands: does the secret stay gone?
+#[test]
+fn a_forgotten_homes_secret_stays_forgotten() {
+    let p = Pairing::new();
+    p.r.away(&p.h.0, &p.who(), true).unwrap();
+    let mut l = p.call().unwrap();
+    let r = p.talk(&mut l);
+    crate::road::forget_home(&p.d.0, "any").unwrap();
+    assert!(book(&p.d, HOMES).is_empty(), "gone when the press returns");
+    r.close();
+    l.over();
+    std::thread::sleep(Duration::from_millis(1500));
+    let back = book(&p.d, HOMES).len();
+    println!("forgotten: {back} secrets in the file after the line ended");
+    assert_eq!(back, 0);
+}
+
+/// Paired anew at home while a call with the old secret still runs by itself: the call goes out again after that, and
+/// writes its number.
+#[test]
+fn a_new_secret_survives_a_running_call() {
+    let p = Pairing::new();
+    let (dir, pin, own) = (p.d.0.clone(), p.pin.clone(), p.own.clone());
+    // the tick is off, so nobody answers
+    let call = std::thread::spawn(move || device::call(&crate::far::for_a_test(), &dir, &pin, &own, Duration::ZERO).is_ok());
+    let t0 = Instant::now();
+    while book(&p.d, HOMES)[0].sent == 0 {
+        assert!(t0.elapsed() < Duration::from_secs(25), "the call never went out");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    p.pair();
+    assert!(!call.join().unwrap());
+    let (d, h) = (book(&p.d, HOMES), book(&p.h, DEVICES));
+    assert!(d[0].secret == h[0].secret, "the old secret came back");
+    assert_eq!(d[0].sent, 0, "nor does the old call count its numbers there");
+}
+
+/// "Cut them off" and a device that hasn't been here for a long time: it stays on the list, and its tick goes off.
+#[test]
+fn cutting_off_takes_the_tick_off_every_device() {
+    let p = Pairing::new();
+    p.r.away(&p.h.0, &p.who(), true).unwrap();
+    drop(p.call().unwrap()); // the home is in the lookup network by now, and can say so
+    // the pairing's own line is over, and that was long ago
+    let t0 = Instant::now();
+    while p.r.status(&p.h.0).unwrap().devices[0].here {
+        assert!(t0.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    lock(&p.r.store(&p.h.0).unwrap()).book.devices[0].seen_s = 1;
+    p.press(|r, d| r.cut(d)).unwrap();
+    let d = p.r.status(&p.h.0).unwrap().devices;
+    assert!(!d[0].rec.cut, "here long ago: not among those that are cut off");
+    assert_eq!((p.tick(), book(&p.h, DEVICES)[0].away), (Some(false), false));
+    assert_eq!(p.call().map(|_| ()), Err(No::Said(Say::Off)));
+    p.r.away(&p.h.0, &p.who(), true).unwrap();
+    assert!(p.call().is_ok(), "ticked again, it gets in as before");
+}
+
+/// The app at home was only started again, or the device was removed: the way from away must not hide either.
+#[test]
+fn while_it_looks_from_away_the_home_at_its_address_is_heard() {
+    let p = Pairing::new(); // without the tick nobody answers from away
+    let (at, home) = (nobody(), p.here());
+    let a2 = at.clone();
+    let opens = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(4));
+        let l = TcpListener::bind(a2).unwrap();
+        let (a, _) = l.accept().unwrap();
+        let b = std::net::TcpStream::connect(home).unwrap();
+        let (mut a2, mut b2) = (a.try_clone().unwrap(), b.try_clone().unwrap());
+        let (mut a, mut b) = (a, b);
+        std::thread::spawn(move || { let _ = std::io::copy(&mut a, &mut b); let _ = b.shutdown(std::net::Shutdown::Both); });
+        std::thread::spawn(move || { let _ = std::io::copy(&mut b2, &mut a2); let _ = a2.shutdown(std::net::Shutdown::Both); });
+    });
+    let (r, steps, took) = p.reach(&at, &Stop::default());
+    let r = r.unwrap_or_else(|f| panic!("{f:?}"));
+    assert!(!r.away && steps.len() == 2 && (4.0..9.0).contains(&took), "{took} s, {steps:?}");
+    opens.join().unwrap();
+    closed(r);
+    p.r.remove(&p.h.0, &p.who()).unwrap();
+    let (r, steps, took) = p.reach(&p.here(), &Stop::default());
+    let f = why(r);
+    assert!(!f.again && f.why.contains("doesn't know this device") && took < 1.5 && steps.len() == 1, "{f:?} after {took} s, {steps:?}");
+}
+
+/// Somewhere else another computer may have home's address: one that breaks off, or another person's OpenPMR. While the
+/// public lookup network rests only that address is tried, and nobody there may end the tries.
+#[test]
+fn a_stranger_at_homes_address_does_not_end_the_tries() {
+    let p = Pairing::ticked();
+    p.r.away(&p.h.0, &p.who(), false).unwrap();
+    let other = Pairing::new();
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let breaks_off = l.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        while let Ok((mut t, _)) = l.accept() {
+            let _ = std::io::Read::read(&mut t, &mut [0; 2000]);
+            let _ = std::io::Write::write_all(&mut t, &[21, 3, 3, 0, 2, 2, 40]);
+        }
+    });
+    let mut said = Vec::new();
+    for at in [breaks_off, other.here()] {
+        let (pace, stop) = (reach::Pace::default(), Stop::default());
+        stop.store(true, Ordering::SeqCst); // each try is over at once
+        for _ in 0..5 {
+            let _ = pace.reach(&p.at(&nobody()), &p.own, &p.d.0, &stop, &|_| ()).map(closed);
+        }
+        stop.store(false, Ordering::SeqCst);
+        let t0 = Instant::now();
+        let f = why(pace.reach(&p.at(&at), &p.own, &p.d.0, &stop, &|_| ()));
+        assert!(t0.elapsed() < Duration::from_secs(8), "the lookup network rests");
+        said.push(f.again);
+    }
+    assert_eq!(said, [true, true], "it goes on by itself");
+    // home itself still has the last word
+    p.r.remove(&p.h.0, &p.who()).unwrap();
+    let (pace, stop) = (reach::Pace::default(), Stop::default());
+    stop.store(true, Ordering::SeqCst);
+    for _ in 0..5 {
+        let _ = pace.reach(&p.at(&nobody()), &p.own, &p.d.0, &stop, &|_| ()).map(closed);
+    }
+    let f = why(pace.reach(&p.at(&p.here()), &p.own, &p.d.0, &Stop::default(), &|_| ()));
+    assert!(!f.again && f.why == road::UNKNOWN, "{f:?}");
+}
+
+/// Somebody between the two passes the handshake on, and then says "no" in home's place, not encrypted as he hasn't the key.
+#[test]
+fn nobody_in_between_can_say_homes_last_word() {
+    use std::io::{Read, Write};
+    let p = Pairing::ticked();
+    let (l, home) = (TcpListener::bind("127.0.0.1:0").unwrap(), p.here());
+    let at = l.local_addr().unwrap().to_string();
+    let th = std::thread::spawn(move || {
+        let (mut a, _) = l.accept().unwrap();
+        let mut b = std::net::TcpStream::connect(home).unwrap();
+        let mut x = [0; 9000];
+        let n = a.read(&mut x).unwrap();
+        b.write_all(&x[..n]).unwrap();
+        b.set_read_timeout(Some(Duration::from_millis(400))).unwrap();
+        let mut from_home = 0;
+        while let Ok(n @ 1..) = b.read(&mut x) {
+            from_home += n;
+            a.write_all(&x[..n]).unwrap();
+        }
+        let n = a.read(&mut x).unwrap(); // its last handshake message, which home never gets
+        a.write_all(&[21, 3, 3, 0, 2, 2, 48]).unwrap(); // "unknown_ca", as home's own refusal reads
+        let _ = a.read(&mut x);
+        (from_home, n)
+    });
+    let f = road::line(&at, &p.pin, &p.own).err().expect("no line");
+    let (from_home, n) = th.join().unwrap();
+    assert!(from_home > 300 && n > 100 && f.again && f.why != road::UNKNOWN, "{f:?}");
+}
+
+/// Somewhere else a computer at home's address begins to answer and then says one byte at a time.
+#[test]
+fn a_stranger_who_says_one_byte_at_a_time_does_not_hold_the_device() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        let (mut t, _) = l.accept().unwrap();
+        let _ = std::io::Read::read(&mut t, &mut [0; 2000]);
+        let _ = std::io::Write::write_all(&mut t, &[22, 3, 3, 64, 0]); // a handshake message of 16 kB begins
+        for _ in 0..60 {
+            if std::io::Write::write_all(&mut t, &[2]).is_err() { return; }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+    let d = Dir::new();
+    let own = Own::load(Some(&d.0)).unwrap();
+    let t0 = Instant::now();
+    let f = road::line(&at, &"ab".repeat(32), &own).err().expect("no line");
+    assert!(f.again && t0.elapsed() < Duration::from_secs(12), "{:?}", t0.elapsed());
 }

@@ -696,6 +696,7 @@ dependencies = [
  "rand_core 0.6.4",
  "rustc_version",
  "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -2254,8 +2255,6 @@ dependencies = [
 [[package]]
 name = "mainline"
 version = "8.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43e632c9dd114af78fdccb1169f01b89ccc10590df11e55f07cc56c857537de6"
 dependencies = [
  "crc",
  "document-features",
@@ -2684,6 +2683,7 @@ dependencies = [
 name = "openpmr-link"
 version = "0.1.0"
 dependencies = [
+ "curve25519-dalek 4.1.4",
  "futures-core",
  "libc",
  "mainline",

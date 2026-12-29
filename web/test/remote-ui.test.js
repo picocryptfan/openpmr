@@ -222,13 +222,13 @@ test('from away: the way round a VPN is offered only when the app names one, and
   await tick();
   const box = p.els['remote-away'], t = find(box, 'Go round the VPN').kids[0];
   assert.equal(t.checked, false);
-  for (const re of [/two things go round the VPN/, /the connection with your own devices from away, and the questions that find the way for it/, /see your own internet address, not the VPN's/,
+  for (const re of [/two things go round the VPN/, /the connection with your own devices from away, and the questions that find the way for it/, /see your own internet address beside the VPN's/,
     /Everything else stays in the VPN/, /blocks all other ways out is left alone/]) assert.match(texts(box), re);
   t.checked = true;
   await t.on.change();
   assert.deepEqual(p.calls.at(-1), ['remote_round', { on: true }]);
   assert.equal(find(box, 'Go round the VPN').kids[0].checked, true);
-  for (const [round, re] of [['blocked', /can't connect from away while the VPN is on/], ['past', /goes round the VPN\./], ['nohelp', /didn't help/], ['nocard', /No way round the VPN was found/]]) {
+  for (const [round, re] of [['blocked', /can't connect from away while the VPN is on/], ['past', /goes round the VPN\./], ['nohelp', /didn't help/], ['nocard', /No way round the VPN was found/], ['nosocket', /couldn't open a network connection/]]) {
     st = { ...st, devices: [{ ...tablet, away: true, round }] };
     p.timers.pop()[0]();
     await tick();
@@ -238,6 +238,33 @@ test('from away: the way round a VPN is offered only when the app names one, and
 
 test('from away: a pairing that could not be saved for it says so', () => {
   assert.match(R.codeText({ ...off, code_fate: 'half' }), /^Paired, for this home network only: .*could not be saved, here or on the device.*Make room, then pair it again/);
+});
+
+test('with no card to pair over there is no address and no code, but what to do', async () => {
+  let st = { ...off, on: true, address: '192.0.2.7', code: '12345678', code_s: 200, no_card: true };
+  assert.match(R.stateText(st), /^On, port 7171\. The devices listed here still get in, and no new one can pair now\.$/);
+  assert.match(R.codeText(st), /^No new device can be added now: .*Connect it to your Wi-Fi, or plug in a network cable\./);
+  assert.doesNotMatch(R.stateText(st) + R.codeText(st), /1234|192\.0/);
+  assert.equal(R.codeText({ ...st, on: false, code: '' }), '', 'off: nothing to say');
+  const p = page(() => st), key = p.els['remote-code-make'];
+  await tick();
+  assert.deepEqual([key.disabled, key.textContent, p.els['remote-code'].hidden], [false, 'Put the code away', false]);
+  st = { ...st, code: '' };
+  p.timers.pop()[0]();
+  await tick();
+  assert.deepEqual([key.disabled, p.els['remote-code'].hidden], [true, false], 'no new code is made for nothing');
+  st = { ...st, no_card: false };
+  p.timers.pop()[0]();
+  await tick();
+  assert.deepEqual([key.disabled, p.els['remote-code'].hidden], [false, true]);
+});
+
+test('the page says when others hold the places for a new connection', () => {
+  const on = { ...off, on: true, address: '192.168.1.10' };
+  assert.doesNotMatch(R.stateText(on), /hold all/);
+  assert.match(R.stateText({ ...on, full: 'far' }), /^On, at 192.*outside this home network.*hold all the places.*Pairing at home still works.*in a minute\.$/);
+  assert.match(R.stateText({ ...on, full: 'all' }), /^On, at 192.*hold all the places for new ones, so a new device may be turned away/);
+  assert.match(R.stateText({ ...on, no_card: true, full: 'far' }), /no new one can pair now\. Connections from outside/);
 });
 
 test('what went wrong is said, and an older look never undoes a press', async () => {
@@ -251,7 +278,7 @@ test('what went wrong is said, and an older look never undoes a press', async ()
   for (const [fate, re] of [['used', /^Paired/], ['wrong', /somebody else on this network may have tried it/], ['old', /ran out/], ['far', /ran out.*same home network to pair/], ['', /^$/]]) assert.match(R.codeText({ ...off, code_fate: fate }), re);
   const open = { ...off, on: true, code: '12345678', code_s: 200 };
   assert.match(R.codeText(open), /with both devices on this home network\.$/);
-  assert.match(R.codeText({ ...open, code_far: true }), /1234 5678.*was refused.*no VPN/);
+  assert.match(R.codeText({ ...open, code_far: true }), /1234 5678.*was refused.*If it wasn't yours, nothing got in\..*no VPN/);
   let slow;
   const els = Object.fromEntries(IDS.map(i => [i, el(i)]));
   R.setup({ getElementById: i => els[i], createElement: el },
@@ -261,4 +288,34 @@ test('what went wrong is said, and an older look never undoes a press', async ()
   slow(off);
   await tick();
   assert.equal(els['remote-on'].checked, true);
+});
+
+test('from away: how long this computer stays reachable, with its end, and what always means', async () => {
+  let st = { ...off, on: true, away: 'ready', stay: { hours: 24, until: 0, on: false }, devices: [tablet] };
+  const p = page((cmd, a) => {
+    if (cmd === 'remote_stay') st = { ...st, stay: { hours: a.hours, until: a.hours ? 1798560000 : 0, on: true } };
+    return st;
+  });
+  await tick();
+  const box = p.els['remote-away'], pick = () => find(box, 'Stay reachable from away').kids.find(k => k.tag === 'select');
+  assert.deepEqual([pick().value, pick().kids.map(k => k.textContent)], ['24', ['6 hours', '24 hours', '7 days', 'Always']]);
+  assert.match(texts(box), /begins when you tick the first device/);
+  pick().value = '168';
+  await pick().on.change();
+  await tick();
+  assert.deepEqual(p.calls.at(-1), ['remote_stay', { hours: 168 }]);
+  assert.match(texts(box), /Until .* as often as they like/);
+  pick().value = '0';
+  await pick().on.change();
+  await tick();
+  assert.match(texts(box), /Always means until you change it here.*restarted/);
+});
+
+test('a device that is there from away is told from one at home, and what to do about a lost one', async () => {
+  const p = page(() => ({ ...off, on: true, away: 'ready', devices: [{ ...phone, here: true, far: true }, { ...tablet, here: true }] }));
+  await tick();
+  const list = texts(p.els['remote-list']);
+  assert.match(list, /Connected now, from away\./);
+  assert.match(list, /Connected now\. /);
+  assert.match(texts(p.els['remote-away']), /can also tell that it is OpenPMR that asks[\s\S]*lost or stolen, press Remove/);
 });

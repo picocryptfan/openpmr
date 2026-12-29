@@ -12,6 +12,16 @@ name = "openpmr-connector"
 path = "src/main.rs"
 test = false # its tests are tests/run.py, end to end, and tests/needs.rs
 
+[[bin]]
+name = "openpmr-away-home"
+path = "src/away_home.rs"
+test = false
+required-features = ["away-test"]
+
+# ../link/Cargo.toml says what it is
+[features]
+away-test = ["openpmr-link/away-test"]
+
 [dependencies]
 openpmr-link = { path = "../link" }
 serde_json = "1"

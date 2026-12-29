@@ -65,10 +65,11 @@ async fn a_line_that_does_not_answer_is_over_in_two_seconds() {
         link.set_nonblocking(true).unwrap();
         let mut link = tokio::net::TcpStream::from_std(link).unwrap();
         let t0 = Instant::now();
-        let quiet = move || Some(if answers { Duration::ZERO } else { t0.elapsed() + Duration::from_secs(9) });
+        let n = std::sync::atomic::AtomicU64::new(0);
+        let heard = move || if answers { n.fetch_add(1, std::sync::atomic::Ordering::Relaxed) } else { 0 };
         let line = async {
             tokio::select! {
-                _ = crate::far::pipe::carry(&c, s, r, tcp, quiet) => true,
+                _ = crate::far::pipe::carry(&c, s, r, tcp, heard) => true,
                 _ = async { loop {
                     if talks { link.write_all(b"x").await.unwrap(); }
                     tokio::time::sleep(Duration::from_millis(200)).await;
@@ -90,7 +91,7 @@ struct Both {
 /// Two ends that let each other's packets in, so that only TLS decides.
 fn both(own: &Own, may: May) -> Both {
     let ((hall, _), (door, _)) = (Door::open(&for_a_test()).unwrap(), Door::open(&for_a_test()).unwrap());
-    let k = Arc::new(Keys::of(&[1; 32], Side::Home));
+    let k = Arc::new(Keys::of(&[1; 32], Side::Home, 0));
     let here = |a: SocketAddr| vec![Place { ip: [127, 0, 0, 1].into(), port: Some(a.port()) }];
     let at = hall.local_addr().unwrap();
     hall.expect("d", &k, here(door.local_addr().unwrap()), None);
@@ -164,7 +165,7 @@ async fn a_packet_sent_again_brings_nothing() {
     let ((hall, _r1), (door, _r2)) = (Door::open(&for_a_test()).unwrap(), Door::open(&for_a_test()).unwrap());
     let way = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let (at, dev, mid) = (hall.local_addr().unwrap(), door.local_addr().unwrap(), way.local_addr().unwrap());
-    let k = Arc::new(Keys::of(&[1; 32], Side::Home));
+    let k = Arc::new(Keys::of(&[1; 32], Side::Home, 0));
     let place = vec![Place { ip: [127, 0, 0, 1].into(), port: Some(mid.port()) }];
     hall.expect("d", &k, place.clone(), None);
     door.expect("h", &k, place, None);

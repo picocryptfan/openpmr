@@ -23,6 +23,12 @@ quinn = { version = "0.11", default-features = false, features = ["rustls-ring",
 mainline = { version = "8", default-features = false, features = ["async"] }
 tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros"] }
 futures-core = "0.3" # how the lookup library hands over what it finds
+# The one-time key of the first test from away (src/far/once.rs); spake2 has it in the lock already
+curve25519-dalek = { version = "4", optional = true }
+
+# The first test from away, for one run by the owner: in no ordinary program (src/lib.rs, src/far/far_tests.rs)
+[features]
+away-test = ["dep:curve25519-dalek"]
 
 # What a network card is, for near.rs
 [target.'cfg(target_os = "linux")'.dependencies]

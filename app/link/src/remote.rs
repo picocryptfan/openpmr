@@ -6,7 +6,7 @@
 //! holds it to `hub::remote_rule`: listening, tuning, and ending what is sent, never sending. Pairing is a code of 8 digits through SPAKE2,
 //! bound to the TLS session it runs in. A connection that closes, stalls or falls behind is dropped, and the hub takes
 //! back all it held.
-use crate::far::book::{Book as FarBook, DEVICES};
+use crate::far::book::{Book as FarBook, DEVICES, STAY};
 use crate::far::record::Say;
 use crate::hub::{frame, t, Clock, Decoder, Delivery, Frame, Hub, Level, Sink, Slot, STREAM_AUDIO};
 use crate::sound::{Heard, Talker, BETTER, FORMAT, MARK, PACK, PAYLOAD};
@@ -23,7 +23,7 @@ use spake2::{Ed25519Group, Identity, Password, Spake2};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -54,6 +54,12 @@ const MAX_CONNS: usize = 24;
 const MAX_STRANGERS: usize = 8;
 /// Seats that only an address a paired device has come from may take.
 const KEPT: usize = 4;
+/// Of the others, those that strangers away from the home network share, and the most that one address of theirs takes:
+/// whatever they hold, a new device at home finds a seat, and it still takes three addresses to fill theirs.
+const MAX_FAR: usize = 8;
+const MAX_FAR_EACH: usize = 3;
+/// The page says that the seats are taken for this long after a connection was last turned away.
+const FULL_FOR: Duration = Duration::from_secs(30);
 /// Paired devices connected at once, and on the list.
 const MAX_LIVE: usize = 4;
 const MAX_PAIRED: usize = 16;
@@ -371,6 +377,8 @@ struct Live {
     id: u32,
     /// Set once: the session ends, with this as its last word.
     end: Arc<Mutex<Option<&'static str>>>,
+    /// Its line comes from away.
+    away: bool,
 }
 
 impl Live {
@@ -390,8 +398,10 @@ struct Shared {
     /// near had asked.
     fate: Mutex<&'static str>,
     codes: Mutex<u64>,
-    /// Connections now, and those of each address that hasn't shown a paired key.
-    conns: Mutex<(usize, HashMap<IpAddr, usize>)>,
+    /// Connections now, those of each address that hasn't shown a paired key, and of these the ones that aren't near.
+    conns: Mutex<(usize, HashMap<IpAddr, usize>, HashMap<IpAddr, usize>)>,
+    /// Whose connections held the seats when one was last turned away for it, "far" (those not near) or "all", and when.
+    full: Mutex<Option<(&'static str, Instant)>>,
     /// Addresses a paired device has come from since the server started: `KEPT` seats are theirs.
     homes: Mutex<HashSet<IpAddr>>,
     /// Per address: failed pairings since its last success, and when its back-off ends.
@@ -493,6 +503,13 @@ impl Shared {
         g.insert(ip, (n, now + wait));
     }
     fn passed(&self, ip: IpAddr) { lock(&self.failed).remove(&ip); }
+    /// A connection found every seat it may take in use.
+    fn turned_away(&self, by: &'static str) {
+        if by == "all" || self.full() != "all" {
+            *lock(&self.full) = Some((by, (self.cfg.clock)()));
+        }
+    }
+    fn full(&self) -> &'static str { lock(&self.full).filter(|f| (self.cfg.clock)() < f.1 + FULL_FOR).map_or("", |f| f.0) }
 
     /// The pairing stands, and the device can't come from away: the page says so.
     fn no_away(&self) -> &'static str {
@@ -608,7 +625,8 @@ impl Server {
             code: Mutex::new(None),
             fate: Mutex::new(""),
             codes: Mutex::new(0),
-            conns: Mutex::new((0, HashMap::new())),
+            conns: Mutex::new((0, HashMap::new(), HashMap::new())),
+            full: Mutex::new(None),
             homes: Mutex::new(HashSet::new()),
             failed: Mutex::new(HashMap::new()),
             pin: sha256(cert.as_ref()),
@@ -645,15 +663,24 @@ impl Server {
                         let ip = peer.ip();
                         {
                             // Off the private ranges, or past the caps: closed unanswered.
-                            let most = if lock(&s2.homes).contains(&ip) { MAX_CONNS } else { MAX_CONNS - KEPT };
+                            let home = lock(&s2.homes).contains(&ip);
+                            let most = if home { MAX_CONNS } else { MAX_CONNS - KEPT };
                             let mut c = lock(&s2.conns);
-                            if !lan(ip) || c.0 >= most || c.1.get(&ip).copied().unwrap_or(0) >= MAX_STRANGERS {
+                            if !lan(ip) || c.1.get(&ip).copied().unwrap_or(0) >= MAX_STRANGERS {
+                                continue;
+                            }
+                            if c.0 >= most {
+                                s2.turned_away("all");
+                                continue;
+                            }
+                            // An address that holds a seat as one that isn't near is known for that, and needs no new look.
+                            if !home && c.2.contains_key(&ip) && !far_seat(&s2, &c.2, ip) {
                                 continue;
                             }
                             c.0 += 1;
                             *c.1.entry(ip).or_insert(0) += 1;
                         }
-                        let seat = Seat { sh: s2.clone(), ip, stranger: Cell::new(true), away: None };
+                        let seat = Seat { sh: s2.clone(), ip, stranger: Cell::new(true), far: Cell::new(false), away: None };
                         let d2 = doors.clone();
                         // A thread that can't start drops the seat with the closure.
                         let _ = std::thread::Builder::new().name("remote-conn".into()).spawn(move || serve(&seat, d2, tcp));
@@ -684,7 +711,7 @@ impl Server {
                 c.0 += 1;
                 *c.1.entry(ip).or_insert(0) += 1;
             }
-            let (seat, doors) = (Seat { sh: sh.clone(), ip, stranger: Cell::new(true), away: Some(key) }, doors.clone());
+            let (seat, doors) = (Seat { sh: sh.clone(), ip, stranger: Cell::new(true), far: Cell::new(false), away: Some(key) }, doors.clone());
             let _ = std::thread::Builder::new().name("remote-away".into()).spawn(move || serve(&seat, doors, tcp));
         }
     }
@@ -716,6 +743,8 @@ impl Server {
         let holds = live.iter().find(|l| l.hub.holder() == Some(crate::hub::Holder::Remote(l.id))).map(|l| l.key_hash.clone());
         (live.iter().map(|l| l.key_hash.clone()).collect(), holds)
     }
+    /// The keys of the devices whose line now comes from away.
+    pub fn from_away_now(&self) -> Vec<String> { lock(&self.sh.live).iter().filter(|l| l.away && lock(&l.end).is_none()).map(|l| l.key_hash.clone()).collect() }
     /// The switch was turned off by a person: the last word is "off", and no device tries again by itself.
     fn turned_off(&self) { *lock(&self.sh.word) = "off"; }
     /// Who last ended what the radio was sending, and when (Unix s), until the person at the computer has seen it.
@@ -723,6 +752,8 @@ impl Server {
     pub fn stop_seen(&self) { *lock(&self.sh.stopped) = None; }
     /// `Hub::holds_off` of the radio that is shared.
     fn holds_off(&self) -> String { lock(&self.sh.slot).as_ref().map(|h| h.holds_off()).unwrap_or_default() }
+    /// "far" or "all": whose connections took the seats that a new one could have had, a moment ago; "" when none was turned away.
+    pub fn full(&self) -> &'static str { self.sh.full() }
     /// Connections now, strangers' too.
     #[cfg(test)]
     pub fn conns(&self) -> usize { lock(&self.sh.conns).0 }
@@ -746,6 +777,25 @@ impl Drop for Server {
     }
 }
 
+/// Whether one of the seats for strangers that aren't near is left for `ip`; `taken` is what each address has of them.
+fn far_seat(sh: &Shared, taken: &HashMap<IpAddr, usize>, ip: IpAddr) -> bool {
+    let full = taken.values().sum::<usize>() >= MAX_FAR;
+    if full {
+        sh.turned_away("far");
+    }
+    !full && taken.get(&ip).copied().unwrap_or(0) < MAX_FAR_EACH
+}
+
+/// One less for `ip`, and no entry for none.
+fn less(m: &mut HashMap<IpAddr, usize>, ip: IpAddr) {
+    let n = m.get(&ip).copied().unwrap_or(1) - 1;
+    if n == 0 {
+        m.remove(&ip);
+    } else {
+        m.insert(ip, n);
+    }
+}
+
 /// A connection's place in the counts, given up when its thread ends, however it ends.
 struct Seat {
     sh: Arc<Shared>,
@@ -753,19 +803,33 @@ struct Seat {
     stranger: Cell<bool>,
     /// On the line from away (far/): the key the device has already shown outside. Nothing is paired there.
     away: Option<[u8; 32]>,
+    /// It has one of the seats for strangers that aren't near.
+    far: Cell<bool>,
 }
 
 impl Seat {
     fn known(&self) {
         if self.stranger.replace(false) {
             let mut c = lock(&self.sh.conns);
-            let n = c.1.get(&self.ip).copied().unwrap_or(1) - 1;
-            if n == 0 {
-                c.1.remove(&self.ip);
-            } else {
-                c.1.insert(self.ip, n);
+            less(&mut c.1, self.ip);
+            if self.far.replace(false) {
+                less(&mut c.2, self.ip);
             }
         }
+    }
+    /// A stranger from away takes one of the seats for those, unless a paired device has come from its address.
+    /// False: none is left, and it is closed unanswered.
+    fn take_far(&self) -> bool {
+        if lock(&self.sh.homes).contains(&self.ip) {
+            return true;
+        }
+        let mut c = lock(&self.sh.conns);
+        let ok = far_seat(&self.sh, &c.2, self.ip);
+        if ok {
+            *c.2.entry(self.ip).or_insert(0) += 1;
+            self.far.set(true);
+        }
+        ok
     }
 }
 
@@ -1020,7 +1084,7 @@ fn seen(sh: &Shared, st: &mut PairStore, key_hash: &str) {
 type Session = (Arc<Hub>, u32, Arc<Outbox>, Arc<Mutex<Option<&'static str>>>, Level);
 
 /// A paired device made live, found and put in the hub under the store's lock, which a cut and a removal take too.
-fn enter(sh: &Shared, key_hash: &str) -> Result<Session, &'static str> {
+fn enter(sh: &Shared, key_hash: &str, away: bool) -> Result<Session, &'static str> {
     let mut st = lock(&sh.store);
     let level = match st.find(key_hash) {
         None => return Err(""),
@@ -1045,7 +1109,7 @@ fn enter(sh: &Shared, key_hash: &str) -> Result<Session, &'static str> {
     let out = Arc::new(Outbox::default());
     let id = hub.attach_remote(level, queue_sink(out.clone()));
     let end = Arc::new(Mutex::new(None));
-    live.push(Live { key_hash: key_hash.into(), hub: hub.clone(), id, end: end.clone() });
+    live.push(Live { key_hash: key_hash.into(), hub: hub.clone(), id, end: end.clone(), away });
     drop(live);
     seen(sh, &mut st, key_hash);
     Ok((hub, id, out, end, level))
@@ -1057,6 +1121,10 @@ fn serve(seat: &Seat, doors: Doors, tcp: TcpStream) {
     let _ = tcp.set_nodelay(true);
     let _ = socket2::SockRef::from(&tcp).set_send_buffer_size(SEND_BUFFER);
     let near = crate::near::near(&tcp);
+    // The line from away has shown a paired key already, outside: it comes by the pipe and takes no stranger's seat.
+    if !near && seat.away.is_none() && !seat.take_far() {
+        return;
+    }
     // One deadline for TLS, the WebSocket upgrade and the hello: a client trickling bytes can't hold the thread.
     let tcp = Timed { tcp, until: Cell::new(Some(Instant::now() + FIRST)), look: Cell::new(None), quick: Cell::new(false) };
     // The pipe's own connection inside this computer says nothing about where the device is: from away never by the door
@@ -1113,7 +1181,7 @@ fn serve(seat: &Seat, doors: Doors, tcp: TcpStream) {
     }
     ws.get_ref().sock.done();
     let paired = !hello.code.is_empty();
-    let (hub, id, out, end, level) = match enter(sh, &key_hash) {
+    let (hub, id, out, end, level) = match enter(sh, &key_hash, seat.away.is_some()) {
         Ok(x) => x,
         Err("") => return, // removed since TLS let it in: a stranger again
         Err(why) => return part(&mut ws, why),
@@ -1246,6 +1314,10 @@ pub struct Remote {
     pub why: String,
 }
 
+/// Before an error that came once the computer had shown who it is: with a pin, it is the right one that says no.
+pub(crate) const SHOWN: &str = "after the handshake: ";
+/// A handshake may take so long in all.
+const SHAKE: Duration = Duration::from_secs(8);
 impl Remote {
     #[cfg(test)]
     pub fn connect(addr: SocketAddr, pin: Option<&str>, own: &Own) -> Result<Remote, String> {
@@ -1272,11 +1344,26 @@ impl Remote {
         let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
         let _ = tcp.set_write_timeout(Some(WRITE_WAIT));
         let mut s = StreamOwned::new(conn, tcp);
-        while s.conn.is_handshaking() {
-            s.conn.complete_io(&mut s.sock).map_err(|e| e.to_string())?;
+        // each read has its time limit, and all of them together too: somebody else at that address may say one byte at a time
+        let began = Instant::now();
+        while s.conn.is_handshaking() || s.conn.wants_write() {
+            if s.conn.wants_write() {
+                s.conn.write_tls(&mut s.sock).map_err(|e| e.to_string())?;
+                continue;
+            }
+            if began.elapsed() >= SHAKE {
+                return Err("no whole handshake in time".into());
+            }
+            if s.conn.read_tls(&mut s.sock).map_err(|e| e.to_string())? == 0 {
+                return Err("closed in the handshake".into());
+            }
+            if let Err(e) = s.conn.process_new_packets() {
+                let _ = s.conn.write_tls(&mut s.sock); // it is told why
+                return Err(e.to_string());
+            }
         }
         // The computer refuses an unknown key after this side's last handshake message: it shows in the next read.
-        let (ws, _) = tungstenite::client("ws://openpmr/remote", s).map_err(|e| e.to_string())?;
+        let (ws, _) = tungstenite::client("ws://openpmr/remote", s).map_err(|e| format!("{SHOWN}{e}"))?;
         Ok(Remote { ws, me: own.pin(), why: String::new() })
     }
     fn ask(&mut self, a: &Ask) -> Result<Answer, String> {
@@ -1378,10 +1465,13 @@ impl Remote {
 }
 
 /// This computer's address as another device on its network sees it: the one the system would send from, or with a VPN up
-/// the home network's, over which a device pairs. Nothing is sent.
-fn address() -> Option<IpAddr> {
-    let ip = sent_from();
-    crate::near::address(ip).map(IpAddr::V4).or(ip)
+/// the home network's, over which a device pairs. None: it has no card that a device could pair over. Nothing is sent.
+fn address() -> Option<Ipv4Addr> {
+    #[cfg(test)]
+    if let Some(a) = tests::near::looked() {
+        return a;
+    }
+    crate::near::address(sent_from())
 }
 fn sent_from() -> Option<IpAddr> {
     let s = UdpSocket::bind("0.0.0.0:0").ok()?;
@@ -1401,6 +1491,9 @@ fn far_out(s: Option<&Server>, dir: &Path, who: &str, say: Say) -> Result<(), St
     FarBook::load(dir, DEVICES).and_then(|mut b| b.only(|k| k != who)).map_err(|e| e.to_string())
 }
 
+/// Takes the tick "May connect from away" off one device, if it has it: its line, socket and question end before this returns.
+fn untick(s: &Server, who: &str) -> Result<(), String> { lock(&s.sh.far).as_ref().map_or(Ok(()), |h| h.untick(who)).map_err(|e| e.to_string()) }
+
 // The app's side: one store for every start of the server, and the server while the switch is on.
 #[derive(Default)]
 pub struct Remotes {
@@ -1415,6 +1508,10 @@ pub struct Status {
     pub on: bool,
     /// What the other device needs: this computer's address, if known, and the port.
     pub address: String,
+    /// The server runs, and this computer has no card that a device could pair over: a code would be of no use.
+    pub no_card: bool,
+    /// `Server::full`.
+    pub full: String,
     pub port: u16,
     pub trouble: String,
     pub code: String,
@@ -1434,6 +1531,17 @@ pub struct Status {
     /// The tick "round the VPN"; there only while a VPN carries this computer's way out, or the tick is on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub round: Option<bool>,
+    /// "Stay reachable from away"; not there while `far::FAR` is false.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stay: Option<Staying>,
+}
+#[derive(Serialize)]
+pub struct Staying {
+    /// As chosen, 0 for always, and its end in Unix s.
+    pub hours: u32,
+    pub until: i64,
+    /// Whether ticked devices get in now.
+    pub on: bool,
 }
 
 /// A device as the page lists it.
@@ -1442,6 +1550,9 @@ pub struct Seen {
     #[serde(flatten)]
     pub rec: Paired,
     pub here: bool,
+    /// It is here from another network, by the line from away.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub far: bool,
     /// It has the radio's control now.
     pub tuning: bool,
     /// The tick "May connect from away"; none for a device without a secret for it, and none while `far::FAR` is false.
@@ -1451,6 +1562,11 @@ pub struct Seen {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub round: Option<crate::far::home::Round>,
 }
+
+/// What the command of the first test from away asks the server.
+#[cfg(feature = "away-test")]
+#[path = "remote_once.rs"]
+mod once;
 
 impl Remotes {
     pub fn store(&self, dir: &Path) -> Result<Arc<Mutex<PairStore>>, String> {
@@ -1549,7 +1665,16 @@ impl Remotes {
         if let Some(h) = server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
             return h.away(who, on).map_err(|e| e.to_string());
         }
-        FarBook::load(dir, DEVICES).and_then(|mut b| b.set(who, |p| p.away = on)).map_err(|e| e.to_string())
+        FarBook::load(dir, DEVICES).and_then(|mut b| b.tick(who, on, crate::far::clock())).map_err(|e| e.to_string())
+    }
+    /// "Stay reachable from away", for all ticked devices: so many hours from now, 0 for always.
+    pub fn stay(&self, dir: &Path, hours: u32) -> Result<(), String> {
+        crate::far::allowed().ok_or("off")?;
+        let server = lock(&self.server);
+        if let Some(h) = server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
+            return h.set_stay(hours).map_err(|e| e.to_string());
+        }
+        FarBook::load(dir, DEVICES).and_then(|mut b| b.set_stay(hours, crate::far::clock())).map_err(|e| e.to_string())
     }
     /// The tick "round the VPN", for all devices; off until the person at the computer sets it.
     pub fn go_round(&self, dir: &Path, on: bool) -> Result<(), String> {
@@ -1563,7 +1688,8 @@ impl Remotes {
     pub fn remove(&self, dir: &Path, who: &str) -> Result<(), String> { self.change(dir, who, None, Some("removed")) }
     pub fn level(&self, dir: &Path, who: &str, level: Level) -> Result<(), String> { self.change(dir, who, Some(&|p| p.level = level), None) }
     pub fn let_in(&self, dir: &Path, who: &str) -> Result<(), String> { self.change(dir, who, Some(&|p| p.cut = false), None) }
-    /// The one key: every device connected now or in the last 10 minutes is out, and stays out until it is let in again. The code goes too.
+    /// The one key: every device connected now or in the last 10 minutes is out, and stays out until it is let in again. The
+    /// code goes too, and the tick "May connect from away" of every other device.
     pub fn cut(&self, dir: &Path) -> Result<(), String> {
         let st = self.store(dir)?;
         let server = lock(&self.server);
@@ -1574,9 +1700,14 @@ impl Remotes {
         s.end(&|_| true, "cut");
         let now = (s.sh.cfg.wall)();
         let mut far = Ok(());
-        for p in g.book.devices.iter_mut().filter(|p| live.contains(&p.key_hash) || now.saturating_sub(p.seen_s) < CUT_BACK) {
-            p.cut = true;
-            far = far.and(far_out(Some(s), dir, &p.key_hash, Say::Cut));
+        for p in g.book.devices.iter_mut() {
+            if live.contains(&p.key_hash) || now.saturating_sub(p.seen_s) < CUT_BACK {
+                p.cut = true;
+                far = far.and(far_out(Some(s), dir, &p.key_hash, Say::Cut));
+            } else {
+                // seen longer ago, it stays on the list for the home network, and comes in from away no more
+                far = far.and(untick(s, &p.key_hash));
+            }
         }
         g.save().map_err(|e| e.to_string()).and(far)
     }
@@ -1597,30 +1728,37 @@ impl Remotes {
         }
     }
     pub fn status(&self, dir: &Path) -> Result<Status, String> {
+        // The system is asked about its cards before a lock is taken: "Cut them off" needs both, and doesn't wait for that.
+        let runs = lock(&self.server).is_some();
+        let at = if runs { address() } else { None };
         let st = self.store(dir)?;
         let server = lock(&self.server);
         let (here, holds) = server.as_ref().map(|s| s.here()).unwrap_or_default();
+        let far = server.as_ref().map(|s| s.from_away_now()).unwrap_or_default();
         let (code, fate) = server.as_ref().map_or((None, ""), |s| s.code());
         let stopped = server.as_ref().map(|s| s.stopped()).unwrap_or_default();
         let g = lock(&st);
         let mut rounds = HashMap::new();
-        let (ticks, round, away) = match server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
+        let (ticks, round, away, stay) = match server.as_ref().map(|s| lock(&s.sh.far)).as_ref().and_then(|h| h.as_ref()) {
             Some(h) => {
                 rounds.extend(g.list().into_iter().filter_map(|p| Some((h.round(&p.key_hash)?, p.key_hash))).map(|(r, k)| (k, r)));
-                (h.ticks(), h.round_on(), "ready")
+                (h.ticks(), h.round_on(), "ready", h.stay())
             }
             None if crate::far::allowed().is_some() => {
                 let b = FarBook::load(dir, DEVICES);
                 let away = if b.is_err() || server.is_some() { "trouble" } else { "ready" };
-                b.map(|b| (b.pairs().iter().map(|p| (p.key.clone(), p.away)).collect(), b.round(), away)).unwrap_or((HashMap::new(), false, away))
+                b.map(|b| (b.pairs().iter().map(|p| (p.key.clone(), p.away)).collect(), b.round(), away, (b.stay(), b.open(crate::far::clock())))).unwrap_or((HashMap::new(), false, away, (None, false)))
             }
-            None => (HashMap::new(), false, ""),
+            None => (HashMap::new(), false, "", (None, false)),
         };
+        let stay = (!away.is_empty()).then(|| Staying { hours: stay.0.map_or(STAY, |s| s.hours), until: stay.0.map_or(0, |s| s.until), on: stay.1 });
         let round = (!away.is_empty() && (round || crate::near::vpn(sent_from()))).then_some(round);
-        let devices = g.list().into_iter().map(|rec| Seen { away: ticks.get(&rec.key_hash).copied(), round: rounds.get(&rec.key_hash).copied(), here: here.contains(&rec.key_hash), tuning: holds.as_ref() == Some(&rec.key_hash), rec });
+        let devices = g.list().into_iter().map(|rec| Seen { away: ticks.get(&rec.key_hash).copied(), round: rounds.get(&rec.key_hash).copied(), here: here.contains(&rec.key_hash), far: far.contains(&rec.key_hash), tuning: holds.as_ref() == Some(&rec.key_hash), rec });
         Ok(Status {
             on: g.on(),
-            address: server.as_ref().and_then(|_| address()).map(|a| a.to_string()).unwrap_or_default(),
+            address: at.map(|a| a.to_string()).unwrap_or_default(),
+            no_card: runs && at.is_none(),
+            full: server.as_ref().map_or("", |s| s.full()).into(),
             port: server.as_ref().map_or(PORT, |s| s.addr().port()),
             trouble: lock(&self.trouble).clone(),
             code_s: code.as_ref().map_or(0, |c| c.1),
@@ -1633,6 +1771,7 @@ impl Remotes {
             devices: devices.collect(),
             away,
             round,
+            stay,
         })
     }
 }

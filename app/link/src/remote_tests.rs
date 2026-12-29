@@ -148,9 +148,9 @@ impl Rig {
     fn count(&self, ty: u8, first: Option<u8>) -> usize {
         lock(&self.radio).seen.iter().filter(|(_, f)| f.ty == ty && first.map_or(true, |b| f.payload.first() == Some(&b))).count()
     }
-    /// The frames the radio got but the hub's own PING and its questions about the rows of `STARTS_TX`.
+    /// The frames the radio got but the hub's own PING and its questions about the rows of `STARTS_TX` and `WORDS_MOVE`.
     fn got(&self) -> Vec<(u8, Vec<u8>)> {
-        let own = |f: &Frame| f.ty == t::PING || (f.ty == t::SET_GET && STARTS_TX.iter().any(|r| f.payload == r.to_le_bytes()));
+        let own = |f: &Frame| f.ty == t::PING || (f.ty == t::SET_GET && STARTS_TX.iter().chain(&crate::hub::WORDS_MOVE).any(|r| f.payload == r.to_le_bytes()));
         lock(&self.radio).seen.iter().filter(|(_, f)| !own(f)).map(|(_, f)| (f.ty, f.payload.clone())).collect()
     }
     /// PTT off gets to the radio after `t0`.
@@ -282,6 +282,7 @@ fn a_pin_mismatch_is_refused_and_a_stranger_gets_no_word() {
 }
 
 #[test]
+#[cfg(not(feature = "away-test"))] // there the road is on
 fn a_code_pairs_one_device_which_listens_until_it_is_let_do_more() {
     let rig = Rig::new();
     let s = rig.server();
@@ -1607,6 +1608,6 @@ fn a_removed_device_and_the_pages_press_unkey_at_once() {
 #[path = "remote_hold_tests.rs"]
 mod hold;
 #[path = "remote_near_tests.rs"]
-mod near;
+pub mod near;
 #[path = "remote_far_tests.rs"]
 mod away;

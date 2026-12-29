@@ -166,6 +166,34 @@ fn a_hand_shows_under_a_stream_of_the_devices_changes() {
     }
 }
 
+/// The real radio pushes its clock's rows as the time goes, the second once a second. Taken for a hand, no device ever tuned.
+#[test]
+fn the_radios_clock_is_no_hand() {
+    let pushed = |row: u16, v: u8| [&row.to_le_bytes()[..], &[3, v, 0, 0, 0]].concat();
+    let table = include_str!("../../../web/settings-table.js");
+    for (row, name) in [(4123, "Time: hour"), (4124, "Time: minute"), (4125, "Time: second")] {
+        assert!(table.lines().any(|l| l.trim_start().starts_with(&format!("[{row},")) && l.contains(name)), "{name} is row {row}");
+    }
+    let d = Desk::new();
+    for i in 0..10u8 {
+        d.push(t::SETTING, &pushed(4125, i));
+        d.later(Duration::from_millis(500));
+    }
+    d.dev(t::CONTROL, &[1]);
+    assert!(d.holds(), "nobody was at the radio: the device gets control");
+    for row in [4123, 4124, 4125, 4125] {
+        d.push(t::SETTING, &pushed(row, 7));
+        assert!(d.holds(), "row {row}");
+    }
+    for row in [4122, 4126] {
+        let d = Desk::new();
+        d.dev(t::CONTROL, &[1]);
+        assert!(d.holds());
+        d.push(t::SETTING, &pushed(row, 7));
+        assert!(!d.holds(), "row {row} was turned by somebody");
+    }
+}
+
 #[test]
 fn a_dial_that_moves_after_a_mode_is_no_hand_twice_a_second_at_most() {
     let d = Desk::new();
@@ -376,4 +404,76 @@ fn the_page_and_the_connector_say_the_same_about_what_is_in_the_way() {
     }
     assert_eq!(crate::hub::used(100), "Your radio was used at home. Tuning from here in 1:40.");
     assert_eq!(crate::hub::near(crate::hub::busy(why::ROW + 1)), "The APRS beacon is on. Turn it off to tune from here.");
+}
+
+/// A row whose words change and whose value doesn't was turned by nobody: the satellite's next pass, and the watts that the
+/// radio gives at the frequency a device has just tuned to.
+#[test]
+fn words_that_change_by_themselves_are_no_hand() {
+    let pushed = |row: u16, v: u8, words: &str| [&row.to_le_bytes()[..], &[3, v, 0, 0, 0, 0, 0, 0, 0, 15, 0, 0, 0, words.len() as u8], words.as_bytes()].concat();
+    let table = include_str!("../../../web/settings-table.js");
+    for (row, name) in [(4116, "Satellite"), (16697, "Tune power"), (17373, "Power in watts")] {
+        assert!(table.lines().any(|l| l.trim_start().starts_with(&format!("[{row},")) && l.contains(&format!("\"{name}\""))), "{name} is row {row}");
+    }
+    for (row, words) in [(4116, ["ISS 12:10Z 40deg", "ISS now 40deg", "ISS ..."]), (17373, ["20W", "15W MAX (20)", "~18W"])] {
+        let d = Desk::new();
+        d.push(t::SETTING, &pushed(row, 3, "before"));
+        d.later(S(6));
+        d.dev(t::CONTROL, &[1]);
+        assert!(d.holds());
+        for (i, w) in words.iter().enumerate() {
+            d.dev(t::STATE_SET, &tune(7_100_000 + 3_000_000 * i as u32));
+            d.push(t::SETTING, &pushed(row, 3, w));
+            assert!(d.holds(), "row {row}: {w}");
+            d.later(S(2));
+        }
+        d.push(t::SETTING, &pushed(row, 4, words[0]));
+        assert!(!d.holds(), "row {row} turned by somebody");
+        // somebody turned it, and the page read it before the radio's own push came
+        d.later(S(60));
+        d.dev(t::CONTROL, &[1]);
+        assert!(d.holds());
+        d.push(t::SETTING, &{
+            let mut read = pushed(row, 5, words[1]);
+            read[2] = 1;
+            read
+        });
+        assert!(d.holds(), "row {row}: an answer is no hand");
+        d.push(t::SETTING, &pushed(row, 5, words[1]));
+        assert!(!d.holds(), "row {row} turned by somebody, and read first");
+    }
+}
+
+/// The table says itself which rows' words or range the radio may make up as it goes: each is in `WORDS_MOVE`, or here
+/// with what alone moves it. A new one has to be put in one of the two.
+#[test]
+fn every_row_whose_words_may_move_is_known() {
+    let table = include_str!("../../../web/settings-table.js");
+    let list = |name: &str| -> Vec<u16> {
+        let l = table.lines().find_map(|l| l.trim_start().strip_prefix(&format!("{name}: ["))).unwrap();
+        l[..l.find(']').unwrap()].split(',').map(|n| n.trim().parse().unwrap()).collect()
+    };
+    let by_hand = [
+        (16463, "Line in gain: the choice of microphone"),
+        (4152, "Point step: the board"),
+        (4153, "Point watts: its value"),
+    ];
+    let mut rows: Vec<u16> = ["live", "glue", "tenths"].iter().flat_map(|n| list(n)).collect();
+    rows.sort();
+    rows.dedup();
+    let mut known: Vec<u16> = crate::hub::WORDS_MOVE.iter().copied().chain(by_hand.iter().map(|r| r.0)).collect();
+    known.sort();
+    assert_eq!(rows, known);
+}
+
+/// The hub asks for the value of each row of `WORDS_MOVE` once, before its words first move.
+#[test]
+fn the_first_words_that_move_are_no_hand_either() {
+    let d = Desk::new();
+    d.later(S(6));
+    d.dev(t::CONTROL, &[1]);
+    assert!(d.holds());
+    // the stand-in radio has answered 0
+    d.push(t::SETTING, &[&4116u16.to_le_bytes()[..], &[3, 0, 0, 0, 0, 0, 0, 0, 0, 15, 0, 0, 0, 3], b"ISS"].concat());
+    assert!(d.holds(), "the first pass that begins");
 }

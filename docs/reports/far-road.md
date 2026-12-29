@@ -1,129 +1,82 @@
-# The direct line from away, first half, switched off (far-road)
-29 Dec 2026. Branch `far-road` from `remote-link` at 8f7e08a6c. The design is `docs/reports/own-road.md` on the branch `own-road`. No radio, no firmware build, no packet to the real lookup network: tests on loopback and in a sealed lab only.
-## What stands
-- `app/link/src/far/`: the notes and their keys (`record.rs`), what is kept on disk (`book.rs`), the lookup client (`lookup.rs`), the question to one node (`question.rs`), the wrapper in front of QUIC (`gate.rs`), QUIC with both keys pinned (`quic.rs`), the pipe into the link as it is (`pipe.rs`), one socket (`port.rs`), the home's end (`home.rs`) and the device's (`device.rs`).
-- **Off.** `FAR` is false; a test fails if it is true. Every socket of the road needs an `Allowed`, which only `allowed()` makes, and it gives none while `FAR` is false; a test counts the places that open a socket. Switched off, no file of this road is read or written (`switched_off_the_book_stays_shut`). The recorder: with sharing on and a device ticked for away, the home sent 0 packets and 0 bytes in 20 s (row `off`); a stray packet sent on purpose was counted (row `stray`).
-- **The wiring (f40baee4d), all of it dead while `FAR` is false.** A pairing hands the device a secret of its own and up to 16 lookup nodes, in the session the code has just proven, and only where `near` holds. The tick "May connect from away" is kept per device and is off (`Remotes::away`; `Status` tells it). Remove and "Cut them off" end the device's line, question and secret before the press returns. Sharing off ends the line and the question and keeps the secret and the tick, as the design says. A device that was cut off or removed has to be paired again at home to come back this way.
-- **In the lab** (`app/link/lab/far-lab.sh`; both ends our own program, 40 lookup nodes of the library's own, 20 ms and 0.5 % loss each way at each home's router, and now two providers' routers between the homes). Four rows at a time, beside a merge check and other jobs, load 40 to 56 on 8 CPUs, so the seconds are worse than on a quiet computer:
+# The direct line from away, switched off
 
-| Row | A line, 25 of 25 echoes back, no stray | Seconds |
-|---|---|---|
-| `steady`, `away-open` | 1 of 1 each | 9.0, 8.6 |
-| `again`, `again-open`: three calls in a row | 3 of 3 each | first 6.0, 18.3 |
-| `both-open`: both routers let strangers' packets into their own system | **10 of 10** | 10.9 to 30.3 |
-| `steady-open`: the home's router does | **9 of 10** | 8.6 to 18.3 |
-| `steady-open-late`: the same, the device silent for 9 s | 10 of 10 | 9.9 to 29.3 |
+29 Dec 2026, branch `far-road-7`. The device and the computer at home find each other through BitTorrent's public lookup network and then speak to each other alone, over QUIC, with no server and no opened port. The design is `docs/reports/own-road.md` on the branch `own-road`. This page says what the code does now; how it came about is in this file's history (far-road to far-road-6).
 
-- **`both-open`: why, and the mend.** The program before the mend: 0 of 3 with one provider's router, 0 of 1 with two. The routers' own tables show it: a packet that reached such a router before its own end had spoken to that address held the port there, and the router then sent its own end's packets out by another port (in one run the device's 46897 became 21266), which the other side doesn't expect. Now the home's words from its second port may pass three routers only. They open the home's router and end in a provider's network, so the device speaks first through its own. Once the device is heard, or 20 s into the call, the words go all the way.
-- **Where the mend doesn't help:** with only one provider's router between the homes the short words still arrive, and `both-open` failed 10 of 10 there. Two instead of three would mend that, and lose a home with two routers of its own, which today's second port covers. How common either is isn't known.
-- **Open: a call that isn't heard.** `steady-open` failed 1 of 10 here, and 1 of 10 and 4 of 10 (`-late`) in the lab with one provider's router. In all six the home never heard the call, and the device's search had found only 1 to 17 of the 40 nodes. The device leaves its call once and never again. The loaded computer is the likely reason for the poor search; a quiet run would settle that. Leaving the call again, after a new search, when no word has come would help in either case.
+**It is off.** `FAR` (`far/mod.rs`) is one switch for each system, `LINUX`, `WINDOWS` and `MACOS`, so that Linux can go on alone. All three are false, `MANY` (the port search) follows them, and a test for each fails when it is true. Every socket of this road needs an `Allowed`, which only `allowed()` makes, and it gives none while `FAR` is false. No radio and no real lookup network took part in any test: loopback, and a sealed lab.
+
+## What the code does (`app/link/src/far/`)
+
+- **Pairing** happens at home only, on the same network. It hands the device a secret of its own and up to 16 lookup nodes. The tick "May connect from away" is kept for each device and is off until set.
+- **The home** leaves a sealed note in the lookup network with its address, and asks one node every 3.3 s whether the device has left a call. It sends nothing to anybody but lookup nodes before a call with the pair's seal and a new number is there.
+- **The place, the seal and the name in a question** are new every day (UTC). For 10 minutes after midnight the home asks at the old place too. A clock that is wrong by less than a day still finds the home.
+- **The line** is QUIC with both ends' certificates pinned; inside it runs the link of `remote.rs`, which checks the keys again. A device from away listens and tunes and stops a sending. It never starts one.
+- **Many ports** (a part of the line, with no tick of its own; the page says what it sends): a device whose network changes the port with every destination opens 256 sockets, and the home says at most 3,500 words in 35 s to that one address, one search at a time, the same address again after 60 s.
+- **Round a VPN,** behind a tick at home that is off: only this line's own socket leaves by the real network card, and only when the ordinary way out changes its port.
+- **Again by itself:** a line in use is over 2 s after something was sent and nothing came back. The device calls again at once, then after 3, 5, 10, 30 and every 60 s; after five tries without a line it asks the lookup network every 5 minutes only. A try in which no lookup node answered is none of the five, and the connector waits 10 s at most after it: most likely there was no network. The app itself was not changed there.
+- **"Stay reachable from away"** (`book.rs`, `Stay`): 6 hours, 24 hours (at first), 7 days or always, for all ticked devices together. The time begins with the first tick or by "Start the time again"; the page says when it ends. Until then a device calls as often as it likes. It goes by the clock, over a restart of the app and the computer. A second tick makes it no longer, nor does a clock set back by more than 5 minutes. At its end lines, sockets and questions end, the device is told, and the ticks stay.
+- **What was tried:** `remote-far-tries.txt` in each end's own folder, the last 50 tries, one line each: note found, call left, own port steady or changing, search and its tries, why it ended. No address, key or name is in it.
+- **The end:** Remove and "Cut them off" end the line, the question and the secret before the press returns, and the cut takes the tick off every device. Sharing off ends the line and keeps the secret and the tick.
+- **The lookup library** is a copy of `mainline` 8.0.1 (`app/third-party/mainline/`, MIT) with four small changes, listed in its `OPENPMR.md`.
+
+## New in far-road-7
+
+- **`both-open` (both routers take strangers' packets for themselves) failed now and then.** Cause, from the routers' tables of the failed runs: when the home hears of the call before the device has read where the home is, the home's word reaches the device's router first. That router makes an entry of its own for it, and then sends all the device's words to the home from another port (37838 became 26539 in one run), those to the home's second port too. No note names that port, so both ends speak past each other. It is no fault of far-road-2 to -6: the code of far-road (fae229c34, 10 of 10 that morning) failed too, 1 of 12, and 3 of 3 times with the home made to speak first.
+- **Mend** (f34fb2b9c): for 12 s, or until the device is heard, the home's words from its first port are short ones as well: they open its own router and never reach the other. Where either end's port changes they are full ones as before. New row `both-open-late`: the home speaks first for certain.
+- **A device that knew 166 nodes found nothing on the real network** (376ceb435, from the test from away): the nodes a walk begins with counted among its 200 visits. Now they don't, and both ends begin with the 16 that answered last, with all only when none of those answers (e601c0249). Tests: `a_new_pair_with_full_books_gets_its_line_and_begins_with_a_few_nodes` (180 more in each book), `a_book_that_begins_with_nodes_that_are_gone_still_gets_a_line` (150 dead ones first). **A home without an address** is no longer said to be looked for at home (c78abd749).
+- **At home while it looks from away** (555df5de1): the address at home is tried again every 3 s beside a search from away, and a refusal there (cut off, removed) is the last word at once. It counts only from the computer with the right pin; one that breaks off before it has shown who it is ends nothing. Test: `while_it_looks_from_away_the_home_at_its_address_is_heard`.
+- **The connector** (dcdb2bf37, fe667dab1): no `state` before the radio has said where it is, but for the answer to a stop. `--internet` prints what the program reaches, `[]` while the line is off. **For the join with `connector-page`:** in `pack.sh`, after the line that copies `connector.json`: `net=$("$program" --internet); [ "$net" = "[]" ] || sed -i "s|^  \"licence\"|  \"internet\": $net,\n&|" "$to/connector.json"`.
+- **From one network to another,** 20 s with none between (rows `other*`, 918fc4b3c), from the moment there is a network again to the next line. The lab's program calls again at once; the app first tries the address at home for up to 1.5 s. Another router, the line in use: 3.5 to 6.7 s (6 moves). The program ended on the one and started on the other: 2.0 to 4.8 s (6). A network that changes the port: 9.3 and 10.0 s, and 3.0 to 3.8 s back again. Meanwhile the page says that it looks from away, or, once a try had no network, that the lookup network did not answer. Not measured: the finished app and connector on such a move, and a gap longer than one try (40 s, 60 s with the search), after which the connector's pause of up to 10 s comes on top.
+
 ## The security table: guard and test
-Every test here passes with its guard. That each one **fails without it is not shown yet**: `broken.py` takes out 33 guards one at a time, each text checked to be there once, and hasn't run (a merge check held the computer).
 
 | Row | Guard | Test |
 |---|---|---|
-| A stranger on the internet | `gate.rs` `judge`: only an address named by a sealed note reaches QUIC; nothing goes out to any other | `ten_thousand_packets_from_strangers_reach_nobody`, `only_the_address_counts_while_the_port_changes`, `sixteen_callers_and_nothing_goes_out_to_a_stranger` |
-| Someone at a paired device's address without a key | `quic.rs` `Listed`: only this pair's certificate, ticked | `both_keys_are_pinned` |
-| Pairing from away | `remote.rs` `Seat.away`: "pair" refused; never the door that a code opens; the inner key must be the outer one | `the_link_runs_inside_and_pairs_nobody` |
-| A removed device, or one cut off | `Remotes::change` and `cut`, `Home::end`: line, question and secret are gone when the press returns; then a last word | `a_call_a_line_and_a_removal`, `a_pairing_hands_the_secret_and_remove_ends_everything`, `cut_off_it_has_to_be_paired_again_at_home` |
-| Sharing off | `Home::stop` | `sharing_off_ends_the_line_and_keeps_the_tick` |
-| A press that wrote one file of two | at the start, a device not on the list loses its secret | `a_device_that_is_not_on_the_list_loses_its_secret_at_the_start` |
-| A device without the tick | it has no task and no socket at home | `without_the_tick_nothing_answers` |
-| Whoever runs lookup nodes | sealed notes tied to their number; two nodes at least, three in four, for an address; two false alarms and a node is out | `a_note_opens_only_with_its_secret_its_side_and_its_number`, `one_node_can_not_lie_about_the_address`, `the_question_reads_three_marks_and_nothing_else` (200,000 broken answers), `a_node_with_two_false_alarms_is_out`, `a_node_that_rings_for_nothing_is_asked_no_more` |
-| Someone who asks our lookup client | a filter that refuses all; a port the system picks | `it_answers_nobody` (as a server, where the library ends up by itself) |
-| An old message again | numbers on disk before they count; no tickets, no early data; QUIC's own packet numbers | `numbers_only_rise_also_after_a_restart_and_a_backup`, `a_number_that_is_not_on_disk_does_not_count`, `the_opening_message_names_nobody_and_offers_nothing_old`, `a_packet_sent_again_brings_nothing` (each packet twice, then the whole line again; that guard is the library's and can't be taken out) |
-| A flood | one look at a table a packet, 16 guests, 32 reads a turn | the 10,000 packets; `a_flood_lets_the_others_have_their_turn`; `a_call_gets_through_a_flood` (30,600 packets at the home's port, 100 echoes in 0.15 s) |
+| A stranger on the internet | only an address that a sealed note named reaches QUIC; nothing goes out to any other (`gate.rs`) | `ten_thousand_packets_from_strangers_reach_nobody`, `only_the_address_counts_while_the_port_changes`, `sixteen_callers_and_nothing_goes_out_to_a_stranger` |
+| Someone at a device's address without a key | only this pair's certificate, ticked; handshakes side by side; "heard" is only the pair's word or what QUIC could open | `both_keys_are_pinned`, `silent_strangers_at_the_devices_address_dont_hold_the_door`, `a_packet_with_quics_bit_is_not_the_other_end_heard` |
 | A false home | the pin in QUIC and in the link inside | `both_keys_are_pinned` |
-| A paired device that names somebody else's address | a note may name only the open internet, no port under 1024 | `a_note_names_only_the_open_internet` |
+| Pairing from away | refused; the inner key must be the outer one | `the_link_runs_inside_and_pairs_nobody` |
+| A device removed, cut off, or without the tick | line, question and secret are gone when the press returns; without the tick it has no socket at home | `a_call_a_line_and_a_removal`, `cut_off_it_has_to_be_paired_again_at_home`, `cutting_off_takes_the_tick_off_every_device`, `without_the_tick_nothing_answers` |
+| Sharing off | line, socket, question and search end; a last word follows | `sharing_off_ends_the_line_and_keeps_the_tick`, `a_search_ends_with_sharing_off_while_the_last_word_waits` |
+| A secret that was forgotten, replaced, or comes back from a backup | each change begins with what is on disk; a device not on the list loses its secret at the start; the file is its owner's alone | `a_forgotten_homes_secret_stays_forgotten`, `a_new_secret_survives_a_running_call`, `a_device_that_is_not_on_the_list_loses_its_secret_at_the_start`, `a_file_from_a_backup_is_its_owners_alone_again` |
+| A device with another device's secret | the key it shows must be this pair's | `another_devices_secret_opens_nothing` |
+| An old message again | a number counts once, and only when it is on disk; no tickets, no early data | `numbers_only_rise_also_after_a_restart_and_a_backup`, `a_number_counts_only_once_it_is_written`, `the_opening_message_names_nobody_and_offers_nothing_old`, `a_packet_sent_again_brings_nothing` |
+| Lookup nodes, day after day | the home has another place, seal, name and question number every day, and starts its library afresh. The device's library begins with nodes it knew before: where its own address is the same on both days, those can tie the two | `nothing_of_one_day_is_seen_on_the_next`, `over_midnight_the_line_stands_and_the_old_nodes_hear_nothing_of_the_new_place` |
+| Lookup nodes that say what isn't so | two nodes at least, three in four, for an address; two false alarms and a node is out for an hour; 6 notes an hour at once, then one every 90 s; a last word counts only when nothing newer is found | `one_node_can_not_lie_about_the_address`, `a_node_with_two_false_alarms_is_out`, `a_node_that_rang_falsely_stays_out_when_nodes_are_chosen_anew`, `two_nodes_that_name_another_address_dont_keep_the_home_writing`, `an_old_last_word_beside_the_newer_note_doesnt_count` |
+| Lookup nodes that name other people's addresses | only the open internet is asked; a walk has an end in visits and in time | `an_address_that_may_not_be_asked_gets_no_packet`, `a_walk_that_is_led_on_ends`, `a_node_names_the_homes_own_network` |
+| Lookup nodes that look at the questions | the questions name no person, radio or device, but their form is always the same: a node can tell that a computer at this address runs OpenPMR's direct line | none; the page has to say so |
+| Someone who asks our lookup client | it answers nobody | `it_answers_nobody` |
+| A paired device that names somebody else's address | the open internet only, no port under 1024, eight ports, one address a search, a rest of 60 s for each | `a_note_names_only_the_open_internet`, `a_call_that_names_one_address_three_times_gets_no_more_words`, `a_search_has_one_address_and_an_end`, `one_search_at_a_time`, `two_addresses_in_turn_each_get_their_rest`, `another_call_takes_the_search_over_and_gets_no_word_more` |
+| A flood | one look at a table a packet, 16 guests, 32 reads a turn | `a_flood_lets_the_others_have_their_turn`, `a_call_gets_through_a_flood`, `a_buffer_of_many_packets_is_sorted` |
 | Another program on the same computer | the pipe takes the one connection made here, then its port is shut | `the_pipe_takes_only_its_own_connection` |
-| Several packets in one read | each is looked at alone | `a_buffer_of_many_packets_is_sorted` (20,000 made-up buffers) |
-
-## Crates
-Asked for: `quinn` 0.11.12, `mainline` 8.0.1, and `tokio` and `futures-core`, which were in the lock already. `Cargo.lock` gains 26 packages and its format goes from 3 to 4. Licences: MIT, Apache-2.0, BSD-3-Clause, or a choice with one of them; all fine in a GPLv3 program. No new library outside Rust: `js-sys`, now named in `connector/tests/needs.rs`, comes only into a build for a web browser. On the tree before `remote-link` was merged in, both crates passed `cargo check` with 1.88.0, the project's least, and for `x86_64-pc-windows-gnu` with stand-ins for the C compiler and cmake; **nothing was linked or run on Windows**. The crates' outside audits weren't looked up. The sizes of the two programs with and without the crates are **not known yet**.
-## Checks
-- On f40baee4d: the link's tests 237 passed, 0 failed, 5 ignored; the connector's 2 passed. The merge of `remote-link` first showed two failures, mended in bf9f04f43: `js-sys` wasn't on the list, and the pairing rule's own test wants `near` decided by `near.rs` alone, so the line from away is now refused beside it.
-- The lab's rows: the test program of f40baee4d, with this commit's lab script.
-## Choices to look at
-- **A socket for each device,** not one for all: another device's packets aren't let in at it, and a removed one's port goes with it.
-- **Paired again, the tick is off,** though the device keeps its level. "Let in again" doesn't bring the line from away back.
-- "Cut them off" reaches whom it reached before: devices connected now or in the last 10 minutes. A ticked device seen earlier keeps its secret, as it keeps its place on the home network.
-- If this road's file can't be read or written at a pairing, the pairing stands without this road, and both ends say so.
-- The short words set the socket's hop limit and put it back. Each end has one worker thread, so nothing of QUIC's goes out in between; a second thread would need another way.
-- The question reads a fourth mark, `3:seqi`: some nodes send an old note though asked for a newer one. The library pings the home's outside address to see whether strangers get in; the recorder counts that as known.
-- QUIC ends after 50 s of silence. "2 s without a packet means broken" belongs to taking the line over, in the second half.
-## From a hotspot, round a VPN and on the move (far-road-2, 29 Dec 2026)
-Branch `far-road-2` from `far-road` at fae229c34. `FAR` stays false, and what follows has two switches more, both off.
-- **Many ports (`many.rs`), behind `MANY`, a line of its own, false** (Q223; a test holds it). When the device's port changes, it opens 256 sockets towards the home's one port once its note is out. The home, if its own port is steady, says a word to ports of that one address: 100 a second, 3,500 and 35 s at most, near the named ones first, one search at a time for the whole home, and the same address again only after 60 s. The socket that hears the home goes to QUIC; the others close when the line is there or the call ends. A search ends with a line, a new address, Remove, Cut them off, the tick and sharing off.
-- **Round a VPN, behind a tick at home, off** (`Home::go_round`, Q222; its tick is on the page since far-road-3). Only when the lookup nodes see the ordinary way out change its port: a second socket, held to the real network card (`near.rs`), asks them too, and takes over when its port is steady. Only this line's own socket goes that way; the lookup library's stays in the VPN. `Home::round` says what came of it: past the VPN, blocked, no help, no card. Blocked is left alone and looked at again after a minute. `SO_BINDTODEVICE` ran in the lab; **`IP_UNICAST_IF` for Windows was only read: the Windows target isn't on this computer, so it hasn't even been compiled.**
-- **A call goes out again** after 12 s without a word from the home, after a new search for its place, under a new number. For the home a second call from the same address is the same call.
-- **A line in use is over 2 s after something was sent and no packet came back,** at both ends; a silent line isn't. Then both ends ask for their outside address anew. The home hands a new line to the link only when nothing of the old one is left. `device::call` makes one line: calling again after a break is the caller's loop (the lab's `hold`, the connector, the app's page).
-
-**The lab's rows** (afe5b4265; the hotspot of `tools/road-try/lab2.sh`; the many ports on; 63 rows, no stray in any). **Not on a quiet computer:** up to three at a time, most of them beside a merge check, load up to 53 on 8 CPUs, so the seconds are to be measured again. Seconds and kB (sent and got, IP and UDP headers in) are middle and worst, up to the line.
-
-| Row | A line | Seconds | kB |
-|---|---|---|---|
-| **`vpn-hotspot`, the case that decides:** a first call from the hotspot, home behind a VPN, the tick on | 5 of 5 | 14.1, 25.4 | 276, 348 |
-| A first call from the hotspot (`hotspot`, and the first of `hotspot-again`) | 10 of 10 | 8.9, 24.8 | 198, 309 |
-| The second and third call (`hotspot-again`) | 10 of 10 | 6.4, 15.2 | 202, 276 |
-| `hotspot-half`: half of the port numbers | 5 of 5 | 10.7, 19.7 | 200, 262 |
-| `vpn`: the device's port steady, home behind a VPN, the tick on | 5 of 5 | 18.2, 22.5 | 214, 234 |
-| `hotspot-open`: the home's router lets strangers into its own system | **1 of 5** | 16.4 | 246 |
-| `hotspot-off`, `vpn-off`, `vpn-blocks` | none, as it must be; nothing searched; `vpn-blocks` says "Blocked" | 40 | |
-| `hotspot-moves`: the address changes in a line in use | 15 of 15 moves | 14.2, 46.0 | |
-| `hotspot-home`: the home's address changes | 10 of 10 | 11.5, 19.4 | |
-| `hotspot-reopen`: the app killed and opened again | 15 of 15 | 6.6, 13.2 | |
-| `hotspot-gap`, `-tunnel`: 20 s without network, a new address or the same | **back late:** 18 of 20 before the next one (2 more never broke) | 33 to 34, 65.7 | |
-| `vpn-moves`: as `hotspot-moves`, home behind a VPN | 15 of 15 | 8.7, 24.8 | |
-
-- **`hotspot-open`, open:** the device's 256 words reach such a router before the home has spoken to those ports, and it then sends the home's words out by another port. It is the fault of `both-open`; short words from the device would have to pass its own two routers first. Not tried.
-- **After a gap, open, cause seen in one row:** the call that begins inside the gap starts the lookup library with nobody to answer, and runs its whole 40 s (one lasted 40.6 s) before the next one works. The mend is in Next.
-- **The cost is more than the try's** 84 kB for a first call and 33 kB for a return. A return is no cheaper than a first call here. Which part of it is the library's walks isn't measured.
-### New rows for the security table
-| Row | Guard | Test |
-|---|---|---|
-| A paired device that names somebody else's address, with many ports | one address a search, 3,500 words of 48 bytes, 35 s, one search at a time, none on a port under 1024 | `a_search_has_one_address_and_an_end`, `one_search_at_a_time`, `a_search_keeps_to_one_address_and_ends_with_every_press` |
-| The switch and the tick | `MANY` false; the tick off until set, kept on disk | `off_until_the_owner_says_yes`, `switched_off_nothing_is_searched`, `the_tick_round_the_vpn_is_off_until_set_and_stays` |
-| Somebody else speaks to one of the 256 sockets | only the pair's word, from the home's one address and port | `only_a_word_of_the_homes_hits_and_the_others_close` |
-| Others behind the device's mobile address, whom a word reaches by chance | they learn the home's address and port, and get as far as TLS there, which wants a listed key | `both_keys_are_pinned` (as before) |
 | An old line beside a new one | the link gets the new one when the old one is gone | `the_old_line_is_gone_before_the_new_one_carries_anything` |
 
-Broken copies (`broken2.py`, on 2a5517b02): of 18 guards taken out one at a time, 15 were caught by their test, and `MANY` set to true no longer compiles its own test. **Two are not shown:** without the wait for the old line, `the_old_line_is_gone_before_the_new_one_carries_anything` passes too, as the old line happened to end first; without the halt in `go_round` the line ends all the same, as starting the pair anew ends the old one. The first run compiled nothing: the copy lacked `firmware/`, which the link tests read. `broken.py` of far-road has the same fault.
-Tests on afe5b4265: the link 248 passed, 0 failed, 5 ignored; the connector 2 passed. The app: `cargo check` passes on 2a5517b02. The idle hour (`hotspot-idle`) began at 09:13 UTC and ends about 10:15; its line comes in `idle.log`. `a_call_a_line_and_a_removal` failed once: it gave the home 0.5 s to choose the meeting nodes, which takes about 5 s after its start. It now waits up to 12 s for the same thing.
-## The page, the words and the device's end (far-road-3, 29 Dec 2026)
-Branch `far-road-3` from `far-road-2` at ae3859002, with `master` 2ed3b7d9f merged in (no conflict). `FAR` and `MANY` stay false. No radio and no real network.
-- **The home's page** (`web/remote-ui.js`), only when the app says it has this road: the tick "May connect from away" for each device, off at first; what it lets a device do, that strangers' computers of the lookup network can see both internet addresses, and that sharing must be on and the computer awake. A device paired before: "pair it again at home to use this", no tick. Each refusal ("off", "cut", "no such pair", a full disk) has a sentence that says what to do; it stays beside the tick, which goes back. A road that couldn't start says so.
-- **Round a VPN:** the tick is offered when the system sends from a card that isn't a real one while a real one leads out (`near::vpn`). It says what goes round (the connection, and the questions that find the way for it) and that strangers then see the home's own address. For each device the page says what came of it. The many ports have no switch.
-- **The device's end** (`app/link/src/reach.rs`, for the connector and the app): the addresses at home first, 1.5 s ahead or until they have all failed. A wrong pin goes on to the next address and doesn't end the attempt. The first computer that shows the pin gets the hello and the other way ends before it has said one, since a second hello ends the first line at home. A stop ends every phase; a call stopped has closed its sockets when it returns.
-- **Again by itself:** at once after a line from away that stood for 10 s, else after 3, 5, 10, 30, then every 60 s. After five tries without a line the lookup network is asked every 5 minutes only, since each time costs about 0.2 MB of perhaps mobile data; the home addresses are tried every time. A person's Connect asks at once.
-- **What it says:** while it looks, that it does and that it takes about a minute at the most. When it gives up, that from here nobody can tell a computer that is off from sharing off or the tick off. The connector's new message `road` (way, state, most, again, text) is in `tools/radio-connector/design.md`; `radio` with name null carries the same words, so a program without it loses nothing.
-- **A pairing whose secret couldn't be kept** says so at both ends. When it was the device's disk, the home forgets the secret too.
+## Runs
 
-**The lab** (`far-lab.sh`, rows `con-*`: the finished connector as the device, the app without its window at home on the pretend radio, paired by a code; a copy with both switches true, built for the lab alone). Two at a time, with another job's idle hour beside them, load about 10 to 16 on 8 CPUs. No stray in any row.
+- **Before this job,** on 861fb1d62 (far-road-6): the floods and the fuzzing passed, 38 of the lab's rows were ok, and `both-open` 7 of 9.
+- **The lab after the mend of `both-open`** (e601c0249, a quiet computer): `both-open` 10 of 10 in 3.6 to 10.7 s, `both-open-late` 5 of 5. Before it: fae229c34 11 of 12 and 0 of 3. **Not a proof:** 11 of 12 and 0 of 5 that this job first took for 861fb1d62 were from a copy with guards taken out, which cargo had left in the build folder; the right one hasn't run in `both-open-late`. One more row failed at c78abd749 with a load of 28: a line after 29.8 s, a right entry at both routers, and nothing came back on it. **The other rows,** no stray packet in any. On e601c0249: `other`, `other-app`, `other-hotspot`, `steady`, `steady-open`, `away-open`, `hotspot-home` (back after 11.9 and 20.4 s), `vpn`, `off`, `stray`. On c78abd749: `hotspot`, `hotspot-open`, `hotspot-moves` (31.8, 10.7, 9.2 s), `again`, `again-open`, `steady-open-late`.
+- **All of the link's tests** on 555df5de1: 306 passed, 0 failed, 6 ignored (the lab's own among them). The app's `cargo check`: right. The page's test: 14 passed. **The connector's `run.py`, the line from away on in a copy** without any network: before 555df5de1 `line_ends` 10 right and 1 failed, `home_closes` 3 and 3; after it 11 and 6 right, 0 failed, and `line_works` 31 right.
+- **`run.py` as everybody gets it,** with `check.py`, on 555df5de1: 136 right, 2 failed, both the answer to a stop before hello. fe667dab1 is to mend that and is **not shown to**: its run used an older program by mistake. The new check on `state` fails with an older connector ([0, 0, 7074000]).
+- **Not run:** each new guard taken out by itself; the lab's rows with the connector; `hotspot-idle`, `*midnight` and `clock-*` again.
 
-| Row | Result |
-|---|---|
-| `con-steady`, `con-hotspot` | a line after 5.6 and 18.6 s; tunes, never sends; no packet in the 10 s after its end |
-| `con-steady-stop`, 2 runs with the last script | ended 0.7, 4 and 9 s in: over within 0.4 s, no packet in the 10 s after. The next line after 4.1 s, both times |
-| `con-hotspot-stop`, 2 runs | the stops as above. **The next line didn't come within 100 s, both times** (below) |
-| `con-hotspot-moves` | 3 of 3: noticed after 3.5 s, back after 11.4 to 13.9 s |
-| `con-steady-closed`, `con-hotspot-closed`: the app at home closed for 60 s | back by itself 2.5 and 2.8 s after it opened. The rows count as failed: the device heard "The line to the other computer broke", not "The app on the computer at home was closed" |
+### Next
+1. `~/.cache/tmp/far-road-7/seventh.sh` when no merge check runs, about 20 minutes: the last connector's whole `run.py`, and the rows before the mend with the right program. Then that folder goes.
+2. Merged into `away-test` on 29 Dec (ae12ec819), with the third security review's mends (df710f958): `away-test.md`, C.
 
-- The first `con-steady-stop` and `con-hotspot-stop` failed on 1 to 15 packets after the end. The later runs leave out the system's own ICMP answers ("nobody listens here"), and then there are none. That those packets were ICMP is concluded from this, not seen one by one.
-- **Open, stopped and called again at a hotspot:** the home's log shows its search, 35 s long and at most one a minute for one address, running for the stopped call while the new ones come and go. The limits are a guard of far-road-2, so nothing was changed here.
-- **Open, the home closing:** the server says "closing" and drops the line in the same moment, so the word doesn't get out. The device tries on, as it should. Sharing switched off by hand is told all the same, by the note.
-- Seen once in a test: a home that shares again and removes a device in the same second doesn't get the word to it; the device then says that nobody can tell why.
+## Before the line may be switched on for everybody
 
-**Tests.** On 090b1cbb9: the link 259 passed, 0 failed, 5 ignored; the connector 2 passed. The page's own tests (remote-ui, home-ui, relink, link): 51 passed, 0 failed. Later commits change only the lab's scripts. The connector's run on the pretend radio, both roads, with the road switched off: **107 right, 2 failed, both in `sound`** ("paired by the code", and no beep heard at 120 ms). A merge check began at 09:56 UTC in the middle of that run; whether that is the cause isn't known until it is run again, and the rows after `sound` haven't run. The whole web folder hasn't been run.
-**Broken copies** (`broken.py` of this job, on 70cf56e56): the page's 6 guards were each caught by a test. **The 15 in Rust haven't run,** as a merge check held the computer: `~/.cache/tmp/far-road-3/rest.sh` runs them and the connector's run, about 20 minutes. It needs the build folder of far-road.
-**Not covered:** the app's window was compiled (`cargo check`), not opened; Windows was neither compiled nor run; the page wasn't looked at in a browser.
-**Choices to look at:** the VPN tick is also shown while it is on and no VPN is seen, so that it can be taken off again; a sentence, not a disabled tick, for a device paired before; the five minutes.
-**What will meet `pair-near-2`:** in `remote.rs` the choice of the two doors in `serve` (now written so that master's rule test holds beside the line from away), `address()` (its first half is now `sent_from()`), the `name` step and the end of `pair()`; in `near.rs` the new `vpn` beside `way_out`; in `remote-ui.js` `codeText`; in `remote-ui.test.js` the list of ids.
+1. **A call to a real Windows home:** one that fails, then a second one that gets in, and a look that no error keeps the program busy. The workflow has compiled the Windows half; it has never run, its way past a VPN (`IP_UNICAST_IF`) and its list of neighbours included.
+2. **The crates:** `serde_json` and `zbus` brought up to date on `master`.
+3. **The real lookup network and a real phone network.** All figures here are the lab's. How many routers a phone network has before it changes the port isn't known.
+4. **The page's words:** that a lookup node can tell that this computer runs OpenPMR's direct line. And the page seen in a browser, the app's window opened.
+5. **The one-time text of `away-test`** looked at as this road was. It changes the same files (`home.rs`, `device.rs`, `book.rs`, `remote.rs`, `lookup.rs`).
+6. **The owner's yes** to `FAR`, for each system. Point 1 holds up Windows alone.
 
-## Next
-1. The figures of `~/.cache/tmp/far-road-2/idle.log` go here. Then `after2.sh calls moves` there with no merge check running, for seconds on a quiet computer, and a test that shows the wait for the old line.
-2. **After a gap:** in `device.rs`, when the first answer of a known meeting node (three or more kept from before) comes only after 4 s, the network has just come back: start `Lookup` anew once, forget what was left and fetched, and count the 40 s from there. An empty `Near` or `Watch` must not replace the nodes. `hotspot-gap` and `-tunnel` should then take about what `hotspot-moves` does.
-3. The cost of a return: measure each walk of the library, then leave out the walk to the home's place while the known nodes answer.
-4. `hotspot-open`. The Windows half of `near.rs` compiled and run.
-5. From far-road, still open: its `after.sh` (first mend `broken.py`): 20 `steady-open` rows on a quiet computer, the 33 broken copies, the sizes.
-6. IPv6. From far-road-3: a new call should take over the home's running search for that device, within the same limits; the app at home, as it closes, should let its last word out before the line goes. The manual, once `FAR` may be true.
-7. The security review, with `cargo audit`. `FAR` stays false until then, `MANY` until the owner's yes to Q223.
+Open, and not in the way of it:
+
+- A socket that ends for good while the app runs isn't replaced before the next call, tick or start.
+- What a call costs: about 65 kB out and 143 in at the best (far-road-5). Reading the home's note only when its last address stays silent would save most, for some 12 s more when that address has changed.
+- With one provider's router alone between two homes whose routers both let strangers' packets into their own system there was no line (10 of 10, far-road).
+- On macOS nothing says what a network card is, so no device pairs there and there is no direct line. No IPv6. The manual's page is to be written.
+
+## The one-time text: the first test from away
+In `away-test.md`, with the real runs, the join of this branch with `away-test`, and the real radio at home.
