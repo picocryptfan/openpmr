@@ -1,21 +1,38 @@
 #!/usr/bin/env python3
 """Can two computers, each behind its own router, make a direct line with nobody in between? One program for both ends.
-Python's own library only. No radio, nothing installed, nothing saved, no address printed. Ends by itself within 3 minutes.
 
-  python3 try2.py new          makes a one-time text, for one run
-  python3 try2.py home TEXT    at home
-  python3 try2.py away TEXT    on the other network, started within the same minute
+  python3 try2.py new 15       makes the one-time text for a run that starts 15 minutes from now
+  python3 try2.py home -       at home; "-" reads the text from standard input, so it is in no process list and no history
+  python3 try2.py away -       on the other network, started at the same time
+  python3 try2.py ports        only asks whether this network keeps one outside port for 60 seconds; leaves no note
 
-The ends find each other as the real thing would: each leaves a sealed, signed note (BEP 44) in BitTorrent's public lookup
-network, at a place that follows from the text. At most 96 strangers' computers are asked by each end and see its address; the
-up to 16 that keep a note see both. Then both ends send to each other. Where one end's router gives every connection a new
-port, that end opens up to 256 ports and the other tries ports at random, 50 a second, for a minute at most.
-On Linux a VPN is tried through and around (only this program's own packets go around it).
+EVERYTHING IT DOES ON THE NETWORK, all of it UDP from ports of its own:
+1. Looks up two names the way every program here does: dht.libtorrent.org and dht.transmissionbt.com.
+2. Asks computers of BitTorrent's public lookup network, 192 at most, 50 to 100 as a rule. Each sees this end's address.
+   It shares and fetches no files, and answers nobody's questions.
+3. Leaves one small sealed, signed note (BEP 44) with up to 16 of them, at a place that follows from the text: first a key
+   made for this run, then, once the other end's key is there, this end's outside address and ports. Until it has the other
+   end's note it asks 3 of them every 3 seconds, and leaves its own again every 20. At the end it puts an empty note over its own.
+4. Once it has the other end's note it sends 20-byte words to that end, 4 a second, and to nobody else.
+5. Only where one end's router gives every connection a new port: that end sends from up to 256 ports of its own, and the
+   other tries ports of that one address, 50 packets a second for 70 seconds at most (3,500 packets). It stops at the first hit.
+6. When a line stands: 5 words a second for 10 seconds, to see that it holds.
+It stops by itself within 3 minutes, also if something in it hangs, and says at the end how much it sent.
+
+WHAT IT DOESN'T DO: it needs no root, installs nothing, saves nothing, starts no other program, touches no radio, changes no
+setting, asks no router to open anything, and prints neither an address nor the text (only "new" prints the text).
+It reads the text and, on Linux, /proc/net/route and /sys/class/net, to find the network card behind a VPN: a VPN is tried
+through and around, for this program's own packets only. Where that isn't allowed, it says so and goes on.
+
+THE TEXT is good for one run, from 1 minute before the agreed time to 3 minutes after it; both ends refuse it otherwise.
+Whoever else has it during the run could pretend to be the other end, and so learn an address or spoil the try; there is
+nothing here to get into. Afterwards it opens nothing, not even a kept copy of the notes: the keys that sealed the addresses
+were made for the run and are gone. The computers that kept the notes saw both addresses anyway, as senders.
 """
-import base64, collections, hashlib, hmac, ipaddress, json, os, random, selectors, socket, struct, sys, time
+import base64, collections, hashlib, hmac, ipaddress, json, os, random, selectors, socket, struct, sys, threading, time
 
 FIRST = [("dht.libtorrent.org", 25401), ("dht.transmissionbt.com", 6881)]
-WAIT, MAX_ASKED, OPEN, PACE, TRICK, HOLD = 172, 96, 256, 50, 70, 10
+WAIT, MAX_ASKED, OPEN, PACE, TRICK, HOLD, STOP = 172, 192, 256, 50, 70, 10, 178
 
 # --- the note's signature (Ed25519, RFC 8032) and its seal
 P, Q = 2**255 - 19, 2**252 + 27742317777372353535851937790883648493
@@ -53,6 +70,23 @@ def sign(a, prefix, m):
     pub, r = point(a), number(prefix, m)
     R = point(r)
     return R + ((r + number(R, pub, m) * a) % Q).to_bytes(32, "little")
+
+
+def x25519(k, u=9):
+    """RFC 7748; for the keys that live only as long as a run"""
+    k = k & (1 << 254) - 8 | 1 << 254
+    x2, z2, x3, z3, was = 1, 0, u, 1, 0
+    for i in range(254, -1, -1):
+        b = k >> i & 1
+        if b != was:
+            x2, z2, x3, z3 = x3, z3, x2, z2
+        was = b
+        a, c, da, cb = (x2 + z2) ** 2 % P, (x2 - z2) ** 2 % P, (x3 - z3) * (x2 + z2) % P, (x3 + z3) * (x2 - z2) % P
+        x3, z3 = (da + cb) ** 2 % P, u * (da - cb) ** 2 % P
+        x2, z2 = a * c % P, (a - c) * (a + 121665 * (a - c)) % P
+    if was:
+        x2, z2 = x3, z3
+    return x2 * pow(z2, P - 2, P) % P
 
 
 def mask(key, n, b):
@@ -156,11 +190,18 @@ class Way:
         a = collections.Counter(o[0] for o in self.told.values()).most_common(1)[0][0]
         c = collections.Counter(o[1] for o in self.told.values() if o[0] == a)
         port, n = c.most_common(1)[0]
-        return a, [p for p, _ in c.most_common(8)], n >= 2 and n >= 0.75 * len(self.told)
+        rest = sorted(p for p in c if p != port)
+        return a, [port] + (rest if len(rest) < 8 else rest[:3] + rest[-4:]), n >= 2 and n >= 0.75 * len(self.told)
 
 
-def ways_out():
+def ways_out(say=print):
     card, out, have = real_card(), [], set()
+    if card:
+        try:
+            door(False, card).close()
+        except OSError:
+            card = None
+            say("- around a VPN, if there is one: this computer doesn't allow it to an ordinary program. Going on without.")
     for six in (False, True):
         for c in (None, card):
             at = source(six, c)
@@ -189,6 +230,7 @@ class Look:
         self.ways, self.mine, self.theirs, self.first, self.me = [w for w in ways if not w.six], mine, theirs, first, os.urandom(20)
         self.known, self.nets, self.alive, self.token, self.sent, self.tried = {}, set(), {}, {}, {}, {}
         self.answered, self.asked, self.held, self.found, self.turn = set(), set(), set(), None, 0
+        self.used = False
 
     def get(self, a, place, now):
         if a in self.asked or len(self.asked) < MAX_ASKED:
@@ -270,6 +312,8 @@ class Look:
                 if p and net not in self.nets and ipaddress.ip_address(h).is_global and len(self.known) < 2000:
                     self.nets.add(net)
                     self.known[h, p] = n[i:i + 20]
+            if place == self.mine and r.get(b"v"):
+                self.used = True  # a note of this end's own, from an earlier run with the same text
             if place == self.theirs and isinstance(r.get(b"v"), bytes) and isinstance(r.get(b"seq"), int):
                 if not self.found or r[b"seq"] > self.found[0]:
                     self.found = r[b"seq"], r[b"v"]
@@ -290,40 +334,61 @@ class Pair:
         self.rtt, self.row, self.share = [], None, 1
 
     def list_ports(self):
-        """near the ports seen, when they lie close together (a carrier that deals out blocks or counts up), and at random"""
+        """first between the ports seen and a little around them; every second one anywhere when those lie close together (a carrier
+        that deals out blocks, or counts up and has moved on)"""
         every = random.sample(range(1024, 65536), 64512)
         lo, hi = min(self.ports), max(self.ports)
-        if len(self.ports) > 2 and hi - lo < 4096:
-            close = [p for p in range(max(1024, lo - 512), min(65535, hi + 512) + 1)]
+        if len(self.ports) > 2:
+            m = max(512, (hi - lo) // 8)
+            close = list(range(max(1024, lo - m), min(65535, hi + m) + 1))
             random.shuffle(close)
             for p in close:
                 yield p
-                yield every.pop()
+                if hi - lo < 4096:
+                    yield every.pop()
         yield from every
+
+
+def doors(first=None):
+    out = []
+    for h, p in first if first is not None else FIRST:
+        try:
+            out.append((socket.gethostbyname(h), p))
+        except OSError:
+            pass
+    return out
+
+
+def sane(o):
+    """one way out as the other end's note gives it: an address on the internet and 1 to 9 ports"""
+    if not o[0]:
+        return False
+    a = ipaddress.ip_address(o[0])
+    return a.is_global and not a.is_multicast and 0 < len(o[1]) < 10 and all(0 < p < 65536 for p in o[1])
+
+
+def digest(key, *b):
+    return hashlib.blake2b(b"".join(b), key=key, digest_size=32).digest()
 
 
 class Run:
     def __init__(self, role, secret, both=False, first=None, say=print):
         self.role, self.other, self.both, self.say, self.t0 = role, "away" if role == "home" else "home", both, say, time.monotonic()
-        key = lambda what: hashlib.blake2b(what.encode(), key=secret, digest_size=32).digest()
-        self.seed, self.box, self.their_box, self.talk = key(role + " sign"), key(role + " note"), key(self.other + " note"), key("talk")
+        key = lambda what: digest(secret, what.encode())
+        self.secret, self.seed, self.box, self.their_box = secret, key(role + " sign"), key(role + " note"), key(self.other + " note")
+        self.private = int.from_bytes(os.urandom(32), "little")
+        self.public, self.their_public, self.inner, self.talk = x25519(self.private).to_bytes(32, "little"), None, {}, b""
         places = [hashlib.sha1(point(halves(key(r + " sign"))[0])).digest() for r in (role, self.other)]
-        self.ways, self.pairs, self.seq, self.note_at, self.said = ways_out(), [], 0, None, None
+        self.ways, self.pairs, self.seq, self.note_at, self.said = ways_out(say), [], 0, None, None
         self.sel = selectors.DefaultSelector()
         for w in self.ways:
             self.sel.register(w.sock, selectors.EVENT_READ, w)
-        doors = []
-        for h, p in first or FIRST:
-            try:
-                doors.append((socket.gethostbyname(h), p))
-            except OSError:
-                pass
-        self.look = Look(self.ways, *places, doors)
+        self.look, self.wrote = Look(self.ways, *places, doors(first)), 0
 
     def now(self):
         return time.monotonic() - self.t0
 
-    # what the two ends say to each other: who, what, which pair, a clock; and a tag that only the text's holders can make
+    # what the two ends say to each other: who, what, which pair, a clock; and a tag that only the two ends can make
     def word(self, kind, pair, t):
         b = (self.role[:1].encode().upper() + bytes([kind, *pair.name]) + struct.pack("!d", t))
         return b + tag(self.talk, b, 8)
@@ -354,22 +419,35 @@ class Run:
                             p.rtt.append(now - t)
 
     def meet(self, now):
-        """their note is here: every way of ours against every way of theirs"""
-        b = unseal(self.their_box, self.look.found[1])
-        self.seq = self.look.found[0]
-        if not b or b == self.said or abs(self.seq - time.time()) > 300:
+        """a new note of theirs: first their key for this run, then their ways out, each of ours against each of theirs"""
+        self.seq, b = self.look.found[0], unseal(self.their_box, self.look.found[1])
+        if not b or b == self.said or abs(self.seq - time.time()) > 300 or not any(b[:32]):  # no key in it: that end has finished
             return
-        self.said = b
+        if b[:32] != self.their_public:
+            shared = x25519(self.private, int.from_bytes(b[:32], "little") % 2**255)
+            if not shared:
+                return
+            self.their_public = b[:32]
+            k = digest(self.secret, shared.to_bytes(32, "little"), *sorted((self.public, self.their_public)))
+            self.inner, self.talk = {r: digest(k, r.encode()) for r in ("home", "away")}, digest(k, b"talk")
+            self.leave(now)
+        theirs = unseal(self.inner[self.other], b[32:])
+        if not theirs:
+            return
+        self.said, theirs = b, json.loads(theirs)
         for p in self.pairs:
             for s, _ in p.many:
                 self.sel.unregister(s)
                 s.close()
         self.pairs = []
-        theirs = json.loads(b)
         for i, w in enumerate(self.ways):
             for j, o in enumerate(theirs):
-                if o[0] and w.view() and w.six == (":" in o[0]):
+                if w.view() and sane(o) and w.six == (":" in o[0]):
                     self.pairs.append(Pair((i, j) if self.role == "home" else (j, i), w, o, now))
+        search = [p for p in self.pairs if p.kind == "tries" or p.kind == "both" and self.both]
+        for p in search:
+            if p.addr != search[0].addr:
+                p.kind = "left"
         for k in ("open", "tries"):
             row = [p for p in self.pairs if p.kind == k or p.kind == "both" and self.both]
             for p in row:
@@ -379,7 +457,7 @@ class Run:
         """sends what is due for one pair; True when it is finished"""
         plain = [q for q in self.pairs if q.kind == "plain"]
         go = p.start + (6 if plain and p.kind != "plain" else 0)
-        if p.kind == "same" or p.kind == "both" and not self.both or p.kind != "plain" and any(q.line for q in plain):
+        if p.kind in ("same", "left") or p.kind == "both" and not self.both or p.kind != "plain" and any(q.line for q in plain):
             return True
         if p.line:
             if now >= p.next and now < p.line[2] + HOLD:
@@ -443,11 +521,15 @@ class Run:
                     look.more(now)
                 if walked and (not few or now > 12) or now > 20:
                     ready = True
+                    if look.used:
+                        return self.end("RESULT: not known. This text was used before. Make a new one.", 2)
                     if not self.leave(now):
                         return self.end("RESULT: not known. Too few of them answered: this network may block the lookup, "
                                         "or has no internet.", 2)
-            elif not look.held and now - self.note_at > 3 or not self.pairs and now - self.note_at > 40:
+            elif not look.held and now - self.note_at > 3 or not self.pairs and now - self.note_at > 20:
                 self.leave(now)
+            if ready and not self.pairs:
+                look.walk(now)  # where the first 20 seconds were too short to reach the nearest
             if ready and now - polled > (10 if self.pairs else 3) and not any(p.line for p in self.pairs):
                 polled = now
                 look.poll(now)
@@ -472,18 +554,22 @@ class Run:
                     self.say(f"- {w.name}: nobody said what they see. Blocked?")
                 else:
                     self.say(f"- {w.name}: {len(w.told)} said what they see; one outside port kept: "
-                             + ("yes" if v[2] else f"NO, {len(v[1])} seen, within {max(v[1]) - min(v[1])} of each other"), flush=True)
+                             + ("yes" if v[2] else f"NO, {len({o[1] for o in w.told.values()})} seen, within {max(v[1]) - min(v[1])} of each other"), flush=True)
         if not any(v and not w.six for w, v in zip(self.ways, views)):
             return False
         # a way with nothing to say keeps its number, with an address nobody has
-        b = json.dumps([[v[0], v[1], v[2]] if v else ["", [], False] for v in views], separators=(",", ":")).encode()
         self.note_at = now
-        self.look.leave(self.seed, seal(self.box, b.ljust(600)), int(time.time()))
+        b = json.dumps([[v[0], v[1], v[2]] if v else ["", [], False] for v in views], separators=(",", ":")).encode()
+        self.write(self.public + (seal(self.inner[self.role], b.ljust(448)) if self.their_public else b""))
         return True
+
+    def write(self, what):
+        self.wrote = max(self.wrote + 1, int(time.time()))
+        self.look.leave(self.seed, seal(self.box, what.ljust(512, b"\0")), self.wrote)
 
     def report(self):
         l = self.look
-        self.say(f"Our own note is kept by {len(l.held)} of them.")
+        self.say(f"Our own note is kept by {len(l.held)} of them. Asked in all: {len(l.asked)}, answered: {len(l.alive)}.")
         if not self.pairs:
             old = " A note of theirs was there, but too old: check both clocks." if l.found else ""
             return self.end(f"RESULT: not known. The other end was not found.{old} Start both within a minute, with a new text.", 2)
@@ -501,6 +587,7 @@ class Run:
                 best = min(best or p, p, key=lambda q: q.line[2])
             else:
                 self.say(f"- {who}: " + {
+                    "left": "not tried, only one address is searched",
                     "same": "not tried, both ends come out at the same address (one network, or one VPN)",
                     "both": f"no line, both ends change their port ({how})" if self.both else "not tried, both ends change their port",
                 }.get(p.kind, "not needed" if any(q.line and q.kind == "plain" for q in self.pairs) else f"no line, {how}"))
@@ -508,36 +595,110 @@ class Run:
             return self.end(f"RESULT: yes. A direct line stood by {best.way.name}, {best.line[2]:.0f} s after the start.", 0)
         if all(p.kind == "same" for p in self.pairs):
             return self.end("RESULT: not known. Both ends are behind the same address: this was no try from away.", 2)
-        return self.end("RESULT: no direct line between these two networks.", 1)
+        if all(p.kind in ("same", "both") for p in self.pairs):
+            return self.end("RESULT: no. Both ends give every connection a new port, so neither can find the other. "
+                            "No direct line can be made between these two networks.", 1)
+        return self.end("RESULT: no. No direct line came about between these two networks.", 1)
 
     def end(self, text, code):
+        if self.wrote:
+            self.write(b"")
         self.say(f"Sent {Count.out} packets, {Count.out_bytes // 1000} kB; got {Count.back}, {Count.back_bytes // 1000} kB. "
                  f"{len(self.look.asked)} strangers' computers saw this end's address.")
         self.say(text, flush=True)
         return code
 
 
+def ports(say=print, wait=60):
+    """one question only: is one outside port kept, and still after a minute? Around a VPN where there is one."""
+    ways = [w for w in ways_out(say) if not w.six][-1:]
+    look, t0, told, first, last = Look(ways, os.urandom(20), os.urandom(20), doors()), time.monotonic(), None, None, 0
+    for w in ways:
+        w.sock.settimeout(0.02)
+    while ways and time.monotonic() - t0 < 25 + wait:
+        now, w = time.monotonic() - t0, ways[0]
+        try:
+            b, a = w.sock.recvfrom(2048)
+            Count.back, Count.back_bytes = Count.back + 1, Count.back_bytes + len(b)
+            look.hear(w, b, a)
+        except OSError:
+            pass
+        if told is None:
+            if look.walk(now) and len(w.told) >= 4 or now > 20:
+                told, first, last, w.told = dict(w.told), w.view(), now, {}
+                if len(told) < 2:
+                    break
+                say(f"{w.name}: {len(told)} said what they see; one outside port kept: {'yes' if first[2] else 'NO'}", flush=True)
+        elif last and now > last + wait:
+            last = 0
+            for a in told:
+                look.get(a, look.mine, now)
+        elif not last and len(w.told) == len(told):
+            break
+    if not told or len(told) < 2:
+        say("RESULT: not known. Too few answered.")
+        return 2
+    again = w.view()
+    say(f"after {wait} seconds {len(w.told)} of them answered again; the same address and port: "
+        + ("not known" if not again else "yes" if first[2] and again[2] and (again[0], again[1][0]) == (first[0], first[1][0]) else "NO"))
+    say(f"Sent {Count.out} packets, {Count.out_bytes // 1000} kB. {len(look.asked)} strangers' computers saw this address.")
+    return 0
+
+
+def watchdog(seconds):
+    """ends the program from outside its own work, whatever that is stuck in; the second thread in case the print is stuck too"""
+    def end(after, words):
+        time.sleep(after)
+        if words:
+            print(words, flush=True)
+        os._exit(2)
+    threading.Thread(target=end, args=(seconds, "RESULT: not known. Stopped after 3 minutes."), daemon=True).start()
+    threading.Thread(target=end, args=(seconds + 1, ""), daemon=True).start()
+
+
+def clock(t):
+    return time.strftime("%H:%M:%S", time.gmtime(t)) + " UTC"
+
+
 def main(argv):
-    if argv[1:] == ["new"]:
-        s = os.urandom(16)
-        print(base64.b32encode(s + hashlib.sha256(s).digest()[:2]).decode().strip("=").lower())
+    if argv[1:2] == ["new"]:
+        at = int(time.time()) + 60 * min(120, int(argv[2]) if argv[2:] and argv[2].isdecimal() else 0)
+        b = os.urandom(16) + at.to_bytes(4, "big")
+        print(base64.b32encode(b + hashlib.sha256(b).digest()[:2]).decode().strip("=").lower())
+        print(f"Good for one run, started at both ends between {clock(at - 60)} and {clock(at + 180)}. Now: {clock(time.time())}.")
         return 0
+    watchdog(STOP)
+    if argv[1:] == ["ports"]:
+        return ports()
     try:
-        role, text = argv[1], argv[2].strip().upper()
+        role, text = argv[1], argv[2]
+        text = (sys.stdin.readline(200) if text == "-" else text).strip().upper()
         b = base64.b32decode(text + "=" * (-len(text) % 8))
-        if role not in ("home", "away") or len(b) != 18 or hashlib.sha256(b[:16]).digest()[:2] != b[16:]:
+        if role not in ("home", "away") or len(b) != 22 or hashlib.sha256(b[:20]).digest()[:2] != b[20:]:
             raise ValueError
     except (IndexError, ValueError):
-        print("Use: python3 try2.py new, then python3 try2.py home TEXT and python3 try2.py away TEXT. Copy the whole text.")
+        print("Use: python3 try2.py new, then python3 try2.py home - and python3 try2.py away -, with the whole text on standard input.")
         return 2
+    at, now = int.from_bytes(b[16:20], "big"), time.time()
+    if not -60 <= now - at <= 180:
+        print(f"RESULT: not known. This text is good from {clock(at - 60)} to {clock(at + 180)} only, and here it is {clock(now)}.")
+        return 2
+    return Run(role, b[:20], both=argv[3:] == ["both"]).go()
+
+
+def quiet(argv):
+    """no fault may print a trace or its own words: they could hold an address or the text"""
     try:
-        return Run(role, b[:16], both=argv[3:] == ["both"]).go()
+        return main(argv)
     except KeyboardInterrupt:
         print("Stopped.")
-    except Exception as e:  # never a trace: it could show an address
-        print(f"RESULT: not known. The program stopped at a fault of its own ({type(e).__name__}, line {e.__traceback__.tb_next.tb_lineno}).")
+    except BaseException as e:
+        t = e.__traceback__
+        while t.tb_next:
+            t = t.tb_next
+        print(f"RESULT: not known. The program stopped at a fault of its own ({type(e).__name__}, line {t.tb_lineno}).")
     return 2
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(quiet(sys.argv))

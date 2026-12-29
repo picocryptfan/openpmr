@@ -41,9 +41,9 @@ wire() { # wire NS IF BRIDGE ADDR
   ip link set "$1-$2" master "$3" up
   ip -n "$1" addr add "$4" dev "$2"; ip -n "$1" link set "$2" up
 }
-wire board eth0 mid 198.51.100.53/24
-wire hr wan0 mid 198.51.100.1/24
-wire mr wan0 mid 198.51.100.2/24
+wire board eth0 mid 36.51.100.53/24
+wire hr wan0 mid 36.51.100.1/24
+wire mr wan0 mid 36.51.100.2/24
 wire hr lan0 hlan 192.168.1.1/24
 wire vpn eth0 hlan 192.168.1.30/24
 wire pc eth0 hlan 192.168.1.20/24
@@ -61,7 +61,7 @@ else
   else wire tab eth0 alan 100.64.0.9/24; fi
 fi
 for x in 20.0.0.0/8 24.0.0.0/5 32.0.0.0/6 21.0.0.0/8 22.0.0.0/7; do ip -n board route add local $x dev lo; done
-for r in hr mr; do ip -n $r route add default via 198.51.100.53; done
+for r in hr mr; do ip -n $r route add default via 36.51.100.53; done
 ip -n pc route add default via 192.168.1.1
 ip -n vpn route add default via 192.168.1.1
 ip -n tab route add default via $awaygw
@@ -76,6 +76,7 @@ router() { # router NS INNER HABIT
     n "$1" iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
     if [ "${4:-}" != open ]; then n "$1" iptables -P INPUT DROP; fi
     if [ "${4:-}" = changes ]; then n "$1" iptables -t nat -A POSTROUTING -o wan0 -p udp -j MASQUERADE --random-fully
+    elif [ "${4:-}" = high ]; then n "$1" iptables -t nat -A POSTROUTING -o wan0 -p udp -j MASQUERADE --to-ports 49152-65535 --random-fully
     else n "$1" iptables -t nat -A POSTROUTING -o wan0 -j MASQUERADE; fi
   else
     ip -n "$1" tuntap add t0 mode tun; ip -n "$1" link set t0 up
@@ -88,7 +89,7 @@ router() { # router NS INNER HABIT
 router hr 192.168.1.20 "$hr"
 has onehome || router mr 100.64.0.9 "$mr"
 
-if has vpn || has vpnstrict || has vpnblocks; then # the computer's traffic goes to a VPN machine at home that changes ports
+if has vpn || has vpnstrict || has vpnblocks || has noright; then # the computer's traffic goes to a VPN machine at home that changes ports
   ip link add tv0 netns pc type veth peer name tv0 netns vpn
   ip -n pc addr add 10.9.0.2/24 dev tv0; ip -n vpn addr add 10.9.0.1/24 dev tv0
   ip -n pc link set tv0 up; ip -n vpn link set tv0 up
@@ -112,36 +113,54 @@ if has six; then
     n $r ip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
   done
 fi
-if has sixaway; then ip -n tab addr add 2a00:2::9/64 dev eth0 nodad; ip -n tab route add default dev eth0; fi
+if has sixaway; then ip -n tab addr add 2a00:2::9/64 dev eth0 nodad; ip -6 -n tab route add default dev eth0; fi
 if has blocked; then n mr iptables -I FORWARD -p udp --dport 6881 -j DROP; n mr iptables -I FORWARD -p udp --dport 25401 -j DROP; fi
+# the recorder: the lookup network's computers at their own two ports, and the other end's address; anything else is a stray
 for x in pc tab; do
-  n $x iptables -N known
-  for d in 20.0.0.0/6 24.0.0.0/5 32.0.0.0/6 198.51.100.0/24 192.168.1.0/24 10.9.0.0/24; do n $x iptables -A known -d $d -j RETURN; done
+  if [ $x = pc ]; then other=36.51.100.2; other6=2a00:2::/64; else other=36.51.100.1; other6=2a00:1::/64; fi
+  n $x iptables -N known; n $x ip6tables -N known
+  for d in 20.0.0.0/6 24.0.0.0/5 32.0.0.0/6; do n $x iptables -A known -d $d -p udp -m multiport --dports 6881,25401 -j RETURN; done
+  n $x iptables -A known -d $other -p udp -j RETURN
+  n $x iptables -A known -p icmp --icmp-type 3 -j RETURN # the system's own "nobody listens here"
   n $x iptables -A known -j DROP
-  n $x iptables -A OUTPUT ! -o lo -j known
+  n $x ip6tables -A known -d $other6 -p udp -j RETURN; n $x ip6tables -A known -p icmpv6 -j RETURN; n $x ip6tables -A known -j DROP
+  n $x iptables -A OUTPUT ! -o lo -j known; n $x ip6tables -A OUTPUT ! -o lo -j known
 done
 
 n board python3 -I "$here/lab2_net.py" nodes > "$log.nodes" 2>&1 < /dev/null &
 timeout 60 sh -c "until grep -q ready '$log.nodes'; do read -t 0.2 x < /dev/zero || true; done" 2>/dev/null || true
 grep -q ready "$log.nodes" || { echo "FAIL $row: no lookup network"; exit 1; }
 if has stray; then n pc python3 -I -c 'import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", ("8.8.8.8", 53))' || true; fi
-text=$(python3 -I "$here/try2.py" new)
+text=$(python3 -I "$here/try2.py" new | sed -n 1p)
+if has portsonly; then
+  n pc timeout 200 python3 -I "$here/try2.py" ports > "$log.home" 2>&1 < /dev/null || true
+  says=$(tr '\n' ' ' < "$log.home"); says=${says//|/}
+  if [[ $says =~ $want && ! $says =~ 36\.51|192\.168 ]]; then echo "ok | $row | $says"; else echo "FAIL | $row | $says"; fi
+  exit
+fi
 opt=""; if has both; then opt=both; fi
+if has twice; then # the same text used a second time: the notes of the first run are still there
+  n pc timeout 200 python3 -I "$here/try2.py" home "$text" > /dev/null 2>&1 < /dev/null & h=$!
+  n tab timeout 200 python3 -I "$here/try2.py" away "$text" > /dev/null 2>&1 < /dev/null || true
+  wait $h || true
+fi
 start=$(date +%s)
 if has alone; then echo "RESULT: (not started)" > "$log.home"; h=""
 else
   # shellcheck disable=SC2086
-  n pc timeout 200 python3 -I "$here/try2.py" home "$text" $opt > "$log.home" 2>&1 < /dev/null & h=$!
+  prog="$here/try2.py"; if has noright; then prog="$here/lab2_net.py noright"; fi
+  n pc timeout 200 python3 -I $prog home - $opt > "$log.home" 2>&1 <<< "$text" & h=$!
 fi
 if has late; then timeout 45 tail -f /dev/null || true; fi
 # shellcheck disable=SC2086
-n tab timeout 200 python3 -I "$here/try2.py" away "$text" $opt > "$log.away" 2>&1 < /dev/null || true
+n tab timeout 200 python3 -I "$here/try2.py" away - $opt > "$log.away" 2>&1 <<< "$text" || true
 [ -z "$h" ] || wait "$h" || true
 took=$(($(date +%s) - start))
 strays=0
-for x in pc tab; do strays=$((strays + $(n $x iptables -nvxL known | awk '$3=="DROP"{print $1}'))); done
+for x in pc tab; do strays=$((strays + $(n $x iptables -nvxL known | awk '$3=="DROP"{print $1}') + $(n $x ip6tables -nvxL known | awk '$3=="DROP"{print $1}'))); done
 bad=""
-grep -q "198\.51\|192\.168\|10\.43\|100\.64\|20\.0\.\|2a00\|Traceback" "$log.home" "$log.away" && bad="an address or a trace was printed"
+grep -q "36\.51\|192\.168\|10\.43\|100\.64\|20\.0\.\|2a00\|Traceback" "$log.home" "$log.away" && bad="an address or a trace was printed"
+grep -qi "$text" "$log.home" "$log.away" && bad="the text was printed"
 [ $took -le 180 ] || bad="took too long"
 if has stray; then [ $strays -ge 1 ] || bad="the recorder missed a stray packet"; else [ "$strays" = 0 ] || bad="$strays strays"; fi
 for e in home away; do

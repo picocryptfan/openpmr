@@ -9,19 +9,24 @@ away-block512-busy|linux|nat block:512 strict 512 250||yes
 away-hotspot-changes|linux|nat keep strict 60000 0|hotspot|yes
 away-hotspot-loose-home|nat keep address 60000 0|nat keep strict 60000 0|hotspot|yes
 away-both-its-routers-change|linux|linux changes|hotspot|yes
+away-high-ports|linux|linux high||yes
 away-counts-up|linux|nat count strict 60000 0||yes
 home-changes|linux changes|linux||yes
-both-change|linux changes|linux changes||no direct
-both-change-tried|linux changes|linux changes|both|no direct
-both-change-loose|nat random address 60000 0|linux changes|both|yes
+both-change|linux changes|linux changes||no. Both
+both-change-tried|linux changes|linux changes|both|no. Both
+both-change-loose|nat random address 60000 0|linux changes|both|no. Both
+both-change-one-by-address|nat address address 60000 0|linux changes|both|yes
 vpn-away-changes|linux|linux changes|vpn|yes
 vpn-away-steady|linux|linux|vpn|yes
 vpn-strict-filter|linux|linux|vpnstrict|yes
-vpn-blocks|linux|linux changes|vpnblocks|no direct
+vpn-blocks|linux|linux changes|vpnblocks|no. Both
+vpn-no-right|linux|linux changes|noright|no. Both
 six-both|linux changes|linux changes|six|yes
 six-away-only|linux|linux changes|sixaway|yes
+ports-around|linux|linux|vpn portsonly|around the VPN: .* kept: yes .*address and port: yes
 lookup-blocked|linux|linux|blocked|not known
 other-end-missing|linux|linux|alone|not known
 other-end-late|linux|linux|late|yes
+same-text-twice|linux|linux changes|twice|not known. This text was used before
 one-home|linux|linux|onehome|not known
 stray-shown|linux|linux|stray|yes

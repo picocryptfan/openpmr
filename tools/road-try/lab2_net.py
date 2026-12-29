@@ -1,8 +1,9 @@
 """The sealed lab's stand-ins for try2.py: a lookup network of a million computers, and a router whose habits can be chosen.
 Only lab2.sh starts this, inside network namespaces with no way out.
-  nodes                                     1,048,576 lookup computers at 20.0.0.1 to 35.255.255.1, a third of them dead,
+  nodes                                     1,048,576 lookup computers at 20.0.0.1 to 35.255.255.1, half of them dead,
                                             two in five that say what they see, some liars, some that send rubbish
-  nat INNER ALLOC FILTER LIMIT BUSY         ALLOC keep, random, count or block:512   FILTER strict, address or any
+  noright home TEXT                         try2.py where a program may not choose its network card
+  nat INNER ALLOC FILTER LIMIT BUSY         ALLOC keep, random, count, address (one for each address) or block:512   FILTER strict, address or any
 """
 import array, bisect, fcntl, hashlib, heapq, importlib.util, os, random, selectors, socket, struct, subprocess, sys, tempfile, time
 
@@ -64,7 +65,7 @@ def nodes():
             n = (q[0] - 20 << 16) + (q[1] << 8) + q[2]
             h = hashlib.sha1(b"habit" + n.to_bytes(4, "big")).digest()
             first = at in FIRST
-            if not 0 <= n < size or h[0] < 85 and not first:
+            if not 0 <= n < size or h[0] < 128 and not first:
                 continue
             m, _ = t.dec(b)
             ar, r = m[b"a"], {b"id": ident(n)}
@@ -91,7 +92,7 @@ def nodes():
             out = [t.enc(o)]
             if h[3] < 25:
                 out = [b"", b"d", b"i9", b"99999999999:x", b"l" * 900, os.urandom(300), t.enc({b"t": m[b"t"], b"y": b"r"})] + out
-            due = time.monotonic() + 0.02 + h[4] / 255 * 0.3
+            due = time.monotonic() + 0.02 + h[4] / 255 * 0.5
             for x in out:
                 heapq.heappush(later, (due, random.random(), k.fileobj, x, at, a))
         while later and later[0][0] <= time.monotonic():
@@ -126,7 +127,7 @@ def nat(inner, alloc, filt, limit, busy):
                     continue
                 sp_, dp, ln = struct.unpack("!3H", b[n:n + 6])
                 dst = socket.inet_ntoa(b[16:20])
-                key = (sp_,) if alloc == "keep" else (sp_, dst, dp)
+                key = (sp_,) if alloc == "keep" else (sp_, dst) if alloc == "address" else (sp_, dst, dp)
                 if key not in maps:
                     if len(maps) + busy >= limit:
                         refused += 1
@@ -134,7 +135,7 @@ def nat(inner, alloc, filt, limit, busy):
                     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                     for _ in range(2000):
                         counter += random.randrange(1, 6)  # other customers take ports too
-                        port = {"count": counter, "random": random.randrange(1024, 65536), "keep": random.randrange(1024, 65536)}.get(
+                        port = {"count": counter, **dict.fromkeys(("random", "keep", "address"), random.randrange(1024, 65536))}.get(
                             alloc, base + random.randrange(512))
                         try:
                             s.bind(("0.0.0.0", port))
@@ -174,8 +175,18 @@ def nat(inner, alloc, filt, limit, busy):
                 maps.pop(key)[0].close()
 
 
+class NoRight(socket.socket):
+    def setsockopt(self, level, what, *more):
+        if what == socket.SO_BINDTODEVICE:
+            raise PermissionError(1, "not permitted")
+        super().setsockopt(level, what, *more)
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "nodes":
         nodes()
+    elif sys.argv[1] == "noright":  # try2.py on a computer that lets no ordinary program choose its network card
+        t.socket.socket = NoRight
+        sys.exit(t.main(sys.argv[1:]))
     else:
         nat(sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5]), int(sys.argv[6]))
