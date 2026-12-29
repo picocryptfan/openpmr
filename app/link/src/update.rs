@@ -377,9 +377,10 @@ struct Line {
 /// The port went.
 struct Lost;
 impl Line {
-    fn send(&mut self, ty: u8, p: &[u8]) -> Result<(), Lost> {
+    /// The number it went out with, which its answer has too.
+    fn send(&mut self, ty: u8, p: &[u8]) -> Result<u8, Lost> {
         self.seq = self.seq.wrapping_add(1);
-        let b = frame(ty, self.seq, p);
+        let (n, b) = (self.seq, frame(ty, self.seq, p));
         let (mut at, end) = (0, Instant::now() + Duration::from_secs(5));
         while at < b.len() {
             match self.port.write(&b[at..]) {
@@ -391,7 +392,7 @@ impl Line {
                 Err(_) => return Err(Lost),
             }
         }
-        Ok(())
+        Ok(n)
     }
     /// The next frame, or None after `most`. The session needs a sign of life every 5 s.
     fn next(&mut self, most: Duration) -> Result<Option<Frame>, Lost> {
@@ -426,6 +427,17 @@ impl Line {
                 None => return Ok(None),
             }
         }
+    }
+    /// The answer to the message with the number `n`: the radio's writer says its state unasked too, at a HELLO for one, and
+    /// that is how it was before.
+    fn answer(&mut self, n: u8, want: &[u8], most: Duration) -> Result<Option<Frame>, Lost> {
+        let end = Instant::now() + most;
+        while let Some(f) = self.wait(want, end.saturating_duration_since(Instant::now()))? {
+            if f.seq == n {
+                return Ok(Some(f));
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -643,18 +655,13 @@ impl Writer<'_> {
         if self.job.stock {
             p.push(1 | (self.job.erase as u8) << 1);
         }
-        l.send(t::UPDATE_BEGIN, &p)?;
-        let end = Instant::now() + self.times.answer;
-        while let Some(f) = l.wait(&[UPDATE_STATE, t::ERROR], end.saturating_duration_since(Instant::now()))? {
-            if f.ty == t::ERROR && f.payload.get(1) == Some(&t::UPDATE_BEGIN) {
-                let code = f.payload[0];
-                return Ok(Err(End::Refused(format!("The radio didn't take the update (error {code}). Nothing was written."))));
-            }
-            if let Some(s) = state(&f.payload).filter(|_| f.ty == UPDATE_STATE) {
-                return Ok(Ok(s));
-            }
+        let n = l.send(t::UPDATE_BEGIN, &p)?;
+        let f = l.answer(n, &[UPDATE_STATE, t::ERROR], self.times.answer)?.ok_or(Lost)?;
+        if f.ty == t::ERROR {
+            let code = f.payload.first().copied().unwrap_or(0);
+            return Ok(Err(End::Refused(format!("The radio didn't take the update (error {code}). Nothing was written."))));
         }
-        Err(Lost)
+        state(&f.payload).map(Ok).ok_or(Lost)
     }
 
     fn refused(&self, s: &State, radio: &Radio) -> End {
@@ -716,9 +723,9 @@ impl Writer<'_> {
     /// The radio runs a firmware: is it the one that was sent?
     fn verify(&mut self, l: &mut Line, radio: &Radio) -> Result<Next, Lost> {
         (self.say)(Step::Check);
-        l.send(t::UPDATE_GET, &(self.job.size as u32).to_le_bytes())?;
+        let n = l.send(t::UPDATE_GET, &(self.job.size as u32).to_le_bytes())?;
         let done = Next::Over(End::Done { release: radio.release.clone(), stock: false });
-        let f = l.wait(&[UPDATE_STATE, t::ERROR], self.times.answer.max(Duration::from_secs(10)))?;
+        let f = l.answer(n, &[UPDATE_STATE, t::ERROR], self.times.answer.max(Duration::from_secs(10)))?;
         match f {
             Some(f) if f.ty == UPDATE_STATE => {
                 if state(&f.payload).map_or(false, |s| self.ours(&s)) && !self.job.stock {
