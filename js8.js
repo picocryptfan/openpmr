@@ -71,8 +71,8 @@
   const A64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-+', I3 = { FIRST: 1, LAST: 2, DATA: 4 };
   const FRAME_CHARS = 12, CODE_S = 7, CODE_C = 9, KEEP_DONE = 64, WORDS = 262144;
   // js8_msg.c: the messages under way at once, how near a message's last frame the next is, in Hz by submode and in 10 ms,
-  // and how many slots back that one may be
-  const JOINS = 30, NEAR_HZ = [5, 6, 8, 5], NEAR_CS = 15, JOIN_GAP = 3;
+  // and how many slots back that one may be; of the places, those that each speed keeps whatever the others send
+  const JOINS = 30, JOIN_SHARE = 7, NEAR_HZ = [5, 6, 8, 5], NEAR_CS = 15, JOIN_GAP = 3;
   // the commands whose text ends on three check characters (JS8Call's checksum_cmds): relay, MSG, MSG TO:, QUERY, QUERY
   // MSGS, QUERY CALL and CMD
   const CHECKED = [5, 9, 10, 11, 12, 13, 24], A41 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-./?';
@@ -122,7 +122,7 @@
     return b.startsWith('000') ? [{ head: true }] : [];
   }
   // Lists of several speeds may take turns (firmware's "All JS8 speeds"): each speed's slots are counted on their own, and a
-  // message goes on only in lists of its own speed; the places are shared, as on the radio.
+  // message goes on only in lists of its own speed; the places are shared, JOIN_SHARE kept for each, as on the radio.
   // The frames of each JS8_LIST joined by offset, time and slot exactly as the radio joins them (js8_join_add), so that
   // take(JS8_MSG) finds the parts of that message by its submode, first slot and offset; null when they aren't here, or
   // when two messages share all three: nothing says which is which, so the radio's text stands for both. A message may come
@@ -174,7 +174,8 @@
         if (!o) {
           o = { sub: list.sub, slot: list.slot, from: l.hz, first, start: this.at, undo: 0, parts: [] };
           const full = this.open.length >= JOINS && !(first && l.bits & I3.LAST);
-          const out = !full ? null : this.open.filter(p => first || !p.named).sort((p, q) => (p.last + 1) * SLOT_MS[p.sub] - (q.last + 1) * SLOT_MS[q.sub])[0];
+          const held = s => this.open.filter(p => p.sub === s).length;
+          const out = !full ? null : this.open.filter(p => held(p.sub) > JOIN_SHARE && ((first && named) || !p.named)).sort((p, q) => (p.last + 1) * SLOT_MS[p.sub] - (q.last + 1) * SLOT_MS[q.sub])[0];
           if (out) { if (!out.dim) out.parts.push('...'); this.end(out); } else if (full) continue;
           this.open.push(o);
         } else {
