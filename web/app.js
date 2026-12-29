@@ -797,7 +797,8 @@
   let stopLine = '', stopNote = '', stopNo = 0;
   const stopShown = () => [stopLine, stopNote].filter(Boolean).join(' ');
   function stopSay(line) { stopLine = line; ui['ptt-why'].textContent = stopShown(); }
-  txHub.listen(showPttButton).source('ptt', () => { releasePtt(); return true; });
+  const ownPtt = () => !!(session && session.keep.held);   // else PTT_STATE tells of another program's key-up, or Dashboard's
+  txHub.listen(showPttButton).source('ptt', () => { if (!ownPtt()) return !!(session && session.connected) && session.stopAny(); releasePtt(); return true; });
   txHub.link = () => session;   // stop-takes-back: a start still waiting in the session's queue counts, and the stop takes it back
   txHub.source('remote', () => !!(session && session.connected) && session.stopAny());   // what this page didn't start
   function oneStop() { stopLine = stopNote = ''; stopNo++; txHub.stop(); releasePtt(); }
@@ -827,7 +828,7 @@
   });
   // a press while something other than held PTT sends is a stop, never a key-up. The CW queue's end by the page's clock
   // reaches the hub only on its 50 ms timer, so it is read again first: a send that has just ended is not stopped.
-  function stopFirst() { cwShowQueue(); const c = txHub.current(); if (!c || c.id === 'ptt') return false; oneStop(); return true; }
+  function stopFirst() { cwShowQueue(); const c = txHub.current(); if (!c || (c.id === 'ptt' && ownPtt())) return false; oneStop(); return true; }
   function pressPtt() {
     pttClient = false;
     if (!control() || !session.pttOn()) return;
@@ -839,8 +840,9 @@
   function releasePtt() {
     pttClient = false;
     pttHeld = null;
+    const own = ownPtt();
     if (session) session.pttOff();
-    txHub.report('ptt', false);
+    if (own || !session) txHub.report('ptt', false);   // another's key-up ends when the radio says so
   }
   function showPtt(p) {
     txHub.report('ptt', !!p.on);
@@ -985,6 +987,10 @@
   function chLink(ack) {
     if (!ack) { ch.read.disabled = true; return; }
     chRadio = { model: ack.model, variant: ack.variant };
+    if (inDash) {   // the page stays while Dashboard goes to another radio: one radio's channels are never written to the next
+      chStored = []; chWork = []; chSel.clear(); chErrors([]); chPending = null;
+      ch.table.hidden = ch.tools.hidden = ch.plan.hidden = true;
+    }
     const chans = session.has(O.Cap.CHANNELS), mems = session.has(O.Cap.MEMORIES);
     ch.read.disabled = !chans && !mems;
     chSay(chans ? inDash && !wholeDash() ? 'Read the channels to see them here. They are changed at the radio or in the OpenPMR app.' : 'Read the channels to see and edit them here. Writing to the radio needs control.'

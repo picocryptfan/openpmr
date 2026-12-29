@@ -307,7 +307,7 @@
       for (const fr of this.dec.feed(bytes, this.now())) {
         let f;
         try { f = O.decodePayload(fr.type, fr.payload); } catch (e) { continue; } // unknown or unreadable: ignored (§7)
-        const left = this.t.whole && fr.type === T.ERROR && leftOn(f);
+        const left = this.t.whole && fr.type === T.ERROR && f.about_type !== T.TIME_SET && leftOn(f);   // TIME_SET goes by itself every 30 s
         if (left) this.emit('left', left);
         const a = this.aside.get(fr.seq);
         if (a && a.replies.includes(fr.type)) { a.resolve(f); if (fr.type === T.SETTING) this.emit('setting', f); }   // as a request's below

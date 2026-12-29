@@ -34,7 +34,7 @@ const door = () => {
     if (f.type === T.TEXT_SEND) return p[1] === O.TS.CLEAR ? null : [O.Err.NOT_ON_LINK, 2];
     if (f.type === T.KEY) return [O.Err.NOT_ON_LINK, 2];
     if (set && SELF.concat(16822).includes(u16)) return f.type === T.SET_VALUE && !(p[2] | p[3] | p[4] | p[5]) ? null : [O.Err.NOT_ON_LINK, 2];
-    if (!set && ![T.STATE_SET, T.MEM_SET, T.CHAN_SET, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.JS8_CTL, T.VFO_CTL, T.SCAN_CTL, T.SAT_SET, T.SAT_CTL].includes(f.type)) return null;
+    if (!set && ![T.STATE_SET, T.MEM_SET, T.CHAN_SET, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.JS8_CTL, T.VFO_CTL, T.SCAN_CTL, T.SAT_SET, T.SAT_CTL, T.TIME_SET, T.LOG_ADD, T.SAT_CLEAR, T.TUNER_MEM_CLEAR, T.RESTART].includes(f.type)) return null;
     const on = SELF.findIndex(i => { const m = radio.menu.find(x => x.item === i); return !!m && !!m.value; });
     return on < 0 ? null : [O.Err.BUSY, 0xE8 + on];
   };

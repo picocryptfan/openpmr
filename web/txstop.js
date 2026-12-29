@@ -122,7 +122,7 @@
     label() {
       const c = this.current();
       if (!c) return 'Hold to transmit';
-      if (c.id === 'ptt') return 'Transmitting. Release to stop';
+      if (c.id === 'ptt') { const s = this.link && this.link(); return s && s.keep && !s.keep.held ? 'Keyed elsewhere. Stop' : 'Transmitting. Release to stop'; }
       if (c.id === 'tune') return c.stoppable ? 'Tuning. Stop' : 'Tuning. Stop at the radio';
       if (c.id === 'remote') return c.stoppable ? 'Keyed elsewhere. Stop' : 'Keyed elsewhere. Stop there';
       return 'Sending ' + c.name + '. Stop';

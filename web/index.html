@@ -1013,6 +1013,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 .in-dash :is(.no-dash, .side, .menu-foot, #face, .scr-status, #look-held,
   #txt-rline, #txt-macros, #kbd-form, #kbd > p, #nbems > :not(h2, #nbems-partial, #nbems-got), #olivia-form, #olivia > p, #hell-tx, #cw-form, #cw > p, #cw-side,
   #ch-export, #ch-chirp, #ch-backup, #log-export, #log-pota, .picd-send, #pn-turn, #set-backup, #js8-ask, #gh-access, #sstv-save, #wefax-save, #sweep-csv, body[data-view="operate/receive"] #nav-tabs) { display: none !important; }
+.in-dash :is(p:has(> #sat-fetch), #sat-fetched) { display: none !important; }
 .in-dash label:has(> :is(#look-theme, #ch-import, #ch-rep-file, #ch-restore, #log-import, #set-restore, #sat-file, #sweep-file)) { display: none !important; }
 :root.in-dash:not(.dash-whole) :is(#rx-pre-lab, #dsp, #scan, #ft8-clock, #js8-rline, #olivia-ctl, #ch-write, #ch-world-open, #ch-tools > .ch-gap, #ch-tools > .ch-gap ~ *) { display: none !important; }
 :root.in-dash:not(.dash-whole) label:has(> :is(#rx-rfg, #ft8-mode)) { display: none !important; }

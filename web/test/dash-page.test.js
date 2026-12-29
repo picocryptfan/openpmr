@@ -134,6 +134,10 @@ test('a change held back by something left on says what it is and what turns it 
   detail = 0xE4;
   await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), /Not known yet/);
   assert.equal(left[6].key, undefined);
+  detail = 0xEB;   // the page's clock goes by itself every 30 s: its refusal is nobody's change, so no line
+  const n = left.length;
+  con.frame(T.ERROR, 9, { code: O.Err.BUSY, about_type: T.TIME_SET, about_seq: 9, detail });
+  assert.equal(left.length, n);
   detail = 0;   // the radio's own "busy" is no such thing
   await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), /The radio refused/);
   assert.equal(left.length, 7);
