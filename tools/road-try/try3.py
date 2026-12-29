@@ -661,7 +661,7 @@ def ports(say=print, wait=60, want=4):
             if walked and len(w.told) < want and now > more:
                 more = now + 0.5
                 look.more(now)
-            if walked and len(w.told) >= want or now > 20 + 8 * (not wait):
+            if walked and len(w.told) >= want or now > (20 if wait else 22):
                 told, first, last, w.told = dict(w.told), w.view(), now, {}
                 if len(told) < 2:
                     break

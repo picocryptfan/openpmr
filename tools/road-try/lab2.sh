@@ -2,7 +2,8 @@
 # try2.py in a sealed network: two homes, their routers, a VPN machine and a made-up lookup network, inside a user
 # namespace of its own. No way out, nothing left behind; a packet to anywhere else is dropped and counted ("strays").
 #   lab2.sh all OUTDIR [ROW...]   every row, 3 at a time or JOBS=n (each in a namespace of its own); one line a row
-#   one row: unshare -rnm --kill-child bash lab2.sh row OUTDIR ROW
+#   one row: unshare -rnmpf --mount-proc --kill-child bash lab2.sh row OUTDIR ROW
+# A row has its process numbers to itself as well, so its lookup network ends with it (before 29 Dec it stayed, 45 MB a row).
 # TRY=FILE runs another program in try2.py's place, ROWS=FILE other rows, LIMIT=seconds lets a run take longer than 180 s.
 # The routers are Linux's own ("linux"), or lab2_net.py's where a habit is wanted that Linux hasn't ("nat ALLOC FILTER LIMIT BUSY").
 set -euo pipefail
@@ -15,7 +16,7 @@ if [ "$1" = all ]; then
   out=$2; shift 2
   mkdir -p "$out"
   list=${*:-$(rows | sed '/^#/d;s/|.*//')}
-  for r in $list; do echo "$r"; done | xargs -P"${JOBS:-3}" -I{} sh -c 'unshare -rnm --kill-child bash "$0" row "$1" "$2" < /dev/null || echo "FAIL $2: the lab itself stopped"' "$here/lab2.sh" "$out" {}
+  for r in $list; do echo "$r"; done | xargs -P"${JOBS:-3}" -I{} sh -c 'unshare -rnmpf --mount-proc --kill-child bash "$0" row "$1" "$2" < /dev/null || echo "FAIL $2: the lab itself stopped"' "$here/lab2.sh" "$out" {}
   exit
 fi
 
