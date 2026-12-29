@@ -62,6 +62,7 @@
   // again after being gone (a replug), for as long as the user lets it. Back, it asks for control again only when the
   // page held control as the link dropped (usb-control; the radio grants it at once on "USB control: Allow"), so a
   // replug takes no control the page didn't hold (#95 review). After a stock write (hold()) it makes no try at all.
+  // busy(): the last try was refused as another program transmits over the port (cat-unkey-5): the tries go on.
   // o: comeBack's (stop() included: the user's Disconnect, Connect or Demo), had (the page held control when the link
   // dropped), session(), last and ports() (as reconnect's), why ('lost': not the page's own close), replugMs. Resolves
   // 'none' (nothing to do, or held), 'gone' (no ports to watch, the radio not back), 'stopped', 'asked' or 'back'.
@@ -76,7 +77,7 @@
       if (o.open && o.open()) { up = true; break; }
       const here = (await Promise.resolve().then(o.ports).catch(() => [])).some(p => same(o.last, p));
       if (!here) gone = true;
-      else if (gone) { gone = false; up = await comeBack(Object.assign({}, o, { capMs: o.replugMs || 30000 })); continue; }
+      else if (gone || (o.busy && o.busy())) { gone = false; up = await comeBack(Object.assign({}, o, { capMs: o.replugMs || 30000 })); continue; }
       await sleep(o.stepMs || 2000);
     }
     if (stop()) return 'stopped';

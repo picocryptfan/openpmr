@@ -90,14 +90,39 @@
       this.keep = new O.PttKeepAlive(on => this.send(T.PTT, { on }));
     }
 
-    async open() {
+    // The first HELLO. While a CAT program transmits over the same port the radio refuses it (cat-unkey-3): with
+    // opts.wait the page keeps the port open and asks again every 2 s until that over ends ('held' says so once) or the
+    // session is closed (the error has closed: true). The port stays open meanwhile, as opening and closing it moves its
+    // lines, which can end the other program's over. Without, it throws, and its close leaves the lines alone: nobody
+    // asked for that try to end.
+    async open(opts) {
       this.t.onData = b => this.feed(b);
       this.t.onClose = why => this.lost(why);
       await this.t.open();
       this.connected = true;
-      const helloAt = this.now();
-      const ack = await this.request(T.HELLO, { major: O.VERSION.major, minor: O.VERSION.minor,
-        max_payload: O.PAYLOAD_MAX, name: this.name }, [T.HELLO_ACK]);
+      let ack = null, helloAt = 0;
+      for (let told = false; !ack;) {
+        helloAt = this.now();
+        try {
+          ack = await this.request(T.HELLO, { major: O.VERSION.major, minor: O.VERSION.minor,
+            max_payload: O.PAYLOAD_MAX, name: this.name }, [T.HELLO_ACK]);
+        } catch (e) {
+          if (told && !this.connected) throw Object.assign(e, { closed: true });
+          if (e.code !== O.Err.BUSY || e.detail !== O.WHY_CAT_KEYED) throw e;
+          if (!opts || !opts.wait) {
+            this.t.shared = true;
+            throw Object.assign(new Error(O.CAT_KEYED_TEXT + '.'), { code: e.code, detail: e.detail });
+          }
+          if (!told) { told = true; this.emit('held', { text: O.CAT_KEYED_TEXT }); }
+          this.waiting = true;
+          await new Promise(r => {
+            const timer = setTimeout(r, opts.stepMs || 2000);
+            this.askAgain = () => { clearTimeout(timer); r(); };
+          });
+          this.waiting = false;
+          if (!this.connected) throw Object.assign(new Error('Closed while it waited.'), { closed: true });
+        }
+      }
       if (ack.major !== O.VERSION.major) {
         const which = ack.major > O.VERSION.major ? 'this page' : "the radio's firmware";
         await this.close();
@@ -419,6 +444,19 @@
       this.dropAside('Closed.');
       try { await this.t.close(); } finally { this.emit('close', { why: 'closed' }); }
     }
+    // cat-unkey-3: while open() waits for another program's over: the PTT off of both kinds of CAT program, for one that
+    // is gone and left the radio keyed. Each in a packet of its own, as the radio tells the two kinds apart by a packet's
+    // first bytes. Then it asks again at once. False: nothing to stop, as the wait is over.
+    async stopOther(gapMs) {
+      for (const off of O.CAT_PTT_OFFS) {
+        if (!this.connected || this.radio) return false;
+        await this.t.write(Uint8Array.from(off));
+        await new Promise(r => setTimeout(r, gapMs === undefined ? 50 : gapMs));
+      }
+      if (this.askAgain) this.askAgain();
+      return true;
+    }
+
     lost(why) {
       if (!this.connected) return;
       this.connected = false;
@@ -467,7 +505,8 @@
       try { await this.writer.ready; this.writer.releaseLock(); } catch (e) { /* port gone */ }
       try { await this.reader.cancel(); } catch (e) { /* port gone */ }
       await this.reading;
-      try { await this.port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) { /* port gone */ }
+      // shared: another program transmits over this port and a try nobody waited on ends: DTR falling would end that over
+      if (!this.shared) try { await this.port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) { /* port gone */ }
       try { await this.port.close(); } catch (e) { /* port gone */ }
     }
   }

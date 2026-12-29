@@ -5,7 +5,7 @@
   const O = window.Oproto, { Session, SerialTransport, NativeTransport, dropsLine, dropsNews, cryptLine, hopLine } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
   const $ = id => document.getElementById(id);
   const ui = {};
-  for (const id of ['connect', 'demo', 'disconnect', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
+  for (const id of ['connect', 'demo', 'disconnect', 'cat-stop', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
     'giveback', 'operator', 'operator-text', 'op-accept', 'op-refuse', 'op-takeback', 'status', 'drops', 'secure', 'freq', 'txfreq', 'mode',
     'filter', 'power', 'step', 'down', 'up', 'm-sig', 'm-fwd', 'm-swr', 'm-bat', 'm-pa', 'm-bar', 'spectrum', 'waterfall',
     'lo', 'span', 'hi', 'ptt', 'ptt-why', 'tx-state', 'sideband', 'strip', 'ctl']) {
@@ -186,12 +186,19 @@
       .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
       .on('error', cwRefused)
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
+      .on('held', ({ text }) => {   // cat-unkey-3: the page asks again by itself; Disconnect stops that
+        ui.connect.hidden = ui.demo.hidden = true;
+        ui.disconnect.hidden = ui['cat-stop'].hidden = false;
+        say(text + '. This page connects by itself when that ends.' + STUCK_TEXT + ' Disconnect stops the wait and lowers the cable\'s DTR line, '
+          + 'which ends the other program\'s transmission too, except in CW.');
+      })
       .on('close', ({ why }) => closed(why));
     hush = !!opts.quiet; // a quiet try that fails closes its session without "Disconnected."
     if (!opts.quiet) say('Connecting to the ' + transport.label + '...');
     try {
-      const ack = await session.open();
+      const ack = await session.open({ wait: !opts.quiet });   // a quiet try is made again by its caller
       hush = false;
+      ui['cat-stop'].hidden = true;
       // the update's writer answers only HELLO, PING, BYE and the update messages (anything else: ERROR 7, busy)
       const app = await R.startUp(ack, async () => {
         state = await session.getState();
@@ -221,8 +228,13 @@
       chLink(ack);
       if (app && window.pmrFwNotice) window.pmrFwNotice.connected(ack, !!demo);   // release-notice
     } catch (e) {
+      if (e && e.closed) return;   // Disconnect while it waited for another program's over: closed() has said so
+      if (opts.quiet && e && e.detail === O.WHY_CAT_KEYED) {   // cat-unkey-5: shown once this try has closed (showHeld)
+        quietHeld = O.CAT_KEYED_TEXT;
+        if (stopNext && session) stopNext = !await session.stopOther().catch(() => false);
+      }
       if (session) await session.close().catch(() => {});
-      const msg = ((e && e.message) || String(e)) + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.');
+      const msg = ((e && e.message) || String(e)) + (useDemo || (e && e.detail === O.WHY_CAT_KEYED) ? '' : ' Check that the radio runs our firmware with the open protocol.');
       if (opts.quiet) quietWhy = msg; else say(msg);
     }
   }
@@ -249,10 +261,23 @@
   // serial port comes back with the same USB ids: connect to it again with no picker (the browser remembers the
   // permission). Resolves true once connected. One at a time: the update's link and rejoin share a try (R.once).
   const listPorts = () => (native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []);
-  const reconnect = R.once(() => {
-    quietWhy = '';
-    return R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o), ports: listPorts });
+  const reconnect = R.once(async () => {
+    quietWhy = quietHeld = '';
+    const up = await R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o), ports: listPorts });
+    showHeld(up ? '' : quietHeld);
+    return up;
   });
+  // cat-unkey-5: an automatic try the radio refused, as another program transmits over the same port: why, and Stop
+  // transmitting, until a try ends otherwise. Between tries the port is closed, so a press goes out with the next one.
+  const STUCK_TEXT = ' If that program has closed or stopped working, press Stop transmitting or pull the USB cable: with the radio\'s TX timer off, '
+    + 'the radio may go on transmitting until you do.';
+  let quietHeld = '', heldShown = false, stopNext = false;
+  function showHeld(text) {
+    if (text && !heldShown) say(text + '. This page tries again every 2 seconds and connects by itself when that ends.' + STUCK_TEXT + ' Disconnect stops the tries.');
+    if (!text && heldShown && !session) say(R.dropText(lastPort, true));
+    if (text || heldShown) ui['cat-stop'].hidden = !text;
+    heldShown = !!text;
+  }
   // app-replug: after a dropped link, the page reconnects by itself (R.rejoin) until the radio is back or the user
   // presses Disconnect, Connect or Demo; auto is that wait ({ stopped }) while it runs
   let auto = null;
@@ -277,6 +302,7 @@
     showPttButton();
     ui.connect.hidden = ui.demo.hidden = false;
     ui.disconnect.hidden = true;
+    ui['cat-stop'].hidden = !(hush && heldShown);   // an automatic try's close leaves it there for the next
     chLink(null);
     ui.access.hidden = ui.operator.hidden = true;
     cwStop();
@@ -286,7 +312,7 @@
     if (again && (!auto || auto.stopped)) {   // a restart or a pulled cable: back on its own, nothing keyed
       const me = auto = { stopped: false };
       R.rejoin({ had, why, reconnect, last: lastPort, ports: listPorts, session: () => session,
-        open: () => !!(session && session.connected), capMs: 60000, stop: () => me.stopped })
+        open: () => !!(session && session.connected), capMs: 60000, stop: () => me.stopped, busy: () => heldShown })
         .then(r => {
           if (r === 'asked') say('The radio' + (cameBack || ' is') + ' back. Control asked for again.');
           if (auto === me) auto = null;
@@ -297,12 +323,28 @@
   }
   // the buttons first end a running automatic try and close what it opened (R.userTakes); Connect by hand is also
   // the only way back to a port after a stock write (R.free)
-  const take = act => R.userTakes({ stop: stopAuto, reconnect, session: () => session, act });
+  const take = act => R.userTakes({ stop: stopAuto, reconnect, session: () => session, act: () => {
+    if (heldShown) ui['cat-stop'].hidden = true;
+    heldShown = false;
+    return act && act();
+  } });
   ui.connect.onclick = () => take(() => { R.free(); return connect(false); });
   ui.demo.onclick = () => take(() => connect(true));
   ui.disconnect.onclick = () => {
     const waiting = auto && !auto.stopped;
     take().then(() => { if (waiting) { ui.disconnect.hidden = true; say('Disconnected. It won\'t reconnect by itself.'); } });
+  };
+  ui['cat-stop'].onclick = async () => {   // cat-unkey-3: another program's over, while this page waits for it
+    let sent = !!session && await session.stopOther();
+    for (let i = 0; i < 2 && !sent && heldShown; i++) {   // twice: a try already past that point may be the one running
+      stopNext = true;
+      await reconnect().catch(() => false);
+      sent = !stopNext;
+    }
+    stopNext = false;
+    if (sent && !ui['cat-stop'].hidden)
+      say('Sent the radio both kinds of PTT off that programs use, the FT-817\'s and the stock radio\'s. This page connects once the radio has stopped. '
+        + 'If it goes on transmitting, press Stop transmitting again, or pull the USB cable.');
   };
   window.addEventListener('pagehide', () => { if (session) session.close(); });
 
