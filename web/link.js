@@ -625,6 +625,12 @@
   class PageTransport {
     static door() { return root.radioPage && typeof root.radioPage.send === 'function' ? root.radioPage : null; }
     static supported() { return !!PageTransport.door(); }
+    // The radio's firmware, which the connector writes ({"up"}'s "writes"; app/connector/src/firmware.rs): its words go to
+    // whoever listens, or to `stray`, whatever became of this page's session, for the radio restarts twice meanwhile.
+    static firmware() {
+      const door = PageTransport.writes ? PageTransport.door() : null;
+      return door && { send: m => door.send(m), listen: f => { PageTransport.firm = f; } };
+    }
     constructor(door, doc, now) {
       this.door = door || PageTransport.door(); this.doc = doc || root.document; this.now = now || clockNow;
       this.port = { page: true }; this.far = this.held = true; this.near = this.whole = false; this.label = 'radio';
@@ -648,6 +654,10 @@
       if (slept) this.at = t; else if (t - this.at > QUIET) this.lost();
     }
     heard(m, ok) {
+      if (m && typeof m === 'object') {
+        if ('up' in m) PageTransport.writes = m.writes === true;
+        else if (m.image || m.update || 'piece' in m) { const f = PageTransport.firm || PageTransport.stray; if (f) f(m); }
+      }
       if (this.over) return;
       this.at = this.now();
       if (typeof m === 'string') {

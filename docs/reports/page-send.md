@@ -3,7 +3,7 @@
 Branch `page-send`, onto `page-mend`. On the cable the page may what the app's own window may. What keeps the radio from sending is the radio's own: TX lock, TX range, its protections. Nothing was keyed on a radio.
 
 ## What changed
-- **The connector lets on** every message but the encryption keys (0xA0 to 0xA2) and the update (0xB6 to 0xBF): `near_rule`, `SHUT` in `app/connector/src/page.rs`. Gone with it: the refusals of the five rows and RS-232 CAT, "nothing changes while something was left on" (also for Dashboard's own tuning), the finger for what can't be undone, the rows of a newer firmware, no changes while the radio sends. `--listen-only` and from away: as before.
+- **The connector lets on** every message but the encryption keys (0xA0 to 0xA2) and what writes the firmware (0xB6 to 0xBC; the connector itself does that): `near_rule`, `SHUT` in `app/connector/src/page.rs`. Gone with it: the refusals of the five rows and RS-232 CAT, "nothing changes while something was left on" (also for Dashboard's own tuning), the finger for what can't be undone, the rows of a newer firmware, no changes while the radio sends. `--listen-only` and from away: as before. FLASH_READ (0xBD) and UPDATE_GET pass on the cable, for the backup. `page-update.md` gives UPDATE_GET as 0xBC; that is UPDATE_END, and stays shut: UPDATE_GET is 0xBF (`hub.rs`, `oproto.js`).
 - **The page shows** every page but Connection, Update and Keys; Spots and WSPR are back, and all send boxes, the transmit key, the front panel's turning keys.
 - **TX lock** has a key in the bar at the foot (`#tx-lock`), on every page. It shows the radio's own row and turns it.
 - **Split, XIT, a repeater's shift:** Hold to talk goes out, the page's and Dashboard's. The page shows "TX" and the frequency beside the dial then, as the app did already (`#txfreq`).
@@ -47,5 +47,5 @@ The connector on this commit is not built yet: the build waits for a merge check
 ## Next
 1. The bar "left on" (`#left-on`, `showLeft`, `leftOn`, `forDash`) can't show on the cable any more: take it out with its tests, and the row of `webview.py` that waits for it (VOX left on holds a change back), which now fails.
 2. The layout check at Dashboard's sizes, all of `run.py`, `webview.py`: not run.
-3. Merge `page-mend` in for the update (`page.rs`: `UPDATES`, `SHUT`).
+3. The Update page and "Back to the stock firmware" inside Dashboard, only with `PageTransport.writes` (`page-update.md`, Next 3): not listed yet.
 4. The keys and the update should say why in one line where they stand; now their pages aren't listed, as before.

@@ -17,12 +17,14 @@ over 127.0.0.1 because HOME-TEST is a test program: the real app refuses that (.
 import argparse
 import array
 import base64
+import hashlib
 import json
 import os
 import pathlib
 import queue
 import re
 import shutil
+import random
 import signal
 import socket
 import statistics
@@ -1255,7 +1257,7 @@ def page_whole(a):
         ack = p.open()
         r.ok(ack and ack[10] == 2 and any(w.get("whole") for w in p.words()), "it is connected, with control, and told that it has the whole radio")
         one, two = S.unpack_from("<I", ack, 6)[0], S.unpack_from("<I", ack, 12 + ack[11])[0]
-        r.ok(one == 0xFFFFFFFF & ~0x90080000 and two == 0xFFFFFFFF, f"all is offered but the encryption keys and the update ({one:#x}, {two:#x})")
+        r.ok(one == 0xFFFFFFFF & ~0x80000 and two == 0xFFFFFFFF, f"all is offered but the encryption keys ({one:#x}, {two:#x})")
         seq = p.send(R.MENU_READ, S.pack("<HH", 4096, 3))
         r.ok(soon(lambda: [k for _, k, q, _ in p.frames() if q == seq] == [R.MENU_ITEM] * 3 + [R.MENU_END]), "an answer of several frames comes whole, under the page's own number")
         was = R.ROWS[4154][0]
@@ -1477,8 +1479,8 @@ def page_held(a):
 
 # hub.rs, STARTS_TX, by hand: CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS
 STARTS = (4127, 16928, 16932, 16890, 16793)
-# What stays shut on the cable, written down here a second time on purpose: the encryption keys, the update, FLASH_READ
-SHUT = {0xA0, 0xA1, 0xA2} | set(range(0xB6, 0xC0))
+# What stays shut on the cable, written down here a second time on purpose: the encryption keys, and what writes the firmware
+SHUT = {0xA0, 0xA1, 0xA2} | set(range(0xB6, 0xBD))
 
 
 def page_rules(a):
@@ -1517,7 +1519,9 @@ def page_rules(a):
             if whole:
                 bad = [(k, b[:6]) for _, k, b in log if k in SHUT]
                 came = {k for _, k, _ in log}
-                r.ok({0x96, 0x9E, 0xB1, 0xDA, 0xD7, 0x51, R.PTT, R.KEY, 0x62, 0xD2} <= came, "all that sends goes on")
+                r.ok({0x96, 0x9E, 0xB1, 0xDA, 0xD7, 0x51, R.PTT, R.KEY, 0x62, 0xD2, 0xBD, 0xBF} <= came, "all that sends goes on, and FLASH_READ and UPDATE_GET")
+            else:
+                r.ok(not {0xBD, 0xBF} & {k for _, k, _ in log}, "FLASH_READ and UPDATE_GET don't")
             bad = [x for x in bad if not (x[0] == R.PTT and x[1] == b"\0")]
             r.ok(not bad and (whole or not r.radio.keyed and not r.radio.offs), f"none reached the radio but what is let on ({len(log)} frames came, not allowed: {sorted({k for k, _ in bad})})")
             if whole:
@@ -1528,7 +1532,267 @@ def page_rules(a):
                 r.ok(soon(lambda: not r.radio.keyed) and soon(lambda: c.state().get("ended") == "stop"), "and the page's Stop ends it")
 
 
-CASES = [page, page_whole, page_rules, page_stops, page_taps, page_held, line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]
+def firm(size, name, seed, mark=0x40):
+    """A made-up firmware that the radio could start, for the PMR-171: its name is where sim_radio.Flash looks for it."""
+    b = bytearray(random.Random(seed).randbytes(size))
+    b[0:8], b[0x1C:0x20] = S.pack("<II", 0x2408_0000, 0x0802_0401), S.pack("<I", 0x4D504F00 | mark if mark else 0)
+    b[R.Flash.NAME:R.Flash.NAME + 1 + len(name)] = bytes([len(name)]) + name.encode()
+    return bytes(b)
+
+
+OLD, NEW = firm(200 * 1024, "old-1", 1), firm(400 * 1024, "new-2", 2)
+UPDATES = 1 << 28 | 1 << 30 | 1 << 31           # HELLO_ACK: takes a firmware, its settings moved, takes the big ones
+
+
+class Update:
+    """A radio with a flash, the connector and our page, for one row."""
+
+    def __init__(self, r, open_=True, words=(), **settings):
+        self.r, self.f = r, R.Flash(r.folder, OLD)
+        self.f.link = r.folder / "radio-port"
+        self.f.link.symlink_to(r.radio.port)
+        os.set_blocking(r.radio.master, False)
+        r.radio.caps, r.radio.flash = r.radio.caps | UPDATES, self.f
+        self.start(open_, words, **settings)
+
+    def start(self, open_=True, words=(), **settings):
+        self.c = self.r.talk(words=words, port=str(self.f.link), **settings)
+        self.p = Page(self.c)
+        if open_:
+            self.r.ok(bool(self.c.radio()) and bool(self.p.open()), "the radio is there and the page is open")
+
+    def word(self, data, finger=False):
+        self.p.press += finger
+        self.c.say(type="page", data=data, press=self.p.press, down=finger)
+
+    def hand(self, image, finger=True, leave_out=False, of=None, **says):
+        """The image as the page hands it over, then its start: the first refusal, or None once it began."""
+        sha, t0 = hashlib.sha256(of or image).hexdigest(), time.monotonic()
+        no = lambda: next((w["update"]["why"] for w in self.p.words(t0) if w.get("update", {}).get("end") == "refused"), None)
+        self.word({"image": {"size": len(image), "sha256": sha, "model": 6, "release": "new", "stock": False, "erase": False, **says}})
+        pieces = [image[i:i + 30_000] for i in range(0, len(image), 30_000)]
+        for n, b in enumerate(pieces[:-1] if leave_out else pieces):
+            self.word({"piece": n, "data": base64.b64encode(b).decode()})
+            if not soon(lambda: no() or any(w.get("piece") == n for w in self.p.words(t0)), 5) or no():
+                return no() or "no answer to a piece"
+        self.word({"write": sha}, finger)
+        soon(lambda: no() or any(w.get("update", {}).get("step") for w in self.p.words(t0)), 5)
+        return no()
+
+    def cut(self, what, at=NEW):
+        """Hands a new firmware over, and does `what` once a third of it is written."""
+        done = threading.Event()
+        self.r.radio.cut_at = (done.set, len(at) // 3)
+        no = self.hand(at)
+        self.r.ok(no is None and done.wait(30), f"a third of it is written{f': {no}' if no else ''}")
+        what()
+
+    def do(self, what):
+        """In the radio's own thread."""
+        done = threading.Event()
+        self.r.radio.todo += [what, done.set]
+        done.wait(5)
+
+    def over(self, seconds=60, since=0.0):
+        """How it ended, as the page and Dashboard hear it."""
+        m = self.c.wait(lambda m: m["type"] == "note" and "radio" in m["text"].lower(), seconds, since)
+        return m["text"] if m else None
+
+    def whole(self, image=NEW):
+        """The flash holds the image, and nothing else of the radio was touched."""
+        last = -(-len(image) // R.Flash.SECTOR)
+        return self.f.image(len(image)) == image and self.f.others() == self.f.kept and not any(self.f.erased[last + 1:]) and not self.f.erased[0]
+
+    def same(self):
+        return self.f.image(len(OLD)) == OLD and not any(self.f.erased) and not any(self.f.programmed) and self.f.others() == self.f.kept
+
+    def left(self):
+        """What is kept for a next start."""
+        d = self.r.folder / "far" / "firmware"
+        return sorted(x.name for x in d.iterdir() if x.name != "update.lock") if d.exists() else []
+
+
+def firm_writes(a):
+    """A firmware from our page, through the connector, into the radio's own writer."""
+    for image, what in ((NEW, "a small one"), (firm(1_300_000 // 32 * 32, "new-big", 3), "one that reaches sector 11")):
+        with Row(f"the radio's firmware from our page: {what}", a, home=False) as r:
+            u = Update(r)
+            r.ok(any(w.get("writes") for w in u.p.words()), "the page hears that it can be written here")
+            port, t0 = r.radio.port, time.monotonic()
+            no = u.hand(image)
+            r.ok(no is None, f"it began{f': {no}' if no else ''}")
+            end = u.over()
+            name = image[R.Flash.NAME + 1:][:image[R.Flash.NAME]].decode()
+            r.ok(end == f"The radio runs {name}.", f"it ended after {time.monotonic() - t0:.0f} s: {end}")
+            r.ok(u.whole(image), "byte for byte in the flash; sectors 0 and 12 to 15 as before, none erased that it doesn't need")
+            r.ok(max(u.f.erased) == 1, f"no sector was erased twice: {list(u.f.erased)}")
+            steps = [w["update"].get("step") or w["update"]["end"] for w in u.p.words(t0) if "update" in w]
+            order = [s for i, s in enumerate(steps) if not i or steps[i - 1] != s]
+            r.ok([s for s in order if s in ("confirm", "write", "done")] == ["confirm", "write", "done"] and "refused" not in order, f"the page heard: {', '.join(order)}")
+            with u.c.cond:
+                busy = [m for t, m in u.c.got if m["type"] == "busy" and t > t0]
+            r.ok(any(b["on"] and not b["interrupt"] and b.get("part") for b in busy) and busy[-1]["on"] is False, "Dashboard heard that it must not be cut off, how far it is, and its end")
+            r.ok(r.radio.port != port or u.f.starts == 2, "the radio's port came back twice")
+            r.ok(u.left() == [], f"nothing is kept: {u.left()}")
+            r.ok(bool(u.c.radio(since=t0 + 1)) and bool(u.p.open()), "the radio is there again, and the page with it")
+            tunes(r, u.p, 7_100_000, 1)
+
+
+def firm_refused(a):
+    """What must not be written ends before the radio changes, with words that say why."""
+    with Row("a firmware that must not be written", a, home=False) as r:
+        u = Update(r)
+        bent = bytearray(NEW)
+        bent[100_000] ^= 1
+        beacon = lambda on: (R.ROWS[4127].__setitem__(0, on), r.radio.setting(4127))
+        def hand_on(on):
+            r.radio.order(f"ptt {on}")
+            time.sleep(0.4)
+        nothing = lambda: None
+        for what, words, before, after, args in (
+            ("for another model", "another model of radio", nothing, nothing, dict(image=firm(len(NEW), "tbr", 4, 0x20))),
+            ("said to be for another model", "another model of radio", nothing, nothing, dict(image=NEW, model=5)),
+            ("an older one, which names no model", "which model of radio", nothing, nothing, dict(image=firm(len(NEW), "older", 5, 0))),
+            ("one byte wrong on its way", "didn't get here whole", nothing, nothing, dict(image=bytes(bent), of=NEW)),
+            ("its last piece missing", "didn't get here whole", nothing, nothing, dict(image=NEW, leave_out=True)),
+            ("cut short, and said to be whole", "its size is wrong", nothing, nothing, dict(image=NEW[:32])),
+            ("no start in it", "couldn't start it", nothing, nothing, dict(image=b"\0" * 4096)),
+            ("said to be a stock release", "isn't a stock release", nothing, nothing, dict(image=NEW, stock=True)),
+            ("no finger on the page", "finger on the page", lambda: time.sleep(1.2), nothing, dict(image=NEW, finger=False)),
+            ("the radio sends", "is sending", lambda: hand_on(1), lambda: hand_on(0), dict(image=NEW)),
+            ("a beacon is on", "beacon", lambda: beacon(1), lambda: beacon(0), dict(image=NEW)),
+            ("a full disk", "No space left", lambda: ((r.folder / "far/firmware").mkdir(exist_ok=True), (r.folder / "far/firmware/update.bin.new").symlink_to("/dev/full")), nothing, dict(image=NEW)),
+            ("the radio's battery too low", "too low for an update", lambda: setattr(u.f, "mv", 10_000), lambda: setattr(u.f, "mv", 14_000), dict(image=NEW)),
+        ):
+            before()
+            time.sleep(0.3)
+            t0 = time.monotonic()
+            no = u.hand(**args)
+            if no is None:                      # it began: the radio itself says no
+                no = u.over(20, t0) or ""
+                r.ok(bool(u.c.radio(since=t0 + 0.1)) and bool(u.p.open()), "the radio is there again")
+            after()
+            time.sleep(0.3)
+            r.ok(words in no and ("Nothing was written" in no or "Nothing changed" in no) and u.same() and u.left() == [], f"{what}: {no}")
+        r.ok(u.hand(NEW) is None and u.over() == "The radio runs new-2." and u.whole(), "and after all of them a right one is written")
+    for words, home in ((("--listen-only",), False), ((), True)):
+        with Row("no firmware " + ("from away" if home else "with --listen-only"), a, home=home) as r:
+            if home:                            # the radio at home could take one, but not from here
+                r.radio.caps |= UPDATES
+                c = r.paired()
+                p = Page(c)
+                r.ok(bool(p.open()), "the page is open")
+                u = Update.__new__(Update)
+                u.r, u.c, u.p = r, c, p
+            else:
+                u = Update(r, words=words)
+            r.ok(not any(w.get("writes") for w in u.p.words()), "the page isn't told that it could")
+            u.word({"write": hashlib.sha256(NEW).hexdigest()}, True)
+            no = u.hand(NEW)
+            r.ok("only at the computer that has the radio's cable" in (no or "") and not any(k in (0xB8, 0xBA, 0xBB) for _, k, _ in r.radio.log), f"refused: {no}")
+
+
+def firm_deaths(a):
+    """What is left on the radio, what carries on by itself, and what the person reads, whoever dies at a third."""
+    def row(name):
+        return Row("while a firmware is written: " + name, a, home=False)
+    with row("the page goes") as r:
+        u = Update(r)
+        u.cut(lambda: u.word({"open": False, "shown": False}))
+        r.ok(u.over() == "The radio runs new-2." and u.whole(), "it is finished without it")
+    for name, how in (("Dashboard goes", lambda u: u.c.p.stdin.close()), ("the computer's session ends", lambda u: u.c.p.send_signal(signal.SIGTERM))):
+        with row(name) as r:
+            u = Update(r)
+            u.f.slow = 0.12                     # so that what is left takes longer than the 4 s a signal is given
+            u.cut(lambda: how(u))
+            try:
+                code = u.c.p.wait(60)
+            except subprocess.TimeoutExpired:
+                code = None
+            r.ok(code is not None and u.whole() and u.left() == [], f"it is finished, and the connector ends by itself after ({code})")
+    with row("the connector is killed") as r:
+        u = Update(r)
+        u.cut(u.c.p.kill)
+        u.c.p.wait()
+        time.sleep(1)
+        got = sum(u.f.programmed) * 32
+        r.ok(u.f.writer and u.f.runs() is None and u.left() == ["update.bin", "update.json"], f"the radio waits in its writer with {got} bytes, and the copy is kept")
+        t0 = time.monotonic()
+        u.start(open_=False)
+        r.ok(u.over() == "The radio runs new-2." and u.whole() and u.left() == [], f"the next start carries on by itself, with no page and no finger, {time.monotonic() - t0:.0f} s")
+        r.ok(max(u.f.erased) == 1, "from where it was: nothing was erased again")
+        r.ok(bool(u.c.radio(since=t0)), "then the radio is there")
+    with row("the connector is killed before the radio begins") as r:
+        u = Update(r)
+        u.f.notice = 60
+        r.ok(u.hand(NEW) is None and soon(lambda: u.f.go_at, 5), "the radio shows its notice")
+        u.c.p.kill()
+        u.c.p.wait()
+        r.ok(soon(lambda: u.f.go_at is None, 8) and u.same(), "its notice goes with the link: nothing changed")
+        u.start(open_=False)
+        end = u.over()
+        r.ok(end == "The radio runs old-1, so the update that didn't finish was dropped." and u.same() and u.left() == [], f"the next start begins nothing by itself: {end}")
+    with row("the connector is killed as the radio restarts with it") as r:
+        u = Update(r)
+        r.ok(u.hand(NEW) is None and soon(lambda: u.f.starts == 2, 40), "the radio restarts with its new firmware")
+        u.c.p.kill()
+        u.c.p.wait()
+        u.start(open_=False)
+        r.ok(u.over() == "The radio runs new-2." and u.whole() and u.left() == [], "the next start finds it done")
+    with row("the cable comes out") as r:
+        u = Update(r)
+        t0 = time.monotonic()
+        u.cut(lambda: u.do(r.radio.pull))
+        m = u.c.wait(lambda m: m["type"] == "busy" and m["on"] and "waits for the rest" in m["why"], 12, t0)
+        r.ok(bool(m) and m["interrupt"] and "Leave the radio on" in m["why"], f"it says so: {m and m['why']}")
+        u.do(lambda: r.radio.pull(False))
+        r.ok(u.over() == "The radio runs new-2." and u.whole() and max(u.f.erased) == 1, "the cable in again: it carries on by itself, from where it was")
+    with row("the cable comes out, and Dashboard goes") as r:
+        u = Update(r)
+        u.cut(lambda: (u.do(r.radio.pull), u.c.p.stdin.close()))
+        t0 = time.monotonic()
+        code = None
+        try:
+            code = u.c.p.wait(100)
+        except subprocess.TimeoutExpired:
+            pass
+        r.ok(code is not None and 40 < time.monotonic() - t0 < 90 and u.left() == ["update.bin", "update.json"], f"it waits a minute for the cable, then ends ({time.monotonic() - t0:.0f} s), with the copy kept")
+        u.do(lambda: r.radio.pull(False))
+        u.start(open_=False)
+        r.ok(u.over() == "The radio runs new-2." and u.whole(), "the next start, with the cable in, carries on")
+    with row("the radio is switched off") as r:
+        u = Update(r)
+        t0 = time.monotonic()
+        u.cut(lambda: u.do(r.radio.power))
+        m = u.c.wait(lambda m: m["type"] == "busy" and m["on"] and "waits for the rest" in m["why"], 12, t0)
+        r.ok(u.f.dead and bool(m) and "USB stick" in m["why"] and u.f.others() == u.f.kept, f"no firmware starts, only the stick helps, and that is what one reads: {m and m['why']}")
+    with row("the disk fills up") as r:
+        u = Update(r)
+        u.cut(lambda: (r.folder / "far/firmware/update.json.new").symlink_to("/dev/full"))
+        r.ok(u.over() == "The radio runs new-2." and u.whole() and u.left() == [], "it is finished all the same")
+    with row("a second start of the connector") as r:
+        u = Update(r)
+        u.cut(lambda: None)
+        first, c = u.c, r.talk(port=str(u.f.link))
+        m = c.wait(lambda m: m["type"] == "radio" and "another start of this program" in (m.get("why") or ""), 8)
+        r.ok(bool(m), f"the second leaves the radio alone: {m and m['why']}")
+        u.c = first
+        r.ok(u.over() == "The radio runs new-2." and u.whole() and max(u.f.erased) == 1, "and the first finishes")
+        r.ok(bool(c.radio(seconds=30)) or bool(first.radio()), "then the radio is there")
+    with row("the radio's flash fails") as r:
+        u = Update(r)
+        u.f.bad.value = 3
+        r.ok(u.hand(NEW) is None, "it began")
+        end = u.over()
+        r.ok("the radio's flash gave an error" in (end or "") and "Leave the radio on" in end and u.f.others() == u.f.kept, f"it says what to do: {end}")
+        m = u.c.wait(lambda m: m["type"] == "radio" and m["name"] is None and "flash" in (m.get("why") or ""), 15)
+        r.ok(bool(m) and u.f.erased[3] <= 6, f"and goes on saying it; the flash isn't worn ({u.f.erased[3]} tries)")
+        u.f.bad.value = -1
+        t0 = time.monotonic()
+        r.ok(u.hand(NEW) is None and u.over(60, t0) == "The radio runs new-2." and u.whole(), "written again from the page, it is right")
+
+
+CASES = [firm_writes, firm_refused, firm_deaths, page, page_whole, page_rules, page_stops, page_taps, page_held, line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]
 if __name__ == "__main__":
     q = argparse.ArgumentParser()
     q.add_argument("connector")

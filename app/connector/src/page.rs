@@ -30,23 +30,25 @@ const SOUND_BEHIND: u64 = 400_000;
 const ROUTE_AGE: Duration = Duration::from_secs(5);
 
 /// What only reads, so that no answer to it is taken for a change: MENU_READ, SET_GET, SET_DESC; the memories, channels and log;
-/// the lists of FT8, JS8 (and its table), the tuner and the satellites; the text queue.
+/// the lists of FT8, JS8 (and its table), the tuner and the satellites; the text queue; FLASH_READ and UPDATE_GET, for a backup.
 const READS: &[u8] = &[
     t::STATE_GET, t::MENU_READ, t::SET_GET, t::SET_DESC, t::MEM_GET, t::CHAN_INFO_GET, t::CHAN_READ, t::LOG_GET, t::FT8_LIST,
-    t::JS8_LIST, 0x9C, 0xA7, 0xAA, t::TEXT_STATE_GET,
+    t::JS8_LIST, 0x9C, 0xA7, 0xAA, t::TEXT_STATE_GET, 0xBD, t::UPDATE_GET,
 ];
 /// The encryption keys, KEY_LIST, KEY_SET and KEY_CLEAR: they would pass Dashboard in plain text.
 const KEYS: std::ops::RangeInclusive<u8> = 0xA0..=0xA2;
-/// The firmware's update, FLASH_READ and UPDATE_GET.
-const UPDATES: std::ops::RangeInclusive<u8> = 0xB6..=0xBF;
-/// HELLO_ACK's bits for those: the encryption keys, the update (its two bits).
-const SHUT: u32 = 1 << 19 | 1 << 28 | 1 << 31;
+/// FW_UPDATE to UPDATE_END: this program itself writes the radio's firmware (firmware.rs).
+const UPDATES: std::ops::RangeInclusive<u8> = 0xB6..=t::UPDATE_END;
+/// HELLO_ACK's bit for the encryption keys.
+const SHUT: u32 = 1 << 19;
+/// What one touch starts once must follow it within this time (`touched_now`).
+const FINGER: Duration = Duration::from_millis(1000);
 /// A tapped send ends this long after the last word from Dashboard while the radio sends (it says one a second then), and this
 /// long between two sends, when a word comes every 5 seconds only.
 const SILENCE: Duration = Duration::from_secs(3);
 const SILENCE_BETWEEN: Duration = Duration::from_secs(10);
 
-/// What the page may send on the cable: all that the app's window may, but the encryption keys and the update.
+/// What the page may send on the cable: all that the app's window may, but the encryption keys and what writes the firmware.
 fn near_rule(ty: u8, p: &[u8]) -> bool {
     match ty {
         t::SUBSCRIBE => p.len() == 4 && (1..=STREAM_IQ).contains(&p[0]),
@@ -107,6 +109,7 @@ pub struct Page {
     /// The last touch in the page, as Dashboard's own screen tells it: its number, and whether the finger is there.
     press: Option<i64>,
     down: bool,
+    touched: Option<Instant>,
     hold: Option<Hold>,
     /// Its key-up was ended here: the touch then, and its last PTT on since. Those start nothing until a PTT off, another touch,
     /// or a second without one.
@@ -117,6 +120,10 @@ pub struct Page {
 }
 
 impl Page {
+    /// A finger is there, or was a moment ago: for what one touch starts once.
+    pub fn touched_now(&self) -> bool { self.touched.map_or(false, |a| a.elapsed() < FINGER) }
+    /// A page is there, or was.
+    pub fn spoke(&self) -> bool { self.seen }
     /// The streams it wants now.
     pub fn wishes(&self) -> Vec<(u8, u8, u16)> {
         if !self.open || self.away || self.hidden {
@@ -128,7 +135,7 @@ impl Page {
     pub fn moved(&mut self) -> bool { self.moved.take().map_or(false, |a| a.elapsed() < ANSWER) }
 }
 
-fn unbase64(s: &str) -> Option<Vec<u8>> {
+pub fn unbase64(s: &str) -> Option<Vec<u8>> {
     let (mut out, mut v, mut bits) = (Vec::with_capacity(s.len() * 3 / 4), 0u32, 0);
     for c in s.trim_end_matches('=').bytes() {
         let six = match c {
@@ -186,6 +193,10 @@ impl Con {
     /// A touch in the page, by Dashboard's own screen: `press` goes up with each, and the last comes again every 250 ms while the
     /// finger stays. A key-up that a finger holds ends with it, whatever the page itself says.
     fn finger(&mut self, press: i64, down: bool) {
+        // a tap is often over when its message is made; the first number heard may be an old one
+        if press > 0 && (down || self.page.down || self.page.press.map_or(false, |p| press > p)) {
+            self.page.touched = Some(Instant::now());
+        }
         (self.page.press, self.page.down) = (Some(press), down);
         if let Some(h) = self.page.hold.as_mut().filter(|h| h.press.is_some()) {
             if down && h.press == Some(press) {
@@ -328,6 +339,9 @@ impl Con {
             }
             Some(Value::Object(o)) => {
                 self.page.seen = true;
+                if self.firm_said(o) {
+                    return;
+                }
                 if let Some(n) = o.get("got").and_then(Value::as_u64) {
                     self.page.got = n;
                     return;
@@ -365,20 +379,23 @@ impl Con {
         if !self.page.seen {
             return;
         }
-        let v = if self.page.open {
+        let mut v = if self.page.open {
             json!({"up": true, "home": self.set.home, "whole": self.whole()})
         } else if self.now().is_some() {
             json!({"up": false, "why": ""}) // it may open at once
         } else {
             json!({"up": false, "why": if self.why.is_empty() { "The radio is being looked for." } else { &self.why }})
         };
+        if self.firm_can() {
+            v["writes"] = true.into(); // the radio's firmware, over this cable (firmware.rs)
+        }
         self.page_flush(true);
         self.tell(json!({"type": "page", "data": v}));
     }
     /// The radio went.
     pub fn page_down(&mut self) {
         let old = std::mem::take(&mut self.page);
-        self.page = Page { seen: old.seen, away: old.away, hidden: old.hidden, press: old.press, down: old.down, ..Default::default() };
+        self.page = Page { seen: old.seen, away: old.away, hidden: old.hidden, press: old.press, down: old.down, touched: old.touched, ..Default::default() };
         self.page_word();
     }
 

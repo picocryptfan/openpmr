@@ -7,3 +7,4 @@ pub mod rigctld;
 pub mod road;
 pub mod serial;
 pub mod sound;
+pub mod update;
