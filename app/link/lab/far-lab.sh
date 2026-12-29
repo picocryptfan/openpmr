@@ -28,6 +28,11 @@
 #   con-steady, con-hotspot, con-hotspot-moves   as above
 #   con-steady-stop, con-hotspot-stop       ended 0.7, 4 and 9 s into the search: not one packet may follow
 #   con-steady-closed, con-hotspot-closed   the app at home closed for 60 s in the middle of a line
+# With AWAY_HOME= and CONNECTOR=, openpmr-away-home and the connector, both debug builds with the feature away-test, as in the
+# first real run (../../connector/tests/away_once.py). Both begin with the lookup network's names, and the device with a text:
+#   once-steady, once-hotspot, once-vpn-hotspot   paired from away, then a line: tuned, the radio's sound arrives
+#   once-steady-twice    the text once more, on another device     once-steady-late   the text after its time (20 s there)
+#   once-hotspot-moves   the device's address changes twice in the line     once-hotspot-again   both programs ended and started again
 #   off               the program as everybody gets it, with a device ticked: not one packet may go out
 #   stray             shows that the recorder works
 set -euo pipefail
@@ -40,7 +45,7 @@ if [ "$1" != row ]; then
 fi
 prog=$2; row=$4; log=$3/$row; kind=${row%.*}
 mkdir -p "$log"
-con=; case $kind in con-*) con=1 kind=${kind#con-};; esac
+con=; case $kind in con-*) con=1 kind=${kind#con-};; once-*) con=2 kind=${kind#once-};; esac
 has() { case $kind in $1) return 0;; esac; return 1; }
 mobile=; if has 'hotspot*' || has 'vpn-hotspot' || has 'vpn-moves' || has 'vpn-off'; then mobile=1; fi
 hold=0 still=0 none=
@@ -48,7 +53,7 @@ case $kind in *-moves|*-gap|*-tunnel) hold=160;; *-home|*-reopen) hold=120;; *-i
 case $kind in hotspot-off|vpn-off|vpn-blocks) none=1;; esac
 mount -t tmpfs none /run; mkdir -p /run/netns /run/far
 export XTABLES_LOCKFILE=/run/xtables.lock FAR_DIR=/run/far
-printf '127.0.0.1 localhost\n' > /run/hosts; echo 'hosts: files' > /run/nss
+printf '127.0.0.1 localhost\n20.0.1.1 dht.transmissionbt.com\n' > /run/hosts; echo 'hosts: files' > /run/nss
 mount --bind /run/hosts /etc/hosts; mount --bind /run/nss /etc/nsswitch.conf
 n() { local ns=$1; shift; ip netns exec "$ns" "$@"; }
 be() { local ns=$1 who=$2; shift 2; n "$ns" env FAR_LAB="$who" "$@" "$prog" --exact far::lab::run --ignored --nocapture; }
@@ -127,12 +132,14 @@ got() { n $1 iptables -nvxL INPUT | awk 'NR == 3 { print $1, $2 }'; }
 tohim() { n pc iptables -nvxL known | awk '$3 == "RETURN" && ($9 == "36.51.100.2" || $9 == "36.51.100.128/28") { s += $1 } END { print s + 0 }'; } # what the home sent to the device
 be board board > "$log/board" 2>&1 < /dev/null &
 for _ in $(seq 100); do [ -s /run/far/board ] && break; sleep 0.1; done
-be tab pair > "$log/pair" 2>&1
+[ "$con" = 2 ] || be tab pair > "$log/pair" 2>&1
 if [ -n "$con" ]; then
-  n tab iptables -I known -d 192.168.1.20 -p tcp -j RETURN # the address at home, tried first from everywhere
+  # the address at home, tried first from everywhere; a device paired by a text has none
+  [ "$con" = 2 ] || n tab iptables -I known -d 192.168.1.20 -p tcp -j RETURN
   # the address at home: silence behind the plain router, "nobody there" at once from the mobile network
   if has 'hotspot*'; then export FAR_MANY=1; else n mr iptables -I FORWARD -d 192.168.1.0/24 -j DROP; fi
-  python3 "$(dirname "$me")/../../connector/tests/away.py" "$prog" "$CONNECTOR" "$kind" /run/far "$log" > "$log/device" 2>&1 < /dev/null && r=ok || r=FAIL
+  if [ "$con" = 2 ]; then by=away_once.py at_home=$AWAY_HOME; else by=away.py at_home=$prog; fi
+  python3 "$(dirname "$me")/../../connector/tests/$by" "$at_home" "$CONNECTOR" "$kind" /run/far "$log" > "$log/device" 2>&1 < /dev/null && r=ok || r=FAIL
   s="$(strays pc) $(strays tab)"; [ "$s" = "0 0" ] || r=FAIL
   echo "$r $row: strays $s; device sent $(sent tab), got $(got tab) (packets, bytes); $(tail -1 "$log/device")"
   exit

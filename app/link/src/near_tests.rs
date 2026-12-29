@@ -207,7 +207,13 @@ fn nothing_turns_the_rule_off() {
     assert_eq!(src.matches("is_loopback()").count(), 1, "only the device lets an address inside this computer pass, never the home");
     // The tests' own way in, in each of the two and nowhere else, and gone from every other program.
     assert_eq!((src.matches("tests::").count(), src.matches("#[cfg(test)]\n    if let Some(yes) = tests::pretended(peer) {").count()), (2, 2));
-    for toml in [include_str!("../Cargo.toml"), include_str!("../../connector/Cargo.toml"), include_str!("../../Cargo.toml")] {
-        assert!(!toml.contains("[features]"), "a build option could reach the rule");
-    }
+    // The one build option there is, the owner's first test from away (far/once.rs), pairs by another way and never asks
+    // this rule: this file doesn't know it (above), and remote.rs has it at one place, which brings in a file of its own.
+    let options = |toml: &'static str| toml.split_once("[features]\n").map_or("", |t| t.1.split("\n\n").next().unwrap());
+    let all = [include_str!("../Cargo.toml"), include_str!("../../connector/Cargo.toml"), include_str!("../../Cargo.toml")].map(options);
+    assert_eq!(all, ["away-test = [\"dep:curve25519-dalek\"]", "away-test = [\"openpmr-link/away-test\"]", ""], "a build option could reach the rule");
+    let remote = include_str!("remote.rs");
+    assert_eq!((remote.matches("feature = ").count(), remote.matches("#[cfg(feature = \"away-test\")]\n#[path = \"remote_once.rs\"]\nmod once;\n").count()), (1, 1));
+    let other = include_str!("remote_once.rs");
+    assert!(!other.contains("near") && !other.contains("new_code") && !other.contains("doors"));
 }

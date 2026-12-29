@@ -13,6 +13,9 @@ const FORMAT: u8 = 1;
 pub const PORTS: usize = 8;
 const WAYS: usize = 3;
 const WAY: usize = 2 + 16 + 1 + 2 * PORTS;
+/// In a one-time call (once.rs) the note has this much of the room; the certificate and a key take the rest.
+#[cfg(feature = "away-test")]
+pub(super) const NOTE: usize = PLAIN - 32 - 16 - 32;
 
 /// The two directions; each has a place, a key and words of its own, so nothing said one way counts the other way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,7 +24,7 @@ pub enum Side {
     Device,
 }
 
-struct Len(usize);
+pub(super) struct Len(pub usize);
 impl hkdf::KeyType for Len {
     fn len(&self) -> usize { self.0 }
 }
@@ -58,22 +61,25 @@ impl Keys {
     fn tied(&self, number: i64) -> Aad<Vec<u8>> { Aad::from([&self.public()[..], &number.to_be_bytes()].concat()) }
 
     /// The note as it goes out under `number`; the seal holds only with that number and at this place.
-    pub fn seal(&self, note: &Note, number: i64) -> std::io::Result<Vec<u8>> {
+    pub fn seal(&self, note: &Note, number: i64) -> std::io::Result<Vec<u8>> { self.seal_plain(&note.to_plain(), number) }
+    pub(super) fn seal_plain(&self, plain: &[u8], number: i64) -> std::io::Result<Vec<u8>> {
+        debug_assert_eq!(plain.len(), PLAIN);
         let nonce: [u8; NONCE] = super::random()?;
-        let mut b = note.to_plain().to_vec();
+        let mut b = plain.to_vec();
         self.seal
             .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), self.tied(number), &mut b)
             .map_err(|_| std::io::Error::other("a note could not be sealed"))?;
         Ok([&nonce[..], &b].concat())
     }
-    pub fn open(&self, value: &[u8], number: i64) -> Option<Note> {
+    pub fn open(&self, value: &[u8], number: i64) -> Option<Note> { Note::from_plain(&self.open_plain(value, number)?) }
+    pub(super) fn open_plain(&self, value: &[u8], number: i64) -> Option<Vec<u8>> {
         if value.len() != SEALED {
             return None;
         }
         let nonce: [u8; NONCE] = value[..NONCE].try_into().ok()?;
         let mut b = value[NONCE..].to_vec();
         let plain = self.seal.open_in_place(Nonce::assume_unique_for_key(nonce), self.tied(number), &mut b).ok()?;
-        Note::from_plain(plain)
+        Some(plain.to_vec())
     }
 
     /// A word on the direct way: it opens the routers' doors, and tells the other end that this address is the pair's.
@@ -104,6 +110,11 @@ pub enum Say {
     Removed = 4,
     /// The device's: "call me".
     Call = 5,
+    /// The home's last word on a one-time text (once.rs).
+    #[cfg(feature = "away-test")]
+    Used = 6,
+    #[cfg(feature = "away-test")]
+    Expired = 7,
 }
 
 /// One way out of a computer, as the lookup nodes see it.
@@ -129,7 +140,7 @@ pub struct Note {
 const ORDINARY: u8 = 1;
 
 impl Note {
-    fn to_plain(&self) -> [u8; PLAIN] {
+    pub(super) fn to_plain(&self) -> [u8; PLAIN] {
         let mut b = [0; PLAIN];
         (b[0], b[1], b[2]) = (FORMAT, self.say as u8, self.ways.len().min(WAYS) as u8);
         for (w, o) in self.ways.iter().take(WAYS).zip(b[3..].chunks_exact_mut(WAY)) {
@@ -143,8 +154,11 @@ impl Note {
         b
     }
     /// None for anything this version wouldn't have written.
-    fn from_plain(b: &[u8]) -> Option<Note> {
-        let say = [Say::Here, Say::Off, Say::Cut, Say::Removed, Say::Call].into_iter().find(|s| *s as u8 == b[1])?;
+    pub(super) fn from_plain(b: &[u8]) -> Option<Note> {
+        let say = [Say::Here, Say::Off, Say::Cut, Say::Removed, Say::Call].into_iter().find(|s| *s as u8 == b[1]);
+        #[cfg(feature = "away-test")]
+        let say = say.or_else(|| [Say::Used, Say::Expired].into_iter().find(|s| *s as u8 == b[1]));
+        let say = say?;
         let n = b[2] as usize;
         if b.len() != PLAIN || b[0] != FORMAT || n > WAYS || b[3 + n * WAY..].iter().any(|x| *x != 0) {
             return None;

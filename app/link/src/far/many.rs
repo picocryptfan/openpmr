@@ -19,8 +19,15 @@ pub fn on() -> bool {
     if ON_HERE.get() || std::env::var_os("FAR_MANY").is_some() {
         return true;
     }
+    #[cfg(feature = "away-test")]
+    if ASKED.load(Ordering::Relaxed) {
+        return true;
+    }
     MANY
 }
+/// The option of the first test from away: set at home by its command, and at the device by the text (once.rs).
+#[cfg(feature = "away-test")]
+pub static ASKED: AtomicBool = AtomicBool::new(false);
 #[cfg(test)]
 thread_local! {
     pub(crate) static ON_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };

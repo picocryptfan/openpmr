@@ -71,17 +71,7 @@ pub fn call_until(ok: &Allowed, dir: &Path, pin: &str, own: &Own, wait: Duration
         let _end = end;
         run(ok, book, pin, own, (wait, many), tx).await
     });
-    let got = loop {
-        if stop.load(Ordering::SeqCst) {
-            break Err(No::Stopped);
-        }
-        match rx.recv_timeout(Duration::from_millis(20)) {
-            Ok(r) => break r,
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break Err(No::Line),
-        }
-    };
-    match got {
+    match until(&rx, stop) {
         Ok((tcp, home)) => Ok(Line { tcp: Some(tcp), home, rt: Some(rt), done }),
         Err(No::Stopped) => {
             rt.shutdown_timeout(Duration::from_millis(500));
@@ -92,6 +82,58 @@ pub fn call_until(ok: &Allowed, dir: &Path, pin: &str, own: &Own, wait: Duration
             Err(no)
         }
     }
+}
+
+fn until<T>(rx: &Receiver<Result<T, No>>, stop: &AtomicBool) -> Result<T, No> {
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            return Err(No::Stopped);
+        }
+        match rx.recv_timeout(Duration::from_millis(20)) {
+            Ok(r) => return r,
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Err(No::Line),
+        }
+    }
+}
+
+/// Pairs over the line from away with a one-time text (once.rs), as `me`. When this returns Ok, the home's own secret for
+/// this device is on disk, and `call_until` finds the home with it.
+#[cfg(feature = "away-test")]
+pub fn once_until(ok: &Allowed, dir: &Path, text: &super::once::Text, me: &str, own: &Own, stop: &AtomicBool) -> Result<(), No> {
+    use super::once;
+    if text.search {
+        many::ASKED.store(true, Ordering::Relaxed);
+    }
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("far-once").enable_all().build().map_err(|_| No::Line)?;
+    let (tx, rx) = sync_channel(1);
+    let mut book = Book::load(dir, HOMES).map_err(|_| No::Pair)?;
+    book.put(text.pair()).map_err(|_| No::Pair)?;
+    let (ok, dir, text, me, own, many) = (ok.clone(), dir.to_path_buf(), text.clone(), me.to_string(), own.clone(), many::on());
+    rt.spawn(async move {
+        let how = How { wait: Duration::ZERO, many, once: Some(text.clone()) };
+        let r = match find(&ok, book, once::KEY, &crate::remote::hex(&text.home), &own, how).await {
+            Ok((port, _, c, mut send, mut recv)) => {
+                let r = once::join(&dir, &text, &me, &mut send, &mut recv).await;
+                let _ = send.finish();
+                c.close(0u32.into(), b"");
+                let _ = tokio::time::timeout(Duration::from_secs(1), port.end.wait_idle()).await;
+                r
+            }
+            Err(no) => Err(no),
+        };
+        let _ = tx.send(r);
+    });
+    let r = until(&rx, stop);
+    rt.shutdown_timeout(Duration::from_millis(500));
+    r
+}
+
+struct How {
+    wait: Duration,
+    many: bool,
+    #[cfg(feature = "away-test")]
+    once: Option<super::once::Text>,
 }
 
 enum News {
@@ -109,8 +151,14 @@ enum News {
 
 type Told = SyncSender<Result<(TcpStream, SocketAddr), No>>;
 
-async fn run(ok: Allowed, book: Book, pin: String, own: Own, how: (Duration, bool), tell: Told) {
-    let r = find(&ok, book, &pin, &own, how).await;
+async fn run(ok: Allowed, book: Book, pin: String, own: Own, (wait, many): (Duration, bool), tell: Told) {
+    let how = How {
+        wait,
+        many,
+        #[cfg(feature = "away-test")]
+        once: None,
+    };
+    let r = find(&ok, book, &pin, &pin, &own, how).await;
     let (port, book, c, send, recv) = match r {
         Ok(l) => l,
         Err(no) => return drop(tell.send(Err(no))),
@@ -146,9 +194,11 @@ async fn told(c: &quinn::Connection, book: &Mutex<Book>, pin: &str) {
 
 type Found = (Port, Mutex<Book>, quinn::Connection, quinn::SendStream, quinn::RecvStream);
 
-async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): (Duration, bool)) -> Result<Found, No> {
+/// `pin`: the pair's name in the book. `shows`: the pin that the home must show.
+async fn find(ok: &Allowed, mut book: Book, pin: &str, shows: &str, own: &Own, how: How) -> Result<Found, No> {
+    let (wait, many) = (how.wait, how.many);
     let p = book.get(pin).cloned().ok_or(No::Pair)?;
-    let want: [u8; 32] = crate::remote::unhex(pin).and_then(|b| b.try_into().ok()).ok_or(No::Pair)?;
+    let want: [u8; 32] = crate::remote::unhex(shows).and_then(|b| b.try_into().ok()).ok_or(No::Pair)?;
     let (mine, theirs) = (Arc::new(Keys::of(&p.secret, Side::Device)), Arc::new(Keys::of(&p.secret, Side::Home)));
     let (tx, mut rx) = mpsc::channel::<News>(64);
     let (ptx, mut prx) = mpsc::channel::<Got>(64);
@@ -363,7 +413,15 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, own: &Own, (wait, many): 
         if let Some(w) = port.way().filter(|w| !leaving && (walked || !walking) && (anew || left.as_ref().map_or(true, |o| o.ip != w.ip || (w.kept && o != w)))) {
             unheard = None;
             number = book.next(pin, clock(), 0).map_err(|_| No::Pair)?;
-            let b = mine.seal(&Note { say: Say::Call, ways: vec![w.clone()] }, number).map_err(|_| No::Line)?;
+            let note = Note { say: Say::Call, ways: vec![w.clone()] };
+            #[cfg(feature = "away-test")]
+            let sealed = match (&how.once, crate::remote::unhex(&own.pin()).and_then(|b| b.try_into().ok())) {
+                (Some(t), Some(cert)) => t.seal_call(&mine, &note, &cert, number),
+                _ => mine.seal(&note, number),
+            };
+            #[cfg(not(feature = "away-test"))]
+            let sealed = mine.seal(&note, number);
+            let b = sealed.map_err(|_| No::Line)?;
             (leaving, left) = (true, Some(w));
             let (l, tx, k, n) = (l.clone(), tx.clone(), mine.clone(), number);
             jobs.spawn(async move {

@@ -161,6 +161,9 @@ struct Settings {
     folder: Option<PathBuf>,
 }
 
+#[cfg(feature = "away-test")]
+static TRIES: std::sync::LazyLock<openpmr_link::far::once::Tries> = std::sync::LazyLock::new(Default::default);
+
 /// Opens the road that `s` names. It may take a minute, or until `stop` is set.
 fn open(s: &Settings, pace: &reach::Pace, stop: &reach::Stop, tell: &dyn Fn(Result<reach::Step, &'static str>)) -> Result<road::Road, Fault> {
     if !s.home {
@@ -178,6 +181,18 @@ fn open(s: &Settings, pace: &reach::Pace, stop: &reach::Stop, tell: &dyn Fn(Resu
     let own = remote::Own::load(Some(dir)).map_err(|e| never(e.to_string()))?;
     let known = road::homes(dir).map_err(never)?.into_iter().find(|h| h.name == HOME);
     let mark = if s.code.trim().is_empty() { String::new() } else { road::code_mark(&s.code) };
+    // The first test from away: a one-time text in place of an address and a code (link/src/far/once.rs)
+    #[cfg(feature = "away-test")]
+    let known = if !openpmr_link::far::once::like(&s.code) || known.as_ref().map_or(false, |h| h.code == mark) {
+        known
+    } else {
+        let me = format!("Dashboard on {}", road::my_name());
+        let pin = reach::once(&s.code, &me, &own, dir, &TRIES, stop, &|s| tell(Ok(s)))?;
+        let h = road::Home { name: HOME.into(), address: String::new(), pin, code: mark.clone() };
+        road::keep_home(dir, h.clone()).map_err(never)?;
+        tell(Err("Paired with the computer at home. The line itself comes next."));
+        Some(h)
+    };
     let home = match known {
         Some(h) if mark.is_empty() || h.code == mark => road::Home { address: s.address.clone(), ..h },
         _ if mark.is_empty() => return Err(never("This device isn't paired yet. Show a code in the app on the computer at home, and type it in this radio's settings.")),
@@ -1068,6 +1083,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version") {
         println!("openpmr-connector {}", env!("CARGO_PKG_VERSION"));
+        #[cfg(feature = "away-test")]
+        println!("{}", openpmr_link::far::once::MARK);
         return;
     }
     let (tx, rx) = channel();

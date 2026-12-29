@@ -44,16 +44,49 @@ fn missed(no: No) -> Fault {
         No::Lookup => later(NO_LOOKUP),
         No::Said(Say::Cut) => last_word("cut"),
         No::Said(Say::Removed) => last_word("removed"),
+        #[cfg(feature = "away-test")]
+        No::Said(Say::Used) => never(USED),
+        #[cfg(feature = "away-test")]
+        No::Said(Say::Expired) => never(EXPIRED),
         No::Said(_) => never(TURNED_OFF),
         No::Line => later(NOWHERE),
         No::Stopped => never(STOPPED),
     }
 }
 
+#[cfg(feature = "away-test")]
+const USED: &str = "That text was used already: it works once. Ask for a new one at the computer at home.";
+#[cfg(feature = "away-test")]
+const EXPIRED: &str = "That text no longer holds: it works for a quarter of an hour, and only while the program that made it runs. Ask for a new one at the computer at home.";
+#[cfg(feature = "away-test")]
+const CUT_SHORT: &str = "That text isn't whole. Copy it again, from its first letter to its last.";
+
+/// The first test from away: pairs with the one-time `text` as `me`, and gives the home's pin. No address: a home paired so
+/// is only looked for from away.
+#[cfg(feature = "away-test")]
+pub fn once(text: &str, me: &str, own: &Own, dir: &Path, tries: &far::once::Tries, stop: &Stop, step: &dyn Fn(Step)) -> Result<String, Fault> {
+    let t = far::once::Text::read(text).ok_or_else(|| never(CUT_SHORT))?;
+    let ok = far::allowed().ok_or_else(|| never(STOPPED))?;
+    if tries.over(text) {
+        return Err(never(EXPIRED));
+    }
+    if t.search {
+        far::many::ASKED.store(true, Ordering::Relaxed);
+    }
+    step(Step::Away(device::longest()));
+    device::once_until(&ok, dir, &t, me, own, stop).map_err(missed)?;
+    Ok(crate::remote::hex(&t.home))
+}
+
 /// The right to look for this home from away. None: the road is switched off, or this home handed no secret.
 fn way(dir: &Path, pin: &str) -> io::Result<Option<Allowed>> {
     let Some(ok) = far::allowed() else { return Ok(None) };
-    Ok(book::Book::load(dir, book::HOMES)?.get(pin).map(|_| ok))
+    let b = book::Book::load(dir, book::HOMES)?;
+    #[cfg(feature = "away-test")]
+    if b.get(pin).map_or(false, |p| p.many) {
+        far::many::ASKED.store(true, Ordering::Relaxed);
+    }
+    Ok(b.get(pin).map(|_| ok))
 }
 /// Whether this device looks for that home from away too.
 pub fn has(dir: &Path, pin: &str) -> bool { matches!(way(dir, pin), Ok(Some(_))) }
@@ -237,7 +270,8 @@ impl Pace {
         match &r {
             Ok(_) => *p = Past::default(),
             Err(f) if away && has(dir, &h.pin) => *p = Past { misses: p.misses + 1, last: Some(Instant::now()), why: Some(f.clone()) },
-            Err(f) if !away && f.again => return Err(p.why.clone().unwrap_or(f.clone())),
+            // (a home paired from away has no address to try in the meantime)
+            Err(f) if !away && (f.again || h.address.trim().is_empty()) => return Err(p.why.clone().unwrap_or(f.clone())),
             Err(_) => {}
         }
         r

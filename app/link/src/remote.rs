@@ -1523,6 +1523,11 @@ pub struct Seen {
     pub round: Option<crate::far::home::Round>,
 }
 
+/// What the command of the first test from away asks the server.
+#[cfg(feature = "away-test")]
+#[path = "remote_once.rs"]
+mod once;
+
 impl Remotes {
     pub fn store(&self, dir: &Path) -> Result<Arc<Mutex<PairStore>>, String> {
         let mut g = lock(&self.store);

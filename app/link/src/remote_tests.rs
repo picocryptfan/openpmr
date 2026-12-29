@@ -282,6 +282,7 @@ fn a_pin_mismatch_is_refused_and_a_stranger_gets_no_word() {
 }
 
 #[test]
+#[cfg(not(feature = "away-test"))] // there the road is on
 fn a_code_pairs_one_device_which_listens_until_it_is_let_do_more() {
     let rig = Rig::new();
     let s = rig.server();

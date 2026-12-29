@@ -385,6 +385,7 @@ fn the_page_gets_the_refusals_and_the_tick_round_a_vpn() {
 
 /// `FAR` false, as every program is: the files of this road lie there and can't be read, and nobody notices.
 #[test]
+#[cfg(not(feature = "away-test"))] // there the road is on
 fn switched_off_nothing_of_it_is_read_said_or_shown() {
     ON_HERE.set(false);
     let (h, d, rig, r) = (Dir::new(), Dir::new(), Rig::new(), Remotes::default());

@@ -29,7 +29,40 @@ impl Dice {
 
 fn at(s: &str) -> SocketAddrV4 { s.parse().unwrap() }
 
+/// The first test from away (once.rs) is in no program that anybody is given: nothing that builds one asks for the
+/// feature, no other feature brings it, and a finished program that has it all the same is found by its mark.
 #[test]
+fn the_test_from_away_stays_out_of_every_program() {
+    let top = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let read = |f: &str| std::fs::read_to_string(top.join(f)).unwrap();
+    let mut looked = 0;
+    for dir in [".github/workflows", "tools", "app"] {
+        for f in std::fs::read_dir(top.join(dir)).unwrap().map(|f| f.unwrap().path()).filter(|f| f.is_file()) {
+            let Ok(text) = std::fs::read_to_string(&f) else { continue }; // no text
+            if f.ends_with("Cargo.lock") {
+                continue;
+            }
+            looked += 1;
+            for word in ["away-test", "away_test", "all-features", "debug-assertions", "debug_assertions"] {
+                assert!(!text.contains(word), "{}: {word}", f.display());
+            }
+        }
+    }
+    assert!(looked > 20, "{looked}");
+    assert!(!std::fs::read_dir(top.join("app")).unwrap().any(|f| f.unwrap().file_name() == ".cargo"), "a config there could turn it on: read it here");
+    let named = |f: &str| read(f).lines().filter(|l| !l.starts_with('#') && l.contains("away-test")).map(String::from).collect::<Vec<_>>();
+    assert_eq!(named("app/link/Cargo.toml"), [r#"away-test = ["dep:curve25519-dalek"]"#]);
+    assert_eq!(named("app/connector/Cargo.toml"), [r#"required-features = ["away-test"]"#, r#"away-test = ["openpmr-link/away-test"]"#]);
+    assert!(read("app/link/src/lib.rs").contains("#[cfg(all(feature = \"away-test\", not(debug_assertions)))]\ncompile_error!("));
+    assert!(read("app/src/main.rs").contains("const _: () = assert!(!openpmr_link::far::AWAY_TEST,"), "the app with its window");
+    let mark = read("app/link/src/far/once.rs").lines().find_map(|l| l.strip_prefix("pub const MARK: &str = \"").map(|l| l.trim_end_matches("\";").to_string())).unwrap();
+    for f in [".github/workflows/windows-app.yml", "tools/build-app-portable.sh"] {
+        assert!(read(f).contains(&format!("'{mark}'")), "{f} doesn't look for the mark");
+    }
+}
+
+#[test]
+#[cfg(not(feature = "away-test"))]
 fn the_road_is_switched_off() {
     const { assert!(!FAR, "off until the security review is through and the owner says yes") };
     assert!(allowed().is_none());
@@ -229,6 +262,7 @@ fn a_node_with_two_false_alarms_is_out() {
 
 /// The one way in from the rest of the program, as everybody gets it: nothing is kept, and nothing is told.
 #[test]
+#[cfg(not(feature = "away-test"))] // there the road is on
 fn switched_off_the_book_stays_shut() {
     let d = Dir::new();
     std::fs::write(d.0.join(super::book::DEVICES), b"{").unwrap(); // reading it would be an error

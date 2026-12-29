@@ -696,6 +696,7 @@ dependencies = [
  "rand_core 0.6.4",
  "rustc_version",
  "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -2684,6 +2685,7 @@ dependencies = [
 name = "openpmr-link"
 version = "0.1.0"
 dependencies = [
+ "curve25519-dalek 4.1.4",
  "futures-core",
  "libc",
  "mainline",

@@ -20,14 +20,18 @@ pub mod gate;
 pub mod home;
 pub mod lookup;
 pub mod many;
+#[cfg(feature = "away-test")]
+pub mod once;
 pub mod pipe;
 pub mod port;
 pub mod question;
 pub mod quic;
 pub mod record;
 
-/// Stays false until the security review is through and the owner says yes.
-pub const FAR: bool = false;
+/// The debug build for the first test from away (once.rs, ../lib.rs).
+pub const AWAY_TEST: bool = cfg!(feature = "away-test");
+/// Stays false in every ordinary build until the security review is through and the owner says yes.
+pub const FAR: bool = AWAY_TEST;
 
 /// The right to open this road's sockets.
 #[derive(Clone, Debug)]

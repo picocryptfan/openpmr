@@ -33,6 +33,14 @@ pub struct Pair {
     pub last: Option<SocketAddrV4>,
     #[serde(default)]
     pub last_s: i64,
+    /// A one-time text's own (once.rs): never on disk.
+    #[cfg(feature = "away-test")]
+    #[serde(skip)]
+    pub once: bool,
+    /// Its home searches for this device's port.
+    #[cfg(feature = "away-test")]
+    #[serde(default)]
+    pub many: bool,
 }
 /// Never the secret in a message or a log.
 impl std::fmt::Debug for Pair {
@@ -40,7 +48,12 @@ impl std::fmt::Debug for Pair {
 }
 impl Pair {
     pub fn new(key: &str) -> io::Result<Pair> {
-        Ok(Pair { key: key.into(), secret: super::random()?, away: false, sent: 0, heard: 0, meet: Vec::new(), last: None, last_s: 0 })
+        Ok(Pair { key: key.into(), secret: super::random()?, away: false, sent: 0, heard: 0, meet: Vec::new(), last: None, last_s: 0,
+            #[cfg(feature = "away-test")]
+            once: false,
+            #[cfg(feature = "away-test")]
+            many: false,
+        })
     }
 }
 
@@ -103,6 +116,13 @@ impl Book {
     fn change<T>(&mut self, f: impl FnOnce(&mut Page) -> T) -> io::Result<T> {
         let mut next = Page { pairs: self.page.pairs.clone(), known: self.page.known.clone(), round: self.page.round };
         let r = f(&mut next);
+        #[cfg(feature = "away-test")]
+        let next = {
+            let kept = Page { pairs: next.pairs.iter().filter(|p| !p.once).cloned().collect(), known: next.known.clone(), round: next.round };
+            write_private(&self.path, &serde_json::to_vec(&kept).map_err(io::Error::other)?)?;
+            next
+        };
+        #[cfg(not(feature = "away-test"))]
         write_private(&self.path, &serde_json::to_vec(&next).map_err(io::Error::other)?)?;
         self.page = next;
         Ok(r)

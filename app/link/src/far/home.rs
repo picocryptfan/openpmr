@@ -70,6 +70,11 @@ struct Shared {
     many: bool,
     turn: Arc<AtomicBool>,
     round: Mutex<HashMap<String, Round>>,
+    #[cfg(feature = "away-test")]
+    once: Mutex<Option<Arc<super::once::Once>>>,
+    /// The lines that stand, and whether the device's port was searched for: what the test's command tells.
+    #[cfg(feature = "away-test")]
+    lines: Mutex<HashMap<String, (quinn::Connection, bool)>>,
 }
 
 pub struct Home {
@@ -83,7 +88,12 @@ impl Home {
         let book = Book::load(dir, DEVICES)?;
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("far-home").enable_all().build()?;
         let away: Vec<String> = book.pairs().iter().filter(|p| p.away).map(|p| p.key.clone()).collect();
-        let sh = Arc::new(Shared { ok, own, book: Mutex::new(book), inlet, look: tokio::sync::OnceCell::new(), many: many::on(), turn: Arc::default(), round: Mutex::default() });
+        let sh = Arc::new(Shared { ok, own, book: Mutex::new(book), inlet, look: tokio::sync::OnceCell::new(), many: many::on(), turn: Arc::default(), round: Mutex::default(),
+            #[cfg(feature = "away-test")]
+            once: Mutex::default(),
+            #[cfg(feature = "away-test")]
+            lines: Mutex::default(),
+        });
         let h = Home { sh, rt: Some(rt), pairs: Mutex::default() };
         away.iter().for_each(|k| h.begin(k));
         Ok(h)
@@ -97,6 +107,29 @@ impl Home {
         b.put(p.clone())?;
         Ok(Handed { secret: p.secret, nodes: b.known().iter().copied().take(HAND).collect() })
     }
+    /// A one-time text (once.rs), in place of any before it.
+    #[cfg(feature = "away-test")]
+    pub fn once(&self, adopt: super::once::Adopt) -> io::Result<Arc<super::once::Once>> {
+        use super::once;
+        self.halt(once::KEY);
+        let home: [u8; 32] = crate::remote::unhex(&self.sh.own.pin()).and_then(|b| b.try_into().ok()).ok_or(io::ErrorKind::InvalidData)?;
+        let o = Arc::new(once::Once::new(home, self.sh.many, adopt)?);
+        lock(&self.sh.book).put(o.text.pair())?;
+        *lock(&self.sh.once) = Some(o.clone());
+        self.begin(once::KEY);
+        Ok(o)
+    }
+    /// A device that a text has just let in.
+    #[cfg(feature = "away-test")]
+    pub fn adopt(&self, p: Pair) -> io::Result<()> {
+        let key = p.key.clone();
+        lock(&self.sh.book).put(p)?;
+        self.begin(&key); // no `halt`: this may be the thread that would have to end what runs
+        Ok(())
+    }
+    /// A line that stands: how long there and back, and whether the device's port was searched for.
+    #[cfg(feature = "away-test")]
+    pub fn line(&self, key: &str) -> Option<(Duration, bool)> { lock(&self.sh.lines).get(key).map(|(c, s)| (c.rtt(), *s)) }
     /// The ticks, by key.
     pub fn ticks(&self) -> HashMap<String, bool> { lock(&self.sh.book).pairs().iter().map(|p| (p.key.clone(), p.away)).collect() }
     /// Ends what runs for a pair, and returns when it has ended. No `block_on`: a press may come from inside a runtime.
@@ -178,18 +211,29 @@ impl Home {
     pub fn stop(&mut self, say: Option<Say>) {
         let Some(rt) = self.rt.take() else { return };
         over(lock(&self.pairs).drain().map(|(_, t)| t).collect());
-        let mut l: Vec<([u8; 32], i64)> = Vec::new();
-        if say.is_some() {
+        let mut l: Vec<([u8; 32], i64, Say)> = Vec::new();
+        // a text dies with the home, whatever is said to the devices
+        #[cfg(feature = "away-test")]
+        if let Some(o) = lock(&self.sh.once).as_ref().filter(|o| o.fate().is_none()) {
+            o.end();
+            let n = lock(&self.sh.book).next(super::once::KEY, clock(), 0);
+            l.extend(n.ok().map(|n| (o.text.pair().secret, n, Say::Expired)));
+        }
+        #[cfg(feature = "away-test")]
+        let _ = lock(&self.sh.book).remove(super::once::KEY);
+        if let Some(say) = say {
             let mut b = lock(&self.sh.book);
             let away: Vec<Pair> = b.pairs().iter().filter(|p| p.away).cloned().collect();
-            l.extend(away.iter().filter_map(|p| Some((p.secret, b.next(&p.key, clock(), 0).ok()?))));
+            l.extend(away.iter().filter_map(|p| Some((p.secret, b.next(&p.key, clock(), 0).ok()?, say))));
         }
-        let Some(say) = say.filter(|_| !l.is_empty()) else { return rt.shutdown_background() };
+        if l.is_empty() {
+            return rt.shutdown_background();
+        }
         let sh = self.sh.clone();
         let _ = std::thread::Builder::new().name("far-last".into()).spawn(move || {
             rt.block_on(async {
                 let mut all = JoinSet::new();
-                for (secret, n) in l {
+                for (secret, n, say) in l {
                     let sh = sh.clone();
                     all.spawn(async move { last_word(&sh, &secret, say, n).await });
                 }
@@ -202,7 +246,7 @@ impl Home {
 
 /// The network card for the way past a VPN.
 fn way_out() -> Option<u32> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "away-test"))]
     if let Some(no) = std::env::var("FAR_CARD").ok().and_then(|v| v.parse().ok()) {
         return Some(no); // the sealed lab's cards aren't hardware
     }
@@ -279,11 +323,21 @@ async fn pair(sh: Arc<Shared>, key: String) {
             }
         });
     }
+    #[cfg(feature = "away-test")]
+    let once = lock(&sh.once).clone().filter(|_| key == super::once::KEY);
     let mut made = 0;
     let open = |made: &mut u32, card: Option<u32>| -> io::Result<Port> {
         *made += 1;
         let (s2, k2) = (sh.clone(), key.clone());
-        let may: quic::May = Arc::new(move |h: &str| h == k2 && lock(&s2.book).get(h).map_or(false, |p| p.away));
+        #[cfg(feature = "away-test")]
+        let o2 = once.clone();
+        let may: quic::May = Arc::new(move |h: &str| {
+            #[cfg(feature = "away-test")]
+            if let Some(o) = &o2 {
+                return o.allows(h);
+            }
+            h == k2 && lock(&s2.book).get(h).map_or(false, |p| p.away)
+        });
         let mut p = Port::open(gate::socket(&sh.ok, card)?, *made, ptx.clone(), |d| quic::at_home(&sh.ok, d, &sh.own, may))?;
         p.card = card;
         let (no, end, door, tx, k) = (*made, p.end.clone(), p.door.clone(), tx.clone(), key.clone());
@@ -384,7 +438,13 @@ async fn pair(sh: Arc<Shared>, key: String) {
             Some(News::Note { rung, found }) => {
                 say!("rung by {rung}, found {:?}", found.as_ref().map(|f| f.0));
                 fetching = false;
-                let good = found.and_then(|(n, v)| theirs.open(&v, n).filter(|x| x.say == Say::Call).map(|x| (n, x)));
+                let good = found.and_then(|(n, v)| {
+                    #[cfg(feature = "away-test")]
+                    if let Some(o) = &once {
+                        return o.open_call(&theirs, &v, n).map(|x| (n, x));
+                    }
+                    theirs.open(&v, n).filter(|x| x.say == Say::Call).map(|x| (n, x))
+                });
                 match good {
                     Some((n, x)) if lock(&sh.book).counts(&key, n).unwrap_or(false) => {
                         say!("call {n} {:?}", x.ways);
@@ -406,10 +466,29 @@ async fn pair(sh: Arc<Shared>, key: String) {
             Some(News::Left(good)) => {
                 say!("own note {leaving:?} {good}");
                 if let Some(w) = leaving.take().filter(|_| good) {
+                    #[cfg(feature = "away-test")]
+                    once.iter().for_each(|o| o.placed.store(true, std::sync::atomic::Ordering::SeqCst));
                     note = Some((w, now));
                 }
             }
+            // over a one-time text nothing but the pairing runs. The device then calls again with its own secret
+            #[cfg(feature = "away-test")]
+            Some(News::Line { no: _, c, mut send, mut recv }) if once.is_some() => {
+                if let Some((_, s)) = search.take() {
+                    rest = Some((s.ip(), now));
+                }
+                let nodes = lock(&sh.book).known().iter().copied().take(HAND).collect();
+                if let (Some(o), Some(shown)) = (once.clone(), quic::shown(&c)) {
+                    jobs.spawn(async move {
+                        let _done = o.pairing(shown, nodes, &mut send, &mut recv).await;
+                        say!("pairing by the text: {}", _done.is_some());
+                        c.close(0u32.into(), b"");
+                    });
+                }
+            }
             Some(News::Line { no, c, send, recv }) => {
+                #[cfg(feature = "away-test")]
+                lock(&sh.lines).insert(key.clone(), (c.clone(), search.is_some()));
                 say!("line at port {no} from {}", c.remote_address());
                 (call, search, rest) = (None, None, None);
                 let before = line.take().map(|(_, old, gone)| {
@@ -444,6 +523,8 @@ async fn pair(sh: Arc<Shared>, key: String) {
             }
             Some(News::Over { id }) => {
                 if let Some((_, c, _)) = line.take_if(|(i, _, _)| *i == id) {
+                    #[cfg(feature = "away-test")]
+                    lock(&sh.lines).remove(&key);
                     // either end's address may have changed: this end's is asked for at once
                     if let Some(p) = ports.first() {
                         p.ask_anew();
@@ -458,6 +539,19 @@ async fn pair(sh: Arc<Shared>, key: String) {
                 }
             }
             None => {
+                // a dead text: one last word in its place, and the question for it ends
+                #[cfg(feature = "away-test")]
+                if let Some(o) = &once {
+                    if let Some(f) = o.fate().filter(|_| o.busy.load(std::sync::atomic::Ordering::SeqCst) == 0) {
+                        let n = lock(&sh.book).next(&key, clock(), 0);
+                        let _ = lock(&sh.book).remove(&key);
+                        if let Ok(n) = n {
+                            let sh = sh.clone();
+                            tokio::spawn(async move { last_word(&sh, &p.secret, f.say(), n).await });
+                        }
+                        return;
+                    }
+                }
                 if let Some(c) = &mut call {
                     let old = now.duration_since(c.began);
                     if now >= c.until {

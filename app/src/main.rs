@@ -9,6 +9,8 @@ mod stick;
 use openpmr_link::{hub, reach, remote, rigctld, road, serial};
 use tauri::Manager;
 
+const _: () = assert!(!openpmr_link::far::AWAY_TEST, "the app is never built with the test from away");
+
 /// A file of the firmware built into the app (`firmware/` beside the page), from the app's embedded files. The page
 /// can't fetch() its own files in the Linux webview (6 Dec 2026: the app said no firmware came with it), so it asks here.
 #[tauri::command]
