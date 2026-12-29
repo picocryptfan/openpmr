@@ -1,0 +1,27 @@
+# row|home router|away router|extras|what the run must say    (a row's name with .1, .2 ... behind it is the same row again)
+steady|linux|linux||yes
+steady-open|linux open|linux||yes
+away-changes|linux|linux changes||yes
+away-changes-open|linux open|linux changes||yes
+away-changes-loose|nat keep address 60000 0|linux changes||yes
+away-block512|linux|nat block:512 strict 512 0||yes
+away-block512-busy|linux|nat block:512 strict 512 250||yes
+away-hotspot-changes|linux|nat keep strict 60000 0|hotspot|yes
+away-hotspot-loose-home|nat keep address 60000 0|nat keep strict 60000 0|hotspot|yes
+away-both-its-routers-change|linux|linux changes|hotspot|yes
+away-counts-up|linux|nat count strict 60000 0||yes
+home-changes|linux changes|linux||yes
+both-change|linux changes|linux changes||no direct
+both-change-tried|linux changes|linux changes|both|no direct
+both-change-loose|nat random address 60000 0|linux changes|both|yes
+vpn-away-changes|linux|linux changes|vpn|yes
+vpn-away-steady|linux|linux|vpn|yes
+vpn-strict-filter|linux|linux|vpnstrict|yes
+vpn-blocks|linux|linux changes|vpnblocks|no direct
+six-both|linux changes|linux changes|six|yes
+six-away-only|linux|linux changes|sixaway|yes
+lookup-blocked|linux|linux|blocked|not known
+other-end-missing|linux|linux|alone|not known
+other-end-late|linux|linux|late|yes
+one-home|linux|linux|onehome|not known
+stray-shown|linux|linux|stray|yes

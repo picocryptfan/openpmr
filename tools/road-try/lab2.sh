@@ -1,0 +1,152 @@
+#!/bin/bash
+# try2.py in a sealed network: two homes, their routers, a VPN machine and a made-up lookup network, inside a user
+# namespace of its own. No way out, nothing left behind; a packet to anywhere else is dropped and counted ("strays").
+#   lab2.sh all OUTDIR [ROW...]   every row, 3 at a time (each in a namespace of its own); one line a row
+#   one row: unshare -rnm --kill-child bash lab2.sh row OUTDIR ROW
+# The routers are Linux's own ("linux"), or lab2_net.py's where a habit is wanted that Linux hasn't ("nat ALLOC FILTER LIMIT BUSY").
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+#    row | home router | away router | extras | what the run must say
+rows() { cat "$here/lab2_rows.txt"; }
+
+if [ "$1" = all ]; then
+  out=$2; shift 2
+  mkdir -p "$out"
+  list=${*:-$(rows | sed '/^#/d;s/|.*//')}
+  for r in $list; do echo "$r"; done | xargs -P3 -I{} sh -c 'unshare -rnm --kill-child bash "$0" row "$1" "$2" < /dev/null || echo "FAIL $2: the lab itself stopped"' "$here/lab2.sh" "$out" {}
+  exit
+fi
+
+out=$2; row=$3; log="$out/$row"
+line=$(rows | grep "^$row|") || line=$(rows | grep "^${row%.*}|")
+IFS='|' read -r _ hr mr extra want <<< "$line"
+mount -t tmpfs none /run
+mkdir -p /run/netns
+export XTABLES_LOCKFILE=/run/xtables.lock PYTHONDONTWRITEBYTECODE=1
+printf '20.0.0.1 dht.libtorrent.org\n20.0.1.1 dht.transmissionbt.com\n' > /run/hosts
+echo 'hosts: files' > /run/nss
+mount --bind /run/hosts /etc/hosts
+mount --bind /run/nss /etc/nsswitch.conf
+
+n() { local ns=$1; shift; ip netns exec "$ns" "$@"; }
+has() { case " $extra " in *" $1 "*) return 0;; esac; return 1; }
+for x in board hr mr pc tab vpn phone; do
+  ip netns add $x; ip -n $x link set lo up
+  n $x sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward; for f in /proc/sys/net/ipv4/conf/*/rp_filter; do echo 0 > $f; done; echo 0 > /proc/sys/net/ipv4/conf/default/rp_filter'
+done
+ip link add mid type bridge; ip link set mid up
+ip link add hlan type bridge; ip link set hlan up
+wire() { # wire NS IF BRIDGE ADDR
+  ip link add "$1-$2" type veth peer name "$2" netns "$1"
+  ip link set "$1-$2" master "$3" up
+  ip -n "$1" addr add "$4" dev "$2"; ip -n "$1" link set "$2" up
+}
+wire board eth0 mid 198.51.100.53/24
+wire hr wan0 mid 198.51.100.1/24
+wire mr wan0 mid 198.51.100.2/24
+wire hr lan0 hlan 192.168.1.1/24
+wire vpn eth0 hlan 192.168.1.30/24
+wire pc eth0 hlan 192.168.1.20/24
+if has onehome; then wire tab eth0 hlan 192.168.1.21/24; awaygw=192.168.1.1
+else
+  ip link add alan type bridge; ip link set alan up
+  wire mr lan0 alan 100.64.0.1/24; awaygw=100.64.0.1
+  if has hotspot; then # the device behind a phone that changes the port, before the mobile network does what it does
+    wire phone wan0 alan 100.64.0.9/24; ip -n phone route add default via 100.64.0.1
+    ip link add plan type bridge; ip link set plan up
+    wire phone lan0 plan 10.43.0.1/24; wire tab eth0 plan 10.43.0.9/24; awaygw=10.43.0.1
+    n phone iptables -P FORWARD DROP; n phone iptables -A FORWARD -i lan0 -j ACCEPT
+    n phone iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    n phone iptables -t nat -A POSTROUTING -o wan0 -p udp -j MASQUERADE --random-fully
+  else wire tab eth0 alan 100.64.0.9/24; fi
+fi
+for x in 20.0.0.0/8 24.0.0.0/5 32.0.0.0/6 21.0.0.0/8 22.0.0.0/7; do ip -n board route add local $x dev lo; done
+for r in hr mr; do ip -n $r route add default via 198.51.100.53; done
+ip -n pc route add default via 192.168.1.1
+ip -n vpn route add default via 192.168.1.1
+ip -n tab route add default via $awaygw
+for r in hr mr; do tc -n $r qdisc add dev wan0 root netem delay 20ms 3ms loss 0.5% limit 5000; done
+
+router() { # router NS INNER HABIT
+  # shellcheck disable=SC2086
+  set -- "$1" "$2" $3
+  if [ "$3" = linux ]; then
+    n "$1" iptables -P FORWARD DROP
+    n "$1" iptables -A FORWARD -i lan0 -j ACCEPT
+    n "$1" iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    if [ "${4:-}" != open ]; then n "$1" iptables -P INPUT DROP; fi
+    if [ "${4:-}" = changes ]; then n "$1" iptables -t nat -A POSTROUTING -o wan0 -p udp -j MASQUERADE --random-fully
+    else n "$1" iptables -t nat -A POSTROUTING -o wan0 -j MASQUERADE; fi
+  else
+    ip -n "$1" tuntap add t0 mode tun; ip -n "$1" link set t0 up
+    ip -n "$1" route add default dev t0 table 100
+    ip -n "$1" rule add iif lan0 lookup 100
+    n "$1" iptables -A OUTPUT -o wan0 -p icmp -j DROP
+    n "$1" python3 -I "$here/lab2_net.py" nat "$2" "$4" "$5" "$6" "$7" > "$log.$1" 2>&1 < /dev/null &
+  fi
+}
+router hr 192.168.1.20 "$hr"
+has onehome || router mr 100.64.0.9 "$mr"
+
+if has vpn || has vpnstrict || has vpnblocks; then # the computer's traffic goes to a VPN machine at home that changes ports
+  ip link add tv0 netns pc type veth peer name tv0 netns vpn
+  ip -n pc addr add 10.9.0.2/24 dev tv0; ip -n vpn addr add 10.9.0.1/24 dev tv0
+  ip -n pc link set tv0 up; ip -n vpn link set tv0 up
+  ip -n pc route add default via 10.9.0.1 dev tv0 table 52
+  ip -n pc rule add pref 100 lookup main suppress_prefixlength 0
+  ip -n pc rule add pref 101 lookup 52
+  n vpn iptables -t nat -A POSTROUTING -o eth0 -p udp -j MASQUERADE --random-fully
+  v=2; if has vpnstrict; then v=1; fi
+  n pc sh -c "echo $v > /proc/sys/net/ipv4/conf/eth0/rp_filter"
+  if has vpnblocks; then n pc iptables -A OUTPUT -o eth0 -j DROP; fi
+fi
+if has six; then
+  ip -n hr addr add 2001:db8:f::1/64 dev wan0 nodad; ip -n mr addr add 2001:db8:f::2/64 dev wan0 nodad
+  ip -n hr addr add 2a00:1::1/64 dev lan0 nodad; ip -n pc addr add 2a00:1::20/64 dev eth0 nodad
+  ip -n mr addr add 2a00:2::1/64 dev lan0 nodad; ip -n tab addr add 2a00:2::9/64 dev eth0 nodad
+  ip -n pc route add default via 2a00:1::1; ip -n tab route add default via 2a00:2::1
+  ip -n hr route add 2a00:2::/64 via 2001:db8:f::2; ip -n mr route add 2a00:1::/64 via 2001:db8:f::1
+  for r in hr mr; do
+    n $r sh -c 'echo 1 > /proc/sys/net/ipv6/conf/all/forwarding'
+    n $r ip6tables -P FORWARD DROP; n $r ip6tables -A FORWARD -i lan0 -j ACCEPT
+    n $r ip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+  done
+fi
+if has sixaway; then ip -n tab addr add 2a00:2::9/64 dev eth0 nodad; ip -n tab route add default dev eth0; fi
+if has blocked; then n mr iptables -I FORWARD -p udp --dport 6881 -j DROP; n mr iptables -I FORWARD -p udp --dport 25401 -j DROP; fi
+for x in pc tab; do
+  n $x iptables -N known
+  for d in 20.0.0.0/6 24.0.0.0/5 32.0.0.0/6 198.51.100.0/24 192.168.1.0/24 10.9.0.0/24; do n $x iptables -A known -d $d -j RETURN; done
+  n $x iptables -A known -j DROP
+  n $x iptables -A OUTPUT ! -o lo -j known
+done
+
+n board python3 -I "$here/lab2_net.py" nodes > "$log.nodes" 2>&1 < /dev/null &
+timeout 60 sh -c "until grep -q ready '$log.nodes'; do read -t 0.2 x < /dev/zero || true; done" 2>/dev/null || true
+grep -q ready "$log.nodes" || { echo "FAIL $row: no lookup network"; exit 1; }
+if has stray; then n pc python3 -I -c 'import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"x", ("8.8.8.8", 53))' || true; fi
+text=$(python3 -I "$here/try2.py" new)
+opt=""; if has both; then opt=both; fi
+start=$(date +%s)
+if has alone; then echo "RESULT: (not started)" > "$log.home"; h=""
+else
+  # shellcheck disable=SC2086
+  n pc timeout 200 python3 -I "$here/try2.py" home "$text" $opt > "$log.home" 2>&1 < /dev/null & h=$!
+fi
+if has late; then timeout 45 tail -f /dev/null || true; fi
+# shellcheck disable=SC2086
+n tab timeout 200 python3 -I "$here/try2.py" away "$text" $opt > "$log.away" 2>&1 < /dev/null || true
+[ -z "$h" ] || wait "$h" || true
+took=$(($(date +%s) - start))
+strays=0
+for x in pc tab; do strays=$((strays + $(n $x iptables -nvxL known | awk '$3=="DROP"{print $1}'))); done
+bad=""
+grep -q "198\.51\|192\.168\|10\.43\|100\.64\|20\.0\.\|2a00\|Traceback" "$log.home" "$log.away" && bad="an address or a trace was printed"
+[ $took -le 180 ] || bad="took too long"
+if has stray; then [ $strays -ge 1 ] || bad="the recorder missed a stray packet"; else [ "$strays" = 0 ] || bad="$strays strays"; fi
+for e in home away; do
+  [ "$e" = home ] && has alone && continue
+  grep -q "^RESULT: $want" "$log.$e" || bad="$e says: $(grep '^RESULT' "$log.$e" | cut -c1-90)"
+done
+says=$(grep -h 'LINE' "$log.home" | sed 's/^- //;s/ came back//' | tr '\n' ';' || true)
+echo "${bad:+FAIL }${bad:-ok} | $row | ${took} s | strays $strays | ${says:-$(grep -h '^RESULT' "$log.away" | cut -c1-80)} | $(grep -h 'ports in use' "$log.mr" 2>/dev/null | tail -1)"
