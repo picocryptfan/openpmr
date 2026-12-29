@@ -12,6 +12,7 @@
   const can = typeof AudioWorkletNode !== 'undefined' && window.isSecureContext;
   player.volume = Number.isFinite(saved) && localStorage.getItem('pmr-rx-volume') !== null ? saved : 70;
   $('rxa-vol').value = player.volume; $('rxa-vol-out').value = player.volume + ' %';
+  window.pmrHear = { playing: () => player.state !== 'off' };   // fall.js: who has the stream
   player.onstate = (state, note) => {
     $('rxa-play').textContent = state !== 'off' ? 'Stop' : 'Play';   // the name says it: no aria-pressed beside it
     $('rxa-note').textContent = note;

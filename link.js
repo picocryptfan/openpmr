@@ -344,6 +344,7 @@
         case T.SAT_STATE: this.sat = f; this.emit('sat', f); break;
         case T.TEXT: this.emit('text', f); break;
         case T.AUDIO: this.emit('audio', f); break;
+        case T.IQ: this.emit('iq', f); break;
         case T.SUBSCRIBED: this.emit('subscribed', f); break;   // the radio pauses the audio by a push of its own
         case T.TEXT_STATE: this.emit('textstate', f); break;
         case T.TUNER_STATE: this.tuner = f; this.tunerSeq = fr.seq; this.emit('tuner', f); break;   // nav-stop: a tune shows in the one stop

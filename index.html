@@ -84,8 +84,8 @@ table.meters { width: 100%; border-collapse: collapse; margin: var(--s5) 0 var(-
 .meters th { text-align: left; font-weight: 400; color: var(--muted); font-size: 0.85rem; padding: 0 var(--s3) var(--s1) 0; }
 .meters td { font: 1.05rem var(--mono); padding: 0 var(--s3) 0 0; white-space: nowrap; }
 meter { width: 100%; height: 10px; }
-.scope { position: relative; background: #120f0c; border-radius: 4px; overflow: hidden; touch-action: none; }
-#spectrum, #waterfall { display: block; width: 100%; }
+.scope { position: relative; background: #120f0c; border-radius: 4px; overflow: hidden; touch-action: pan-y; }   /* sideways and two fingers are the picture's (zoom.js) */
+#spectrum, #waterfall { display: block; width: 100%; touch-action: pan-y; }
 #spectrum { height: 150px; background: var(--panel); }
 #waterfall { height: 200px; }
 .wf-wrap { position: relative; }
@@ -986,7 +986,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 
 <section class="scope-col" aria-label="Spectrum and waterfall">
   <div class="scope">
-    <canvas id="spectrum" aria-label="Spectrum; click or tap to tune"></canvas>
+    <canvas id="spectrum" aria-label="Spectrum; tap or drag sideways to tune, two fingers, the wheel or the + and - keys zoom, 0 shows it as it was"></canvas>
     <div class="wf-wrap"><canvas id="waterfall" aria-label="Waterfall"></canvas><div id="wf-marks" class="wf-marks" aria-label="Spots on the waterfall"></div></div>
   </div>
   <div class="scale"><span id="lo"></span><span id="span"></span><span id="hi"></span></div>
@@ -1996,6 +1996,10 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="contest.js"></script>
 <script src="strip.js"></script>
 <script src="screen.js"></script>
+<script src="look.js"></script>
+<script src="iq.js"></script>
+<script src="fall.js"></script>
+<script src="zoom.js"></script>
 <script src="face.js"></script>
 <script src="settings-table.js"></script>
 <script src="wspr.js"></script>

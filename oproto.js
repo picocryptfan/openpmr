@@ -99,6 +99,7 @@
     TIME_SET: 0xA6, VFO_CTL: 0xA3, TUNER_CTL: 0xD7,
     TUNER_MEM: 0xA7, TUNER_MEM_CLEAR: 0xAF, TUNER_STATE: 0xA8, NOISE_STATE: 0xA9, SCAN_CTL: 0xD8, SCAN_STATE: 0xD9,   // ctl-scan
     WSPR_CTL: 0xDA, WSPR_STATE: 0xDB,   // wspr-send-3
+    IQ: 0xDC,   // fall-hd: the receiver's I/Q, stream 7
     SAT_LIST: 0xAA, SAT_SET: 0xAB, SAT_CLEAR: 0xAC, SAT_CTL: 0xAD, SAT_STATE: 0xAE,
     SSTV_ROW: 0xB0, SSTV_SEND: 0xB1, SSTV_PUT: 0xB2, SSTV_TX: 0xB3, WEFAX_LINE: 0xB4, WEFAX_STATE: 0xB5,
     FW_UPDATE: 0xB6, FW_UPDATE_STATE: 0xB7,
@@ -110,7 +111,7 @@
   for (const k in T) NAMES[T[k]] = k;
   const Err = { UNKNOWN_TYPE: 1, BAD_LENGTH: 2, BAD_VALUE: 3, LISTEN_ONLY: 4, HELLO_FIRST: 5,
     VERSION: 6, BUSY: 7, WRONG_SIDE: 8, TX_REFUSED: 9, NOT_STORED: 10, RX_ONLY: 14, NOT_ON_LINK: 15 };
-  const Stream = { STATE: 1, METERS: 2, SPECTRUM: 3, TEXT: 4, AUDIO: 5, GPS: 6 };
+  const Stream = { STATE: 1, METERS: 2, SPECTRUM: 3, TEXT: 4, AUDIO: 5, GPS: 6, IQ: 7 };
   const Link = { USB: 0, BT: 1, LAN: 2 };
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
   // usb-control: the settings row "Mode" (0x1000 + 49): the Mode key's modes by number, each decoder with its mode
@@ -123,7 +124,7 @@
   // app-hand: who sets STATE_SET's frequency and mode. A program's side stays over its own band changes; KEY (a tap or a typed
   // frequency) and DIAL act as the radio's own keys and knob, so the radio picks the band's side and keeps the user's pick.
   const By = { PROGRAM: 0, KEY: 1, DIAL: 2 };
-  const Cap2 = { DIAG: 1, TUNE: 1 << 3, STORE: 1 << 4, WATTS: 1 << 5, WSPR: 1 << 6, HELL: 1 << 7, HAND: 1 << 8 };   // HELLO_ACK's second word, after the release name: DIAG_GET, DIAG, RESTART; TUNER_CTL; the new store is there, open or not
+  const Cap2 = { DIAG: 1, TUNE: 1 << 3, STORE: 1 << 4, WATTS: 1 << 5, WSPR: 1 << 6, HELL: 1 << 7, HAND: 1 << 8, IQ: 1 << 9 };   // HELLO_ACK's second word, after the release name: DIAG_GET, DIAG, RESTART; TUNER_CTL; the new store is there, open or not
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const WSPR_TEXT_MAX = 64, FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -286,6 +287,7 @@
     [T.LOG_END]: ['I', ['next']],
     [T.LOG_ADD]: ['', [], ['adif', 'rest', null, true]],
     [T.AUDIO]: ['HB', ['counter', 'format'], ['samples', 'rest', null, false]],
+    [T.IQ]: ['HBBI', ['counter', 'format', 'flags', 'centre_hz'], ['body', 'rest', null, false]],
     [T.KEY]: ['BBb', ['key', 'action', 'steps']],
     [T.KEY_DONE]: ['BB', ['key', 'action']],
     [T.TEXT_STATE]: ['BBHH', ['target', 'wpm', 'queued', 'room']],
@@ -356,7 +358,7 @@
     T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.SET_DESC_R, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,
     T.CRYPT_STATE, T.HOP_STATE,
     T.TUNER_STATE, T.NOISE_STATE, T.SCAN_STATE, T.WSPR_STATE, T.SAT_STATE, T.SSTV_ROW, T.SSTV_TX, T.WEFAX_LINE, T.WEFAX_STATE, T.FW_UPDATE_STATE,
-    T.UPDATE_STATE, T.UPDATE_ACK, T.FLASH_DATA, T.DIAG]);   // PACKET, JS8_TABLE, JS8_CTL and RESTART go both ways
+    T.UPDATE_STATE, T.UPDATE_ACK, T.FLASH_DATA, T.DIAG, T.IQ]);   // PACKET, JS8_TABLE, JS8_CTL and RESTART go both ways
 
   // The serial update (1.5, cap bit 28; docs/serial-update.md §4). Offsets count from 0x08020000 (sector 1). Each
   // payload has an exact length, so a short or long one is refused, as firmware/oproto and pmr171/oproto.py do.
@@ -798,7 +800,7 @@
   // Value checks the radio makes on what a client sends (as firmware/oproto does).
   function checkValues(type, f) {
     const bad = (type === T.HELLO && f.max_payload < CLIENT_MIN) || (type === T.CONTROL && f.want > 1)
-      || (type === T.SUBSCRIBE && !(f.stream >= Stream.STATE && f.stream <= Stream.GPS))
+      || (type === T.SUBSCRIBE && !Object.values(Stream).includes(f.stream))
       || (type === T.PTT && f.on > 1) || (type === T.TEXT_SEND && !(f.target >= 1 && f.target <= 5))
       || (type === T.MEM_SET && f.mode > MODE_MAX) || (type === T.CHAN_READ && f.count === 0) || (type === T.AUDIO && f.format !== 1 && f.format !== 2)
       || (type === T.MENU_READ && f.count === 0) || (type === T.MENU_ITEM && f.kind >= MENU_KINDS.length)
@@ -812,7 +814,7 @@
       || (type === T.SCAN_CTL && (f.action > 2 || f.kind > 2 || f.dir > 1))
       || (type === T.WSPR_CTL && (f.action > 2 || (f.action === 1 && ![2, 3, 5, 10].includes(f.every)) || (f.action > 0
         && (![1, 2, 4, 8, 24].includes(f.hours) || ![2, 5, 10, 20, 50].includes(f.dw) || (f.tone !== 0 && (f.tone < 1410 || f.tone > 1590))))))
-      || (type === T.WSPR_STATE && f.run > 3)
+      || (type === T.WSPR_STATE && f.run > 3) || (type === T.IQ && f.format !== 1)
       || (type === T.SCAN_STATE && (f.state > 2 || f.kind > 1 || f.stop > 4 || (f.flags & ~1) !== 0));
     if (bad) throw new OprotoError(Err.BAD_VALUE, NAMES[type] + ': ' + JSON.stringify(f));
   }
