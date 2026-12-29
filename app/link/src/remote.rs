@@ -1468,6 +1468,9 @@ fn far_out(s: Option<&Server>, dir: &Path, who: &str, say: Say) -> Result<(), St
     FarBook::load(dir, DEVICES).and_then(|mut b| b.only(|k| k != who)).map_err(|e| e.to_string())
 }
 
+/// Takes the tick "May connect from away" off one device, if it has it: its line, socket and question end before this returns.
+fn untick(s: &Server, who: &str) -> Result<(), String> { lock(&s.sh.far).as_ref().map_or(Ok(()), |h| h.untick(who)).map_err(|e| e.to_string()) }
+
 // The app's side: one store for every start of the server, and the server while the switch is on.
 #[derive(Default)]
 pub struct Remotes {
@@ -1639,7 +1642,8 @@ impl Remotes {
     pub fn remove(&self, dir: &Path, who: &str) -> Result<(), String> { self.change(dir, who, None, Some("removed")) }
     pub fn level(&self, dir: &Path, who: &str, level: Level) -> Result<(), String> { self.change(dir, who, Some(&|p| p.level = level), None) }
     pub fn let_in(&self, dir: &Path, who: &str) -> Result<(), String> { self.change(dir, who, Some(&|p| p.cut = false), None) }
-    /// The one key: every device connected now or in the last 10 minutes is out, and stays out until it is let in again. The code goes too.
+    /// The one key: every device connected now or in the last 10 minutes is out, and stays out until it is let in again. The
+    /// code goes too, and the tick "May connect from away" of every other device.
     pub fn cut(&self, dir: &Path) -> Result<(), String> {
         let st = self.store(dir)?;
         let server = lock(&self.server);
@@ -1650,9 +1654,14 @@ impl Remotes {
         s.end(&|_| true, "cut");
         let now = (s.sh.cfg.wall)();
         let mut far = Ok(());
-        for p in g.book.devices.iter_mut().filter(|p| live.contains(&p.key_hash) || now.saturating_sub(p.seen_s) < CUT_BACK) {
-            p.cut = true;
-            far = far.and(far_out(Some(s), dir, &p.key_hash, Say::Cut));
+        for p in g.book.devices.iter_mut() {
+            if live.contains(&p.key_hash) || now.saturating_sub(p.seen_s) < CUT_BACK {
+                p.cut = true;
+                far = far.and(far_out(Some(s), dir, &p.key_hash, Say::Cut));
+            } else {
+                // seen longer ago, it stays on the list for the home network, and comes in from away no more
+                far = far.and(untick(s, &p.key_hash));
+            }
         }
         g.save().map_err(|e| e.to_string()).and(far)
     }

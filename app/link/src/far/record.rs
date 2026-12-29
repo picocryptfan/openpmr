@@ -1,6 +1,9 @@
 //! The two notes of a pair, in the public lookup network: the home's ("I am here", always in place) and the device's
 //! ("call me at this address"). Places and keys follow from the pair's own 32-byte secret, so whoever hasn't got it can
 //! neither find nor read nor write them. Each is signed (BEP 44, by the lookup library), sealed, and always as long.
+//!
+//! Places, keys and the marks in a question are others every day (UTC): the strangers' computers that hold a note today
+//! can't tell which one is the same pair's tomorrow.
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305};
 use ring::{hkdf, hmac};
 use std::net::{Ipv4Addr, SocketAddrV4};
@@ -29,32 +32,43 @@ impl hkdf::KeyType for Len {
     fn len(&self) -> usize { self.0 }
 }
 
-/// What follows from a pair's secret, for one direction.
+/// What follows from a pair's secret, for one direction on one day.
 pub struct Keys {
+    pub day: i64,
     pub sign: mainline::SigningKey,
     seal: LessSafeKey,
+    /// The same every day: a word goes to the other end alone, and a line may stand over midnight.
     words: hmac::Key,
+    /// The name under which a lookup node is asked for this place.
+    pub marks: [u8; 20],
 }
 impl std::fmt::Debug for Keys {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Keys") }
 }
 
 impl Keys {
-    pub fn of(secret: &[u8; 32], side: Side) -> Keys {
-        let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, b"openpmr far road 1").extract(secret);
-        let one = |what: &[u8]| {
+    pub fn of(secret: &[u8; 32], side: Side, day: i64) -> Keys {
+        let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, b"openpmr far road 2").extract(secret);
+        let d = day.to_be_bytes();
+        let one = |what: &[u8], day: &[u8]| {
             let who: &[u8] = if side == Side::Home { b"home " } else { b"device " };
             let mut k = [0; 32];
             // 32 bytes is far under what HKDF gives, the only way these two can fail
-            prk.expand(&[who, what], Len(32)).and_then(|o| o.fill(&mut k)).expect("HKDF gives 32 bytes");
+            prk.expand(&[who, what, day], Len(32)).and_then(|o| o.fill(&mut k)).expect("HKDF gives 32 bytes");
             k
         };
+        let mut marks = [0; 20];
+        marks.copy_from_slice(&one(b"marks", &d)[..20]);
         Keys {
-            sign: mainline::SigningKey::from_bytes(&one(b"place")),
-            seal: LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, &one(b"seal")).expect("a 32-byte key")),
-            words: hmac::Key::new(hmac::HMAC_SHA256, &one(b"words")),
+            day,
+            sign: mainline::SigningKey::from_bytes(&one(b"place", &d)),
+            seal: LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, &one(b"seal", &d)).expect("a 32-byte key")),
+            words: hmac::Key::new(hmac::HMAC_SHA256, &one(b"words", b"")),
+            marks,
         }
     }
+    /// The number of the last note as a question at this place may show it: one from another day would tie the two days.
+    pub fn above(&self, heard: i64) -> i64 { if super::day(heard) == self.day { heard } else { 0 } }
     pub fn public(&self) -> [u8; 32] { self.sign.verifying_key().to_bytes() }
     pub fn place(&self) -> mainline::Id { mainline::MutableItem::target_from_key(&self.public(), None) }
 

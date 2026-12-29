@@ -69,7 +69,8 @@ fn the_road_is_switched_off() {
 }
 
 /// Every socket of this road is opened in one of three places, and two of them ask for an `Allowed`; the third is the
-/// pipe, which never leaves the computer.
+/// pipe, which never leaves the computer. `many.rs` connects one that `gate::socket` made: only so is "nobody listens" heard.
+/// Three places send: the gate, and `many.rs` to the home's one address.
 #[test]
 fn nothing_else_opens_a_socket() {
     let src = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/far"));
@@ -80,7 +81,7 @@ fn nothing_else_opens_a_socket() {
             continue;
         }
         let text = std::fs::read_to_string(&f).unwrap();
-        for mark in ["UdpSocket::bind", "Dht::new", "Dht::builder", "Dht::client", "TcpListener::bind", "TcpStream::connect", ".connect(", "lookup_host", "Allowed(())"] {
+        for mark in ["UdpSocket::bind", "Dht::new", "Dht::builder", "Dht::client", "TcpListener::bind", "TcpStream::connect", ".connect(", ".send_to(", ".send(word)", "lookup_host", "Allowed(())"] {
             l.extend(text.matches(mark).map(|m| format!("{name} {m}")));
         }
     }
@@ -89,21 +90,21 @@ fn nothing_else_opens_a_socket() {
     // because only a connected socket is told that nobody listens there.
     let many = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/far/many.rs")).unwrap();
     assert_eq!(many.matches("let Ok(s) = super::gate::socket(ok, None).and_then(tokio::net::UdpSocket::from_std) else { return false };\n    if s.connect(home)").count(), 1);
-    assert_eq!(l, ["gate.rs UdpSocket::bind", "lookup.rs Dht::new", "lookup.rs lookup_host", "many.rs .connect(", "mod.rs Allowed(())", "mod.rs Allowed(())", "mod.rs Allowed(())", "pipe.rs .connect(", "pipe.rs TcpListener::bind"]);
+    assert_eq!(l, ["gate.rs .send_to(", "gate.rs UdpSocket::bind", "lookup.rs Dht::new", "lookup.rs Dht::new", "lookup.rs lookup_host", "many.rs .connect(", "many.rs .send(word)", "many.rs .send_to(", "mod.rs Allowed(())", "mod.rs Allowed(())", "mod.rs Allowed(())", "pipe.rs .connect(", "pipe.rs TcpListener::bind"]);
 }
 
 #[test]
 fn a_note_opens_only_with_its_secret_its_side_and_its_number() {
     let (s, other) = ([7; 32], [8; 32]);
-    let k = Keys::of(&s, Side::Device);
+    let k = Keys::of(&s, Side::Device, 0);
     let n = Note { say: Say::Call, ways: vec![Way { ip: Ipv4Addr::new(20, 1, 2, 3), ports: vec![4000, 5000], kept: false }] };
     let b = k.seal(&n, 5).unwrap();
     assert_eq!(b.len(), SEALED);
     assert_eq!(k.open(&b, 5), Some(n.clone()));
     assert_eq!(k.open(&b, 6), None, "an old note under a new number");
-    assert_eq!(Keys::of(&other, Side::Device).open(&b, 5), None);
-    assert_eq!(Keys::of(&s, Side::Home).open(&b, 5), None);
-    assert_ne!(Keys::of(&s, Side::Home).place(), k.place());
+    assert_eq!(Keys::of(&other, Side::Device, 0).open(&b, 5), None);
+    assert_eq!(Keys::of(&s, Side::Home, 0).open(&b, 5), None);
+    assert_ne!(Keys::of(&s, Side::Home, 0).place(), k.place());
     for i in 0..b.len() {
         let mut x = b.clone();
         x[i] ^= 1;
@@ -116,7 +117,7 @@ fn a_note_opens_only_with_its_secret_its_side_and_its_number() {
 
 #[test]
 fn a_note_names_only_the_open_internet() {
-    let k = Keys::of(&[7; 32], Side::Device);
+    let k = Keys::of(&[7; 32], Side::Device, 0);
     let one = |ip: [u8; 4], ports: Vec<u16>, kept| k.open(&k.seal(&Note { say: Say::Call, ways: vec![Way { ip: ip.into(), ports, kept }] }, 1).unwrap(), 1).is_some();
     assert!(one([20, 1, 2, 3], vec![4000], true));
     assert!(one([20, 1, 2, 3], (4000..4008).collect(), false));
@@ -131,12 +132,12 @@ fn a_note_names_only_the_open_internet() {
 
 #[test]
 fn a_word_is_the_pairs_and_goes_one_way() {
-    let k = Keys::of(&[7; 32], Side::Device);
+    let k = Keys::of(&[7; 32], Side::Device, 0);
     let w = k.word(9);
     assert_eq!(w[0] & 0x40, 0, "no QUIC packet starts so");
     assert_eq!(k.is_word(&w), Some(9));
-    assert_eq!(Keys::of(&[7; 32], Side::Home).is_word(&w), None);
-    assert_eq!(Keys::of(&[8; 32], Side::Device).is_word(&w), None);
+    assert_eq!(Keys::of(&[7; 32], Side::Home, 0).is_word(&w), None);
+    assert_eq!(Keys::of(&[8; 32], Side::Device, 0).is_word(&w), None);
     for i in 0..w.len() {
         let mut x = w;
         x[i] ^= 1;
@@ -281,4 +282,68 @@ fn switched_off_the_book_stays_shut() {
     for n in [super::book::DEVICES, super::book::HOMES] {
         assert_eq!(std::fs::read(d.0.join(n)).unwrap(), b"{");
     }
+}
+
+#[test]
+fn nothing_of_one_day_is_seen_on_the_next() {
+    for side in [Side::Home, Side::Device] {
+        let (a, b) = (Keys::of(&[7; 32], side, 20_000), Keys::of(&[7; 32], side, 20_001));
+        assert!(a.place() != b.place() && a.public() != b.public() && a.marks != b.marks);
+        let n = Note { say: Say::Here, ways: vec![] };
+        let note = a.seal(&n, 5).unwrap();
+        assert_eq!((a.open(&note, 5), b.open(&note, 5)), (Some(n), None));
+        // a word runs between the two ends alone, over midnight too
+        assert_eq!(b.is_word(&a.word(3)), Some(3));
+        // the last call's number is shown at its own day's place only
+        let last = 20_000 * DAY + 77;
+        assert_eq!((a.above(last), b.above(last), a.above(last - 78)), (last, 0, 0));
+        let ask = |k: &Keys| ask(&k.marks, k.place().as_bytes(), k.above(last), 1);
+        let (x, y) = (ask(&a), ask(&b));
+        for part in [&a.marks[..], &a.place().as_bytes()[..], last.to_string().as_bytes()] {
+            let has = |q: &[u8]| q.windows(part.len()).any(|w| w == part);
+            assert!(has(&x) && !has(&y));
+        }
+    }
+    assert_eq!((day(-1), day(0), day(DAY - 1), day(DAY)), (-1, 0, 0, 1));
+}
+
+#[test]
+fn a_node_that_rang_falsely_stays_out_when_nodes_are_chosen_anew() {
+    use super::port::Meet;
+    let l: Vec<SocketAddrV4> = (1..=5).map(|i| at(&format!("20.0.0.{i}:6881"))).collect();
+    let mut m = Meet::new(l.clone());
+    (0..2).for_each(|_| m.false_alarm(l[1]));
+    m.false_alarm(l[2]);
+    m.renew(l.clone());
+    assert_eq!(l.iter().map(|n| m.honest(n)).collect::<Vec<_>>(), [true, false, true, true, true]);
+    m.false_alarm(l[2]);
+    assert!(!m.nodes.contains(&l[2]) && !m.nodes.contains(&l[1]) && m.nodes.len() == 3);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_from_a_backup_is_its_owners_alone_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = Dir::new();
+    let p = d.0.join("b.json");
+    Book::load(&d.0, "b.json").unwrap().put(Pair::new("a").unwrap()).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+    Book::load(&d.0, "b.json").unwrap();
+    assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+}
+
+/// The folder can be read and not written, as on a full disk: the reading before each change works, the writing doesn't.
+#[cfg(unix)]
+#[test]
+fn a_number_counts_only_once_it_is_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = Dir::new();
+    let mut b = Book::load(&d.0, "b.json").unwrap();
+    b.put(Pair::new("a").unwrap()).unwrap();
+    let mode = |m| std::fs::set_permissions(&d.0, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o500);
+    let (next, counts, now) = (b.next("a", 1000, 0), b.counts("a", 7), b.get("a").map(|p| (p.sent, p.heard)));
+    mode(0o700);
+    assert!(next.is_err() && counts.is_err());
+    assert_eq!(now, Some((0, 0)));
 }

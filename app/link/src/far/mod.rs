@@ -65,8 +65,38 @@ pub(crate) fn random<const N: usize>() -> std::io::Result<[u8; N]> {
 
 /// Unix s.
 pub(crate) fn clock() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    #[cfg(test)]
+    let s = s + std::env::var("FAR_CLOCK").ok().and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+    s
 }
+
+/// One end's clock. A test may set it wrong, for one end alone.
+#[derive(Clone)]
+pub struct Clock(#[cfg(test)] pub(crate) std::sync::Arc<std::sync::atomic::AtomicI64>);
+impl Clock {
+    pub fn new() -> Clock {
+        Clock(
+            #[cfg(test)]
+            std::sync::Arc::new(SKEW.get().into()),
+        )
+    }
+    pub fn now(&self) -> i64 {
+        #[cfg(test)]
+        return clock() + self.0.load(std::sync::atomic::Ordering::SeqCst);
+        #[cfg(not(test))]
+        clock()
+    }
+}
+#[cfg(test)]
+thread_local! {
+    /// How wrong the clock of the next end is that this thread starts, in s.
+    pub(crate) static SKEW: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+}
+
+/// A day in s. The notes have a new place every day, UTC (record.rs).
+pub const DAY: i64 = 86_400;
+pub fn day(s: i64) -> i64 { s.div_euclid(DAY) }
 
 /// An address on the open internet that a line may go to. A note may name no other, so that a paired device can't make
 /// the computer at home send into its own network, and no port below 1024, where other people's services are.

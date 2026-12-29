@@ -25,8 +25,6 @@ pub struct Port {
     pub door: Arc<Door>,
     pub end: quinn::Endpoint,
     pub told: Mutex<Told>,
-    me: [u8; 20],
-    asked: Mutex<u32>,
     /// Ends with the port.
     pub tasks: JoinSet<()>,
 }
@@ -49,15 +47,13 @@ impl Port {
                 }
             }
         });
-        Ok(Port { no, card: None, door, end, told: Mutex::default(), me: super::random()?, asked: Mutex::new(u32::from_be_bytes(super::random()?)), tasks })
+        Ok(Port { no, card: None, door, end, told: Mutex::default(), tasks })
     }
-    pub fn ask(&self, node: SocketAddrV4, place: &mainline::Id, above: i64) {
-        let q = {
-            let mut q = lock(&self.asked);
-            *q = q.wrapping_add(1);
-            *q
-        };
-        self.door.ask(node, q, &question::ask(&self.me, place.as_bytes(), above, q));
+    /// Is there a note above `heard` at the place of these keys? Nothing in the question is the same on another day: its
+    /// number is a new random one each time, and the rest follows from the day's keys.
+    pub fn ask(&self, node: SocketAddrV4, of: &Keys, heard: i64) {
+        let Ok(q) = super::random().map(u32::from_be_bytes) else { return };
+        self.door.ask(node, q, &question::ask(&of.marks, of.place().as_bytes(), of.above(heard), q));
     }
     pub fn heard(&self, from: SocketAddrV4, a: &Answer) {
         if let Some(me) = a.me {
@@ -86,10 +82,12 @@ pub struct Meet {
     pub nodes: Vec<SocketAddrV4>,
     /// Asked and not heard since; false alarms.
     silent: HashMap<SocketAddrV4, u8>,
-    wrong: HashMap<SocketAddrV4, u8>,
+    wrong: HashMap<SocketAddrV4, (u8, Instant)>,
     turn: usize,
 }
 pub const MEET: usize = 8;
+/// A node that rang falsely twice is left out for so long, also when nodes are chosen anew.
+const LIAR: Duration = Duration::from_secs(3600);
 
 impl Meet {
     pub fn new(nodes: Vec<SocketAddrV4>) -> Meet { Meet { nodes, ..Meet::default() } }
@@ -100,14 +98,17 @@ impl Meet {
         Some(n)
     }
     pub fn answered(&mut self, n: SocketAddrV4) { self.silent.remove(&n); }
+    /// Other nodes, and what is known of the false ones stays.
+    pub fn renew(&mut self, nodes: Vec<SocketAddrV4>) { *self = Meet { nodes, wrong: std::mem::take(&mut self.wrong), ..Meet::default() } }
     /// This node said there is a newer note, and there was none. The second time it is left out.
     pub fn false_alarm(&mut self, n: SocketAddrV4) {
-        let w = self.wrong.entry(n).or_default();
-        *w += 1;
-        if *w >= 2 {
-            self.nodes.retain(|x| *x != n);
-        }
+        let now = Instant::now();
+        self.wrong.retain(|_, (_, t)| now.duration_since(*t) < LIAR);
+        let w = self.wrong.entry(n).or_insert((0, now));
+        *w = (w.0 + 1, now);
+        self.nodes.retain(|x| self.wrong.get(x).map_or(true, |w| w.0 < 2));
     }
+    pub fn honest(&self, n: &SocketAddrV4) -> bool { self.wrong.get(n).map_or(true, |(w, t)| *w < 2 || t.elapsed() >= LIAR) }
     /// Fewer than 3 of them still answer.
     pub fn worn(&self) -> bool { self.nodes.iter().filter(|n| self.silent.get(n).map_or(true, |s| *s < 3)).count() < 3 }
 }

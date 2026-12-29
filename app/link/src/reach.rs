@@ -32,7 +32,7 @@ pub const LOOKING: &str = "Not found on this network yet. Looking for the comput
 const STOPPED: &str = "Stopped.";
 const UNREAD: &str = "This device can't read the file it needs to connect from away.";
 /// Home off, sharing off and the tick off look the same from here.
-pub const NOWHERE: &str = "The computer at home was not found, on this network or from away. From here nobody can tell why. It may be off or asleep, its app closed, sharing switched off, or \"May connect from away\" not ticked for this device. Some networks also let no such line through.";
+pub const NOWHERE: &str = "The computer at home was not found, on this network or from away. From here nobody can tell why. It may be off or asleep, its app closed, sharing switched off, or \"May connect from away\" not ticked for this device. Some networks also let no such line through. And the date and time must be about right on both.";
 pub const NO_LOOKUP: &str = "The computer at home was not found on this network, and the public lookup network that finds it from away did not answer. Is this device on the internet? Some networks block it.";
 const NOT_KEPT: &str = "This device can't write the file it needs to connect from away. Is its disk full?";
 pub const TURNED_OFF: &str = "Connecting from away was turned off at the computer at home: sharing the radio, or \"May connect from away\" for this device. Someone there can turn it on again.";

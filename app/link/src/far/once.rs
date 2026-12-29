@@ -72,7 +72,7 @@ impl Text {
     /// Where the two meet, and the seal of their notes. In memory only (book.rs).
     pub fn pair(&self) -> Pair {
         let secret = sha256(&[&b"openpmr one-time place 1"[..], &self.secret].concat());
-        Pair { key: KEY.into(), secret, away: true, once: true, many: false, sent: 0, heard: 0, meet: Vec::new(), last: None, last_s: 0 }
+        Pair { key: KEY.into(), secret, away: true, once: true, many: false, sent: 0, heard: 0, meet: Vec::new(), meet_day: 0, last: None, last_s: 0 }
     }
     /// The device's call: its note and its certificate, for the one who has the private half.
     pub fn seal_call(&self, keys: &Keys, note: &Note, cert: &[u8; 32], number: i64) -> io::Result<Vec<u8>> {

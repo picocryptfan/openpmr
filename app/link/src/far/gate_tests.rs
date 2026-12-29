@@ -4,7 +4,7 @@ use super::super::record::Side;
 use super::*;
 use std::net::UdpSocket;
 
-fn keys(s: u8) -> Arc<Keys> { Arc::new(Keys::of(&[s; 32], Side::Device)) }
+fn keys(s: u8) -> Arc<Keys> { Arc::new(Keys::of(&[s; 32], Side::Device, 0)) }
 fn here(s: &UdpSocket) -> SocketAddrV4 { if let SocketAddr::V4(a) = s.local_addr().unwrap() { a } else { unreachable!() } }
 fn place(a: SocketAddrV4) -> Vec<Place> { vec![Place { ip: *a.ip(), port: Some(a.port()) }] }
 
@@ -200,4 +200,74 @@ async fn a_short_packet_goes_only_to_a_guest_and_the_next_one_goes_all_the_way()
     d.send_short(here(&s), b"short");
     assert!(s.recv_from(&mut [0; 9]).is_ok());
     assert!(full > SHORT && d.raw.ttl().unwrap() == full, "QUIC's packets and the questions go out of the same socket");
+}
+
+/// Anybody can put the other end's address on a packet. Only a word, or what QUIC could open, says that it is there.
+#[tokio::test]
+async fn a_packet_with_quics_bit_is_not_the_other_end_heard() {
+    let (d, _rx) = Door::open(&for_a_test()).unwrap();
+    let f = UdpSocket::bind("127.0.0.1:0").unwrap();
+    d.expect("a", &keys(1), place(here(&f)), Some(Duration::from_secs(5)));
+    f.send_to(&[0x40; 30], d.local_addr().unwrap()).unwrap();
+    assert_eq!(reads(&d).await.len(), 1, "QUIC gets it");
+    assert_eq!(d.quiet("a"), None);
+}
+
+/// What the system says about packets that were sent before.
+mod faults {
+    use super::super::*;
+
+    /// A socket whose reads bring what Windows says about packets that were sent before.
+    #[derive(Debug)]
+    struct Faulty(Mutex<Vec<io::Error>>);
+    #[derive(Debug)]
+    struct Ready;
+    impl UdpPoller for Ready {
+        fn poll_writable(self: Pin<&mut Self>, _: &mut Context) -> Poll<io::Result<()>> { Poll::Ready(Ok(())) }
+    }
+    impl AsyncUdpSocket for Faulty {
+        fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> { Box::pin(Ready) }
+        fn try_send(&self, _: &Transmit) -> io::Result<()> { Ok(()) }
+        fn poll_recv(&self, _: &mut Context, _: &mut [IoSliceMut<'_>], _: &mut [RecvMeta]) -> Poll<io::Result<usize>> { lock(&self.0).pop().map_or(Poll::Pending, |e| Poll::Ready(Err(e))) }
+        fn local_addr(&self) -> io::Result<SocketAddr> { Ok("127.0.0.1:1".parse().unwrap()) }
+    }
+
+    #[test]
+    fn a_packet_that_a_router_ended_doesnt_end_the_socket() {
+        let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let (events, _rx) = mpsc::channel(EVENTS);
+        let faults = vec![io::Error::from_raw_os_error(10052), io::ErrorKind::ConnectionReset.into()];
+        let d = Door { inner: Arc::new(Faulty(Mutex::new(faults))), raw: s, full: 64, table: Mutex::default(), events, faults: AtomicU32::new(0) };
+        let mut b = [0; 2000];
+        let (mut bufs, mut meta) = ([IoSliceMut::new(&mut b)], [RecvMeta::default()]);
+        let r = d.poll_recv(&mut Context::from_waker(std::task::Waker::noop()), &mut bufs, &mut meta);
+        assert!(matches!(r, Poll::Pending), "{r:?}");
+    }
+
+    /// Passed over for ever, an error that stays would keep a processor busy and the program none the wiser.
+    #[test]
+    fn an_error_that_stays_ends_the_socket_and_many_with_pauses_dont() {
+        let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let (events, _rx) = mpsc::channel(EVENTS);
+        let inner = Arc::new(Faulty(Mutex::default()));
+        let d = Door { inner: inner.clone(), raw: s, full: 64, table: Mutex::default(), events, faults: AtomicU32::new(0) };
+        let fill = |n| *lock(&inner.0) = (0..n).map(|i| if i % 2 == 0 { io::Error::from_raw_os_error(10052) } else { io::ErrorKind::ConnectionReset.into() }).collect();
+        let read = || {
+            let mut b = [0; 2000];
+            let (mut bufs, mut meta) = ([IoSliceMut::new(&mut b)], [RecvMeta::default()]);
+            match d.poll_recv(&mut Context::from_waker(std::task::Waker::noop()), &mut bufs, &mut meta) {
+                Poll::Ready(r) => Some(r.map_err(|e| e.kind())),
+                Poll::Pending => None,
+            }
+        };
+        for _ in 0..5 {
+            fill(FAULTS - 1);
+            assert!((0..100).all(|_| read().is_none()), "errors with an empty read after them");
+            assert!(lock(&inner.0).is_empty());
+        }
+        fill(5 * FAULTS);
+        let r = (0..1000).find_map(|_| read());
+        assert_eq!(r, Some(Err(io::ErrorKind::Other)), "by no name that QUIC passes over");
+        assert_eq!(lock(&inner.0).len() as u32, 4 * FAULTS - 1);
+    }
 }

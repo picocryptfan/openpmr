@@ -23,6 +23,9 @@
 # The home behind a VPN that changes its port, and the tick "round the VPN" on:
 #   vpn, vpn-hotspot  a call                       vpn-moves        as hotspot-moves
 #   vpn-off, vpn-blocks   without the tick, and with a VPN that blocks everything else: no line
+# The ends' clocks (the day's places, src/far/record.rs):
+#   midnight, hotspot-midnight    a line in use over midnight; 20 s into the new day the app is killed and opened again
+#   clock-slow, clock-fast        the device's clock 5 h wrong, so that it is another day there
 # With CONNECTOR=, the finished connector as the device and the app without its window at home (../../connector/tests/away.py). It is a
 # copy built with FAR and MANY true, which only this lab may run:
 #   con-steady, con-hotspot, con-hotspot-moves   as above
@@ -51,7 +54,7 @@ con=; case $kind in con-*) con=1 kind=${kind#con-};; once-*) con=2 kind=${kind#o
 has() { case $kind in $1) return 0;; esac; return 1; }
 mobile=; if has 'hotspot*' || has 'vpn-hotspot' || has 'vpn-moves' || has 'vpn-off'; then mobile=1; fi
 hold=0 still=0 none=
-case $kind in *-moves|*-gap|*-tunnel) hold=160;; *-home|*-reopen) hold=120;; *-idle) hold=${IDLE:-3600} still=1;; esac
+case $kind in *-moves|*-gap|*-tunnel) hold=160;; *midnight) hold=130;; *-home|*-reopen) hold=120;; *-idle) hold=${IDLE:-3600} still=1;; esac
 case $kind in hotspot-off|vpn-off|vpn-blocks) none=1;; esac
 mount -t tmpfs none /run; mkdir -p /run/netns /run/far
 export XTABLES_LOCKFILE=/run/xtables.lock FAR_DIR=/run/far
@@ -156,11 +159,14 @@ if [ "$kind" = off ]; then
   exit
 fi
 if [ "$kind" != hotspot-off ]; then export FAR_MANY=1; fi
-case $kind in steady*|again*|away*|both*|stray) unset FAR_MANY;; esac
+case $kind in steady*|again*|away*|both*|stray|midnight|clock*) unset FAR_MANY;; esac
+off=0 off2=0; s=$(($(date +%s) % 86400))
+case $kind in *midnight) off=$((86400 - s - 60)) off2=$off;; clock-slow) off=$((7200 - s)) off2=$((off - 18000));; clock-fast) off=$((79200 - s)) off2=$((off + 18000));; esac
 round=0; if has 'vpn*' && [ "$kind" != vpn-off ]; then round=1; fi
-be pc home FAR_ROUND=$round FAR_CARD="$(ip -n pc -o link show dev eth0 | cut -d: -f1)" > "$log/home" 2>&1 < /dev/null &
+be pc home FAR_CLOCK=$off FAR_ROUND=$round FAR_CARD="$(ip -n pc -o link show dev eth0 | cut -d: -f1)" > "$log/home" 2>&1 < /dev/null &
 if [ "${row##*.}" != "$row" ] && [ $((${row##*.} % 2)) = 0 ]; then sleep 12; else sleep 2; fi # called at once, and later
 [ "$kind" != stray ] || be pc stray > /dev/null 2>&1
+export FAR_CLOCK=$off2
 now() { date +%s.%N; }
 pause() { timeout "$1" tail -f /dev/null || true; }
 upto() { for _ in $(seq 900); do [ "$(grep -c "^$1" "$log/device")" -ge "$2" ] && return; pause 0.1; done; }
@@ -168,7 +174,7 @@ if [ $hold != 0 ]; then # a line in use, and what happens to it
   touch "$log/device"
   {
     old=36.51.100.2 home=36.51.100.1
-    case $kind in *-idle) times=0;; *-home) times=2;; *) times=3;; esac
+    case $kind in *-idle) times=0;; *midnight) times=1;; *-home) times=2;; *) times=3;; esac
     for i in $(seq $times); do
       # the line before is there, and has been for a while
       upto LINE "$i"; pause $((10 + RANDOM % 5))
@@ -182,6 +188,7 @@ if [ $hold != 0 ]; then # a line in use, and what happens to it
         *-home)
           new=36.51.100.$((119 + i)); ip -n hr addr add $new/24 dev wan0; ip -n hr addr del $home/24 dev wan0; ip -n hr route del 36.51.100.0/24 dev wan0 2> /dev/null || true
           ip -n hr route replace 36.51.100.53 dev wan0; ip -n hr route replace default via 36.51.100.53; home=$new;;
+        *midnight) while [ $((($(date +%s) + off) % 86400)) -gt 43200 ]; do pause 0.5; done; pause 20; kill -9 "$(cat "$log/pid")";;
         *-reopen) kill -9 "$(cat "$log/pid")";;
       esac
       echo "$(now) moved"
@@ -204,6 +211,7 @@ if [ $hold != 0 ]; then
   back=$(awk 'FNR == NR { if ($2 == "moved") m[++k] = $1; next } $1 == "LINE" { for (i = 1; i <= k; i++) if (!(i in b) && $2 > m[i] && (i == k || $2 < m[i + 1])) b[i] = $2 - m[i] }
     END { for (i = 1; i <= k; i++) printf "%s ", i in b ? sprintf("%.1f", b[i]) : "never" }' "$log/moves" "$log/device")
   if [ "$s" = "0 0" ] && [ "${back/never/}" = "$back" ] && { [ $still = 0 ] || grep -q '^KEPT' "$log/device"; }; then r=ok; else r=FAIL; fi
+  if has '*midnight' && grep -q '^LOST' "$log/device"; then r=FAIL; fi # the line stood over midnight
   echo "$r $row: strays $s; device sent $(sent tab), got $(got tab) (packets, bytes); lines $(grep -c '^LINE' "$log/device"); back after $back"
   exit
 fi

@@ -49,7 +49,7 @@ async fn only_a_word_of_the_homes_hits_and_the_others_close() {
     let udp = || super::super::gate::socket(&ok, None).and_then(tokio::net::UdpSocket::from_std).unwrap();
     let at = |s: &tokio::net::UdpSocket| if let Ok(SocketAddr::V4(a)) = s.local_addr() { a } else { unreachable!() };
     let (first, home, stranger) = (udp(), udp(), udp());
-    let (mine, theirs) = (Keys::of(&[7; 32], Side::Device), Arc::new(Keys::of(&[7; 32], Side::Home)));
+    let (mine, theirs) = (Keys::of(&[7; 32], Side::Device, 0), Arc::new(Keys::of(&[7; 32], Side::Home, 0)));
     let aim = watch::channel(at(&first)).0;
     let (tx, mut hits) = mpsc::channel(4);
     let socks = open(&ok, aim.subscribe(), mine.word(5), &theirs, tx, &router());

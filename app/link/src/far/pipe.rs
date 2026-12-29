@@ -39,20 +39,26 @@ async fn ours(door: TcpListener) -> io::Result<(TcpStream, tokio::net::TcpStream
     Err(io::Error::other("other programs keep connecting to this one"))
 }
 
+/// What the other end has sent on this line so far. Counted after QUIC has opened the packet, so nobody else can add to it.
+pub fn frames(line: &Connection) -> u64 {
+    let f = line.stats().frame_rx;
+    f.acks + f.stream + f.ping + f.max_data + f.max_stream_data
+}
+
 /// Carries both ways until either side ends or the line is broken; then the line is over. What was read is passed on
-/// first. `quiet`: how long ago the other end was last heard.
-pub async fn carry(line: &Connection, mut send: SendStream, mut recv: RecvStream, tcp: tokio::net::TcpStream, quiet: impl Fn() -> Option<Duration>) {
+/// first. `heard`: how many of the other end's frames have come (`frames`).
+pub async fn carry(line: &Connection, mut send: SendStream, mut recv: RecvStream, tcp: tokio::net::TcpStream, heard: impl Fn() -> u64) {
     let (mut r, mut w) = tcp.into_split();
-    // when the first thing was sent that no packet has come after
-    let owed: Mutex<Option<Instant>> = Mutex::new(None);
+    // when the first thing was sent that nothing has come after, and what had come by then
+    let owed: Mutex<Option<(Instant, u64)>> = Mutex::new(None);
     let broken = async {
         loop {
             tokio::time::sleep(Duration::from_millis(100)).await;
             let mut o = super::lock(&owed);
-            if let Some(t) = o.map(|t| t.elapsed()) {
-                if quiet().map_or(false, |q| q < t) {
+            if let Some((t, had)) = *o {
+                if heard() != had {
                     *o = None;
-                } else if t >= BROKEN {
+                } else if t.elapsed() >= BROKEN {
                     return;
                 }
             }
@@ -61,7 +67,7 @@ pub async fn carry(line: &Connection, mut send: SendStream, mut recv: RecvStream
     let out = async {
         let mut b = [0; 2048];
         while let Ok(n @ 1..) = r.read(&mut b).await {
-            super::lock(&owed).get_or_insert_with(Instant::now);
+            super::lock(&owed).get_or_insert_with(|| (Instant::now(), heard()));
             if send.write_all(&b[..n]).await.is_err() {
                 return;
             }

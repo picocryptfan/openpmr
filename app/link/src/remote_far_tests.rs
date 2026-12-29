@@ -438,3 +438,62 @@ fn switched_off_nothing_of_it_is_read_said_or_shown() {
         assert_eq!(std::fs::read_to_string(at.0.join(name)).unwrap(), "not a list");
     }
 }
+
+/// The device forgets the home while its line stands: does the secret stay gone?
+#[test]
+fn a_forgotten_homes_secret_stays_forgotten() {
+    let p = Pairing::new();
+    p.r.away(&p.h.0, &p.who(), true).unwrap();
+    let mut l = p.call().unwrap();
+    let r = p.talk(&mut l);
+    crate::road::forget_home(&p.d.0, "any").unwrap();
+    assert!(book(&p.d, HOMES).is_empty(), "gone when the press returns");
+    r.close();
+    l.over();
+    std::thread::sleep(Duration::from_millis(1500));
+    let back = book(&p.d, HOMES).len();
+    println!("forgotten: {back} secrets in the file after the line ended");
+    assert_eq!(back, 0);
+}
+
+/// Paired anew at home while a call with the old secret still runs by itself: the call goes out again after that, and
+/// writes its number.
+#[test]
+fn a_new_secret_survives_a_running_call() {
+    let p = Pairing::new();
+    let (dir, pin, own) = (p.d.0.clone(), p.pin.clone(), p.own.clone());
+    // the tick is off, so nobody answers
+    let call = std::thread::spawn(move || device::call(&crate::far::for_a_test(), &dir, &pin, &own, Duration::ZERO).is_ok());
+    let t0 = Instant::now();
+    while book(&p.d, HOMES)[0].sent == 0 {
+        assert!(t0.elapsed() < Duration::from_secs(25), "the call never went out");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    p.pair();
+    assert!(!call.join().unwrap());
+    let (d, h) = (book(&p.d, HOMES), book(&p.h, DEVICES));
+    assert!(d[0].secret == h[0].secret, "the old secret came back");
+    assert_eq!(d[0].sent, 0, "nor does the old call count its numbers there");
+}
+
+/// "Cut them off" and a device that hasn't been here for a long time: it stays on the list, and its tick goes off.
+#[test]
+fn cutting_off_takes_the_tick_off_every_device() {
+    let p = Pairing::new();
+    p.r.away(&p.h.0, &p.who(), true).unwrap();
+    drop(p.call().unwrap()); // the home is in the lookup network by now, and can say so
+    // the pairing's own line is over, and that was long ago
+    let t0 = Instant::now();
+    while p.r.status(&p.h.0).unwrap().devices[0].here {
+        assert!(t0.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    lock(&p.r.store(&p.h.0).unwrap()).book.devices[0].seen_s = 1;
+    p.press(|r, d| r.cut(d)).unwrap();
+    let d = p.r.status(&p.h.0).unwrap().devices;
+    assert!(!d[0].rec.cut, "here long ago: not among those that are cut off");
+    assert_eq!((p.tick(), book(&p.h, DEVICES)[0].away), (Some(false), false));
+    assert_eq!(p.call().map(|_| ()), Err(No::Said(Say::Off)));
+    p.r.away(&p.h.0, &p.who(), true).unwrap();
+    assert!(p.call().is_ok(), "ticked again, it gets in as before");
+}

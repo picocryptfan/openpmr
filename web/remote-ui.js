@@ -63,16 +63,19 @@
   const AWAY = ['Devices with "May connect from away" ticked also reach this radio from other networks, such as mobile data. There they may do what they may do at home: listen, tune if "May tune" is ticked, '
     + 'and stop what the radio is sending. They can never start a sending. This computer has to be on and awake, with this app open and sharing on.',
   'The two find each other through a public lookup network, the one BitTorrent uses, and then speak to each other alone: no server in between, and nothing to set in your router. '
-    + 'While a tick is on, strangers\' computers in that network can see the internet addresses of this computer and of the device.'];
+    + 'While a tick is on, strangers\' computers in that network can see the internet addresses of this computer and of the device, when this computer is on, and when the device looks for it. '
+    + 'Every day other computers of that network are asked, and only the addresses can tell them that it is the same two as the day before. They can\'t read what the two say, and they can\'t get in.',
+  '"Cut them off" takes this tick off every device, also off one that was not here for a long time. Set it again for those that may.'];
   const AWAY_TROUBLE = 'Connecting from away could not start on this computer. Turn sharing off and on again. If that doesn\'t help, remove the devices that use it and pair them again at home.';
   const AWAY_OLD = 'Connecting from away: pair it again at home to use this.';
   const ROUND = 'This computer reaches the internet through a VPN, which can keep your devices out when they are away. With this tick, two things go round the VPN, straight out by this computer\'s own network card: '
-    + 'the connection with your own devices from away, and the questions that find the way for it. Strangers\' computers in the lookup network and your devices then see your own internet address, not the VPN\'s. '
+    + 'the connection with your own devices from away, and the questions that find the way for it. Strangers\' computers in the lookup network and your devices then see your own internet address beside the VPN\'s, and that the two belong together. '
     + 'Everything else stays in the VPN. A VPN that blocks all other ways out is left alone, and then no device gets in from away while it is on.';
   const ROUNDS = { past: 'Its connection from away goes round the VPN.',
     blocked: 'The VPN on this computer blocks every other way out, so this device can\'t connect from away while the VPN is on.',
     nohelp: 'Going round the VPN didn\'t help: this network changes the way in as well, so this device may not get in from away.',
-    nocard: 'No way round the VPN was found: this computer shows no network card of its own that leads out.' };
+    nocard: 'No way round the VPN was found: this computer shows no network card of its own that leads out.',
+    nosocket: 'This computer couldn\'t open a network connection for this device, so it can\'t get in from away. The app tries again every half minute.' };
   // The app's refusals of the two ticks (Remotes::away and go_round), with what to do.
   const AWAY_NO = { off: 'This app doesn\'t connect devices from away. The device can still connect on the home network.',
     cut: 'This device was cut off. Press Let back in, then pair it again at home to use this.',

@@ -222,13 +222,13 @@ test('from away: the way round a VPN is offered only when the app names one, and
   await tick();
   const box = p.els['remote-away'], t = find(box, 'Go round the VPN').kids[0];
   assert.equal(t.checked, false);
-  for (const re of [/two things go round the VPN/, /the connection with your own devices from away, and the questions that find the way for it/, /see your own internet address, not the VPN's/,
+  for (const re of [/two things go round the VPN/, /the connection with your own devices from away, and the questions that find the way for it/, /see your own internet address beside the VPN's/,
     /Everything else stays in the VPN/, /blocks all other ways out is left alone/]) assert.match(texts(box), re);
   t.checked = true;
   await t.on.change();
   assert.deepEqual(p.calls.at(-1), ['remote_round', { on: true }]);
   assert.equal(find(box, 'Go round the VPN').kids[0].checked, true);
-  for (const [round, re] of [['blocked', /can't connect from away while the VPN is on/], ['past', /goes round the VPN\./], ['nohelp', /didn't help/], ['nocard', /No way round the VPN was found/]]) {
+  for (const [round, re] of [['blocked', /can't connect from away while the VPN is on/], ['past', /goes round the VPN\./], ['nohelp', /didn't help/], ['nocard', /No way round the VPN was found/], ['nosocket', /couldn't open a network connection/]]) {
     st = { ...st, devices: [{ ...tablet, away: true, round }] };
     p.timers.pop()[0]();
     await tick();

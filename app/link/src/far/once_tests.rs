@@ -33,7 +33,7 @@ fn a_text_is_whole_or_nothing() {
 #[test]
 fn a_call_is_opened_by_the_one_who_made_the_text_and_nobody_else() {
     let o = alone(false);
-    let keys = |o: &Once| Keys::of(&o.text.pair().secret, Side::Device);
+    let keys = |o: &Once| Keys::of(&o.text.pair().secret, Side::Device, 0);
     let (k, cert) = (keys(&o), [9; 32]);
     let b = o.text.seal_call(&k, &note(Say::Call), &cert, 77).unwrap();
     assert_eq!(b.len(), SEALED, "as long as every note");
@@ -71,7 +71,7 @@ fn a_text_dies_by_the_timer_by_the_clock_and_with_its_home() {
         (s(900), 900, Some(Fate::Expired)),
     ] {
         let mut o = alone(false);
-        let k = Keys::of(&o.text.pair().secret, Side::Device);
+        let k = Keys::of(&o.text.pair().secret, Side::Device, 0);
         let b = o.text.seal_call(&k, &note(Say::Call), &[9; 32], 1).unwrap();
         o.open_call(&k, &b, 1).unwrap();
         o.older(timer, clock_s);

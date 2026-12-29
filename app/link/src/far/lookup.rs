@@ -1,6 +1,6 @@
 //! This road's client of BitTorrent's public lookup network. It asks and leaves notes; it answers nobody, also when the
 //! library turns into a server by itself, which it does after a quarter of an hour where strangers can reach it.
-use super::{outside, Allowed};
+use super::{outside, record::Keys, Allowed};
 use mainline::{async_dht::AsyncDht, Config, Dht, Id, MutableItem, RequestFilter, RequestSpecific, ServerSettings};
 use std::io;
 use std::net::{SocketAddr, SocketAddrV4};
@@ -21,11 +21,14 @@ fn settings(first: Vec<SocketAddrV4>) -> Config {
         port: Some(0),          // never 6881, which it takes unless told
         server_mode: false,
         server_settings: ServerSettings { filter: Box::new(Nobody), ..ServerSettings::default() },
+        allow: outside, // of the addresses that strangers name, only those on the open internet are asked
         ..Config::default()
     }
 }
 
 pub struct Lookup(AsyncDht);
+/// So many of the new nodes start the day's library, which asks them all again in every walk until it knows more.
+const FRESH: usize = 16;
 
 impl Lookup {
     /// `known`: nodes from earlier. With none, the two names.
@@ -43,6 +46,19 @@ impl Lookup {
         }
         Ok(Lookup(Dht::new(settings(first))?.as_async()))
     }
+    /// The same for a new day. The known nodes were asked for another day's place, from the same address perhaps. So they
+    /// are asked for a place that means nothing, and only nodes that they name ever hear of today's. Where they name too
+    /// few (a network of a few nodes), they have to do.
+    pub async fn start_fresh(ok: &Allowed, known: &[SocketAddrV4]) -> io::Result<Lookup> {
+        let a = Lookup::start(ok, known).await?;
+        let _ = tokio::time::timeout(Duration::from_secs(8), a.0.bootstrapped()).await;
+        let mut new: Vec<SocketAddrV4> = a.known().await.into_iter().filter(|n| !known.contains(n)).collect();
+        if new.len() < super::port::MEET {
+            return Ok(a);
+        }
+        new.truncate(FRESH);
+        Ok(Lookup(Dht::new(settings(new))?.as_async()))
+    }
 
     /// The nodes nearest to a place that answered, nearest first.
     pub async fn near(&self, place: Id) -> Vec<SocketAddrV4> {
@@ -51,13 +67,13 @@ impl Lookup {
         l.iter().map(|n| n.address()).filter(|a| outside(*a)).collect()
     }
     /// Signs the sealed note and leaves it with the nodes nearest to its place.
-    pub async fn leave(&self, keys: &super::record::Keys, sealed: &[u8], number: i64) -> Result<(), String> {
+    pub async fn leave(&self, keys: &Keys, sealed: &[u8], number: i64) -> Result<(), String> {
         self.0.put_mutable(MutableItem::new(keys.sign.clone(), sealed, number, None), None).await.map(|_| ()).map_err(|e| e.to_string())
     }
     /// The first note above `above` that the library found and checked, with its number.
-    pub async fn newer(&self, public: &[u8; 32], above: i64) -> Option<(i64, Vec<u8>)> {
+    pub async fn newer(&self, k: &Keys, above: i64) -> Option<(i64, Vec<u8>)> {
         use futures_core::Stream;
-        let mut l = Box::pin(self.0.get_mutable(public, None, Some(above.max(0))));
+        let mut l = Box::pin(self.0.get_mutable(&k.public(), None, Some(k.above(above).max(0))));
         loop {
             let i = std::future::poll_fn(|cx| l.as_mut().poll_next(cx)).await?;
             if i.seq() > above {
@@ -67,9 +83,9 @@ impl Lookup {
     }
     /// The newest note from `heard` on: a newer one at once, the one with that very number only when the whole walk found no
     /// newer.
-    pub async fn latest(&self, public: &[u8; 32], heard: i64) -> Option<(i64, Vec<u8>)> {
+    pub async fn latest(&self, k: &Keys, heard: i64) -> Option<(i64, Vec<u8>)> {
         use futures_core::Stream;
-        let mut l = Box::pin(self.0.get_mutable(public, None, Some(heard.saturating_sub(1).max(0))));
+        let mut l = Box::pin(self.0.get_mutable(&k.public(), None, Some(k.above(heard).saturating_sub(1).max(0))));
         let mut same = None;
         while let Some(i) = std::future::poll_fn(|cx| l.as_mut().poll_next(cx)).await {
             if i.seq() > heard {

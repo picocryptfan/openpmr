@@ -4,7 +4,7 @@ use super::lookup::Lookup;
 use super::many::{self, Hit};
 use super::port::{expect, places, Got, Meet, Port};
 use super::record::{Keys, Note, Say, Side, Way};
-use super::{clock, gate, gate::Place, lock, outside, pipe, quic, Allowed};
+use super::{day, gate, gate::Place, lock, outside, pipe, quic, Allowed, Clock, DAY};
 use crate::remote::Own;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream};
 use std::path::Path;
@@ -59,6 +59,12 @@ const SILENT: Duration = Duration::from_secs(4);
 /// walk until it knows as many others, and each costs about 1 kB.
 const FIRST: usize = 16;
 
+/// The home's day may be another one than this device's: right at midnight (UTC), or when one of the two clocks is wrong. So
+/// near, the neighbour's place is looked at as well; a note further from this clock than the home's hourly one can be, or
+/// none, has both neighbours looked at. That finds any clock that is wrong by less than a day.
+const EDGE: i64 = 3900;
+const AHEAD: i64 = 300;
+
 /// Calls the home with this pin. `wait`: how long the device keeps silent towards the home's address (none but in a test).
 pub fn call(ok: &Allowed, dir: &Path, pin: &str, own: &Own, wait: Duration) -> Result<Line, No> { call_until(ok, dir, pin, own, wait, &AtomicBool::new(false)) }
 
@@ -70,11 +76,11 @@ pub fn call_until(ok: &Allowed, dir: &Path, pin: &str, own: &Own, wait: Duration
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("far-line").enable_all().build().map_err(|_| No::Line)?;
     let (tx, rx) = sync_channel(1);
     let (ok, book, pin, own) = (ok.clone(), Book::load(dir, HOMES).map_err(|_| No::Pair)?, pin.to_string(), own.clone());
-    let many = many::on();
+    let (many, time) = (many::on(), Clock::new());
     let (end, done) = channel::<()>();
     rt.spawn(async move {
         let _end = end;
-        run(ok, book, pin, own, (wait, many), tx).await
+        run(ok, book, pin, own, (wait, many, time), tx).await
     });
     match until(&rx, stop) {
         Ok((tcp, home)) => Ok(Line { tcp: Some(tcp), home, rt: Some(rt), done }),
@@ -116,7 +122,7 @@ pub fn once_until(ok: &Allowed, dir: &Path, text: &super::once::Text, me: &str, 
     book.put(text.pair()).map_err(|_| No::Pair)?;
     let (ok, dir, text, me, own, many) = (ok.clone(), dir.to_path_buf(), text.clone(), me.to_string(), own.clone(), many::on());
     rt.spawn(async move {
-        let how = How { wait: Duration::ZERO, many, once: Some(text.clone()) };
+        let how = How { wait: Duration::ZERO, many, time: Clock::new(), once: Some(text.clone()) };
         let r = match find(&ok, book, once::KEY, &crate::remote::hex(&text.home), &own, how).await {
             Ok((port, _, c, mut send, mut recv)) => {
                 let r = once::join(&dir, &text, &me, &mut send, &mut recv).await;
@@ -137,6 +143,7 @@ pub fn once_until(ok: &Allowed, dir: &Path, text: &super::once::Text, me: &str, 
 struct How {
     wait: Duration,
     many: bool,
+    time: Clock,
     #[cfg(feature = "away-test")]
     once: Option<super::once::Text>,
 }
@@ -144,11 +151,12 @@ struct How {
 enum News {
     Port(Got),
     Ready(Option<Arc<Lookup>>),
-    /// The nodes nearest to the place of the calls, and to that of the home's note.
-    Near(Vec<SocketAddrV4>),
-    Watch(Vec<SocketAddrV4>),
-    Note(Option<(i64, Vec<u8>)>),
-    Left(bool),
+    /// The nodes nearest to the place of the calls, and to that of the home's note, on that day.
+    Near(i64, Vec<SocketAddrV4>),
+    Watch(i64, Vec<SocketAddrV4>),
+    /// What was looked for at that day's place, and what was found: on which day, its number, and what it says.
+    Note(i64, Option<(i64, i64, Note)>),
+    Left(i64, bool),
     /// One of the many sockets heard the home.
     Hit(Hit),
     Greeted(u32, SocketAddrV4, Option<(quinn::Connection, quinn::SendStream, quinn::RecvStream)>),
@@ -156,15 +164,16 @@ enum News {
 
 type Told = SyncSender<Result<(TcpStream, SocketAddr), No>>;
 
-async fn run(ok: Allowed, book: Book, pin: String, own: Own, (wait, many): (Duration, bool), tell: Told) {
+async fn run(ok: Allowed, book: Book, pin: String, own: Own, (wait, many, time): (Duration, bool, Clock), tell: Told) {
     let how = How {
         wait,
         many,
+        time: time.clone(),
         #[cfg(feature = "away-test")]
         once: None,
     };
     let r = find(&ok, book, &pin, &pin, &own, how).await;
-    let (port, book, c, send, recv) = match r {
+    let (_port, book, c, send, recv) = match r {
         Ok(l) => l,
         Err(no) => return drop(tell.send(Err(no))),
     };
@@ -173,7 +182,7 @@ async fn run(ok: Allowed, book: Book, pin: String, own: Own, (wait, many): (Dura
         Ok((link, tcp)) => {
             if tell.send(Ok((link, home))).is_ok() {
                 tokio::select! {
-                    _ = pipe::carry(&c, send, recv, tcp, || port.door.quiet(&pin)) => {}
+                    _ = pipe::carry(&c, send, recv, tcp, || pipe::frames(&c)) => {}
                     _ = told(&c, &book, &pin) => {}
                 }
             }
@@ -181,18 +190,45 @@ async fn run(ok: Allowed, book: Book, pin: String, own: Own, (wait, many): (Dura
         Err(_) => drop(tell.send(Err(No::Line))),
     }
     c.close(0u32.into(), b"");
-    let _ = lock(&book).set(&pin, |p| p.last_s = clock());
+    let _ = lock(&book).set(&pin, |p| p.last_s = time.now());
     // the last word goes out before the socket closes
-    let _ = tokio::time::timeout(Duration::from_secs(1), port.end.wait_idle()).await;
+    let _ = tokio::time::timeout(Duration::from_secs(1), _port.end.wait_idle()).await;
 }
 
 /// What the home says about where to meet next, for as long as the line stands.
 async fn told(c: &quinn::Connection, book: &Mutex<Book>, pin: &str) {
     while let Ok(mut s) = c.accept_uni().await {
-        let Ok(b) = s.read_to_end(6 * super::port::MEET).await else { continue };
+        let Ok(b) = s.read_to_end(8 + 6 * super::port::MEET).await else { continue };
+        let Some((at, b)) = b.split_first_chunk::<8>() else { continue };
         let l: Vec<SocketAddrV4> = b.chunks_exact(6).map(|x| SocketAddrV4::new(Ipv4Addr::new(x[0], x[1], x[2], x[3]), u16::from_be_bytes([x[4], x[5]]))).filter(|a| outside(*a)).collect();
         if l.len() >= 3 {
-            let _ = lock(book).set(pin, |p| p.meet = l);
+            let _ = lock(book).set(pin, |p| (p.meet, p.meet_day) = (l, i64::from_be_bytes(*at)));
+        }
+    }
+}
+
+/// The home's note at the place of day `at`: the newest one, with the day and the number it was found under. A last word ends
+/// the call, so it stands only when neither the whole walk nor the next day's place has a newer note: a node may have missed
+/// that one, or keep it back.
+async fn note(l: &Lookup, secret: &[u8; 32], at: i64, heard: i64, read: bool) -> Option<(i64, i64, Note)> {
+    let mut k = Keys::of(secret, Side::Home, at);
+    let (mut n, mut v) = if read { l.newer(&k, heard).await } else { l.latest(&k, heard).await }?;
+    loop {
+        let x = k.open(&v, n).filter(|x| x.say != Say::Call)?;
+        if x.say == Say::Here {
+            return Some((k.day, n, x));
+        }
+        let mut newer = l.newer(&k, n).await;
+        if newer.is_none() {
+            let next = Keys::of(secret, Side::Home, k.day + 1);
+            newer = l.newer(&next, n).await;
+            if newer.is_some() {
+                k = next;
+            }
+        }
+        match newer {
+            Some(x) => (n, v) = x,
+            None => return Some((k.day, n, x)),
         }
     }
 }
@@ -201,10 +237,20 @@ type Found = (Port, Mutex<Book>, quinn::Connection, quinn::SendStream, quinn::Re
 
 /// `pin`: the pair's name in the book. `shows`: the pin that the home must show.
 async fn find(ok: &Allowed, mut book: Book, pin: &str, shows: &str, own: &Own, how: How) -> Result<Found, No> {
-    let (wait, many) = (how.wait, how.many);
-    let p = book.get(pin).cloned().ok_or(No::Pair)?;
+    let (wait, many, time) = (how.wait, how.many, how.time.clone());
+    let mut p = book.get(pin).cloned().ok_or(No::Pair)?;
+    let now = time.now();
+    // the day whose places are used: this clock's, until the home's note shows another
+    let own_day = day(now);
+    let mut follow = own_day;
+    // the nodes of another day are asked nothing, and don't hear of today's place
+    let stale = if p.meet_day == own_day { Vec::new() } else { std::mem::take(&mut p.meet) };
+    // days whose place is to be looked at beside this one, and those looked at
+    let mut beside: Vec<i64> = if now % DAY < EDGE { vec![own_day - 1] } else if now % DAY >= DAY - EDGE { vec![own_day + 1] } else { vec![] };
+    let mut seen: Vec<i64> = vec![own_day];
     let want: [u8; 32] = crate::remote::unhex(shows).and_then(|b| b.try_into().ok()).ok_or(No::Pair)?;
-    let (mine, theirs) = (Arc::new(Keys::of(&p.secret, Side::Device)), Arc::new(Keys::of(&p.secret, Side::Home)));
+    let of_day = |d| (Arc::new(Keys::of(&p.secret, Side::Device, d)), Arc::new(Keys::of(&p.secret, Side::Home, d)));
+    let (mut mine, mut theirs) = of_day(own_day);
     let (tx, mut rx) = mpsc::channel::<News>(64);
     let (ptx, mut prx) = mpsc::channel::<Got>(64);
     let mut greeting = None;
@@ -235,7 +281,6 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, shows: &str, own: &Own, h
             }
         });
     }
-    let (public, call_place, home_place) = (theirs.public(), mine.place(), theirs.place());
     {
         let tx = tx.clone();
         jobs.spawn(async move {
@@ -251,7 +296,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, shows: &str, own: &Own, h
     let mut knock: Vec<SocketAddrV4> = p.last.into_iter().collect();
     expect(&port, pin, &theirs, homes.clone(), None);
     let mut first: Vec<SocketAddrV4> = Vec::new();
-    p.meet.iter().chain(book.known()).for_each(|a| if !first.contains(a) { first.push(*a) });
+    p.meet.iter().chain(book.known()).for_each(|a| if !first.contains(a) && !stale.contains(a) { first.push(*a) });
     // what the library does for this call, and its news: both end when it is started anew
     let mut walks: JoinSet<()> = JoinSet::new();
     let (mut ltx, mut lrx) = mpsc::channel::<News>(64);
@@ -260,18 +305,21 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, shows: &str, own: &Own, h
         walks.spawn(async move { drop(tx.send(News::Ready(Lookup::start(&ok, &l).await.ok().map(Arc::new))).await) });
     };
     let known = p.meet.len() >= 3;
-    start(&mut walks, &ltx, if known { FIRST } else { usize::MAX });
+    // the first call of a day has no meeting nodes: some of the known ones, and all only when those don't help
+    let some = known || !stale.is_empty();
+    let mut poor = !known;
+    start(&mut walks, &ltx, if some { FIRST } else { usize::MAX });
     let (mut meet, mut watch) = (Meet::new(p.meet.clone()), Meet::default());
-    meet.nodes.iter().for_each(|n| port.ask(*n, &home_place, p.heard));
+    meet.nodes.iter().for_each(|n| port.ask(*n, &theirs, p.heard));
     let (mut look, mut answers): (Option<Arc<Lookup>>, usize) = (None, 0);
     let (mut walking, mut walked, mut leaving, mut left): (bool, bool, bool, Option<Way>) = (false, false, false, None);
-    let (mut fetching, mut rung, mut fetched): (bool, bool, Option<Instant>) = (false, true, None);
+    let (mut fetching, mut rung, mut fetched): (Option<i64>, bool, Option<Instant>) = (None, true, None);
     let mut heard = p.heard;
     // whether this call has read the home's note: an earlier one may have, and ended before it had a line
     let mut read = false;
     let mut watching = false;
     // since when nodes have been asked and none has answered; whether the library was started with all nodes, and anew
-    let (mut mute, mut wide, mut back): (Option<Instant>, bool, bool) = (known.then(Instant::now), !known, false);
+    let (mut mute, mut wide, mut back): (Option<Instant>, bool, bool) = (known.then(Instant::now), !some, false);
     let mut number = 0;
     let mut greeted: Vec<(u32, SocketAddrV4)> = Vec::new();
     let greet = |jobs: &mut JoinSet<()>, no: u32, e: &quinn::Endpoint, c: quinn::ClientConfig, from: SocketAddrV4| {
@@ -304,13 +352,16 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, shows: &str, own: &Own, h
         // The network was away and is back. What the library was asked meanwhile it asked nobody, and it would wait for that
         // to run out: it starts anew, once, and the call with it. Before that, with not one answer yet, the nodes known best
         // may be gone for good: then it starts with all there are.
-        if silent && !spoken && (if answer { !back } else { !wide && answers == 0 }) {
+        let nobody = !wide && matches!(&news, Some(News::Near(_, l)) if l.is_empty());
+        if !spoken && (nobody || (silent && if answer { !back } else { !wide && answers == 0 })) {
             say!("{}", if answer { "the network is back" } else { "nobody answers: all nodes" });
             (walks, look) = (JoinSet::new(), None);
             (ltx, lrx) = mpsc::channel(64);
-            start(&mut walks, &ltx, if answer && known { FIRST } else { usize::MAX });
+            start(&mut walks, &ltx, if answer && some { FIRST } else { usize::MAX });
             (walking, walked, leaving, left) = (false, false, false, None);
-            (fetching, rung, fetched, watching, unheard) = (false, true, None, false, None);
+            (fetching, rung, fetched, watching, unheard) = (None, true, None, false, None);
+            beside = seen.drain(..).filter(|d| *d != follow).collect();
+            seen.push(follow);
             wide = true;
             if answer {
                 (back, began, old) = (true, Instant::now(), Duration::ZERO);
@@ -355,7 +406,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, shows: &str, own: &Own, h
             Some(News::Greeted(no, from, Some((c, s, r)))) => {
                 let port = hits.into_iter().find(|p| p.no == no).unwrap_or(port);
                 expect(&port, pin, &theirs, vec![Place { ip: *from.ip(), port: Some(from.port()) }], None);
-                let _ = book.set(pin, |p| (p.last, p.last_s) = (Some(from), clock()));
+                let _ = book.set(pin, |p| (p.last, p.last_s) = (Some(from), time.now()));
                 if let Some(l) = &look {
                     if let Ok(l) = tokio::time::timeout(Duration::from_millis(200), l.known()).await {
                         let _ = book.keep_known(l);
@@ -369,33 +420,51 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, shows: &str, own: &Own, h
                 }
                 look = l;
             }
+            Some(News::Near(at, _) | News::Watch(at, _) | News::Left(at, _)) if at != follow => {} // the home is at another day's
             // a walk that found nobody says nothing about the nodes known before it
-            Some(News::Watch(l)) => {
+            Some(News::Watch(_, l)) => {
                 if !l.is_empty() {
                     watch = Meet::new(l.into_iter().take(super::port::MEET).collect());
                 }
             }
-            Some(News::Near(l)) if l.is_empty() => {
+            Some(News::Near(_, l)) if l.is_empty() => {
                 say!("near 0");
                 walked = true;
             }
-            Some(News::Near(l)) => {
+            Some(News::Near(_, l)) => {
                 say!("near {}", l.len());
                 walked = true;
                 mute.get_or_insert_with(Instant::now);
-                l.iter().take(NODES).for_each(|n| port.ask(*n, &home_place, heard));
+                l.iter().take(NODES).for_each(|n| port.ask(*n, &theirs, heard));
                 meet = Meet::new(l);
             }
-            Some(News::Note(found)) => {
-                say!("note {:?}", found.as_ref().map(|f| f.0));
-                (fetching, fetched) = (false, Some(Instant::now()));
-                if let Some((n, note)) = found.and_then(|(n, v)| Some((n, theirs.open(&v, n)?))).filter(|(_, x)| x.say != Say::Call) {
+            Some(News::Note(at, found)) => {
+                say!("note at {at}: {:?}", found.as_ref().map(|f| (f.0, f.1)));
+                if fetching == Some(at) {
+                    (fetching, fetched) = (None, Some(Instant::now()));
+                }
+                let t = time.now();
+                if found.as_ref().map_or(at == own_day && !read, |f| f.1 > t + AHEAD || f.1 < t - EDGE) {
+                    beside.extend([own_day - 1, own_day + 1]);
+                }
+                if let Some((at, n, note)) = found {
                     // the same one again is the home's word still: only its place is taken from it
                     let same = !read && n == heard && note.say == Say::Here;
                     if same || book.counts(pin, n).map_err(|_| No::Pair)? {
                         (heard, read) = (n, true);
                         if note.say != Say::Here {
                             return Err(No::Said(note.say));
+                        }
+                        // the home is on that day: so are the calls it looks for, and the nodes to ask
+                        if at != follow {
+                            say!("the home's day is {at}");
+                            follow = at;
+                            (mine, theirs) = of_day(at);
+                            (meet, watch) = (Meet::default(), Meet::default());
+                            // what the nodes said of this end's address holds: the call goes out at once
+                            (poor, walking, walked, watching) = (true, false, port.way().is_some(), false);
+                            (leaving, left, fetching, fetched) = (false, None, None, Some(Instant::now()));
+                            seen.push(at);
                         }
                         homes.extend(places(&note.ways));
                         say!("home at {:?}", note.ways);
@@ -415,7 +484,7 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, shows: &str, own: &Own, h
                     }
                 }
             }
-            Some(News::Left(good)) => {
+            Some(News::Left(_, good)) => {
                 say!("call left {good}");
                 leaving = false;
                 if !good {
@@ -454,36 +523,49 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, shows: &str, own: &Own, h
                 if asked.elapsed() >= Duration::from_millis(500) {
                     asked = Instant::now();
                     if let Some(n) = watch.next().or_else(|| meet.next()) {
-                        port.ask(n, &home_place, heard);
+                        port.ask(n, &theirs, heard);
                         mute.get_or_insert_with(Instant::now);
                     }
                 }
             }
         }
         let Some(l) = &look else { continue };
-        if !walking && (p.meet.len() < 3 || (answers < 3 && old >= Duration::from_secs(3))) {
+        if !walking && (poor || (answers < 3 && old >= Duration::from_secs(3))) {
             walking = true;
-            let (l, tx) = (l.clone(), ltx.clone());
-            walks.spawn(async move { drop(tx.send(News::Near(l.near(call_place).await)).await) });
+            let (l, tx, k) = (l.clone(), ltx.clone(), mine.clone());
+            walks.spawn(async move { drop(tx.send(News::Near(k.day, l.near(k.place()).await)).await) });
         }
         // The nodes that ring when the home has a new note: a walk more, so only for a call that lasts. Where the home
         // searches it keeps its port, and most of its searches end sooner.
         let searched = many && left.as_ref().map_or(true, |w| !w.kept);
         if !watching && !spoken && old >= if searched { AGAIN } else { SILENT } {
             watching = true;
-            let (l, tx) = (l.clone(), ltx.clone());
-            walks.spawn(async move { drop(tx.send(News::Watch(l.near(home_place).await)).await) });
+            let (l, tx, k) = (l.clone(), ltx.clone(), theirs.clone());
+            walks.spawn(async move { drop(tx.send(News::Watch(k.day, l.near(k.place()).await)).await) });
         }
         // the home's note: at once, then whenever a node says there is a newer one, and every 10 s in any case
-        if !fetching && fetched.map_or(true, |t| t.elapsed() >= Duration::from_secs(if rung { 1 } else { 10 })) {
-            (fetching, rung) = (true, false);
-            let (l, tx) = (l.clone(), ltx.clone());
-            walks.spawn(async move { drop(tx.send(News::Note(if read { l.newer(&public, heard).await } else { l.latest(&public, heard).await })).await) });
+        let mut looks = Vec::new();
+        if fetching.is_none() && fetched.map_or(true, |t| t.elapsed() >= Duration::from_secs(if rung { 1 } else { 10 })) {
+            (fetching, rung) = (Some(follow), false);
+            looks.push(follow);
+        }
+        // the neighbours' places, each twice at the most: the home may have come only just now
+        beside.sort_unstable();
+        beside.dedup();
+        for d in beside.drain(..) {
+            if seen.iter().filter(|x| **x == d).count() < 2 {
+                seen.push(d);
+                looks.push(d);
+            }
+        }
+        for at in looks {
+            let (l, tx, secret) = (l.clone(), ltx.clone(), p.secret);
+            walks.spawn(async move { drop(tx.send(News::Note(at, note(&l, &secret, at, heard, read).await)).await) });
         }
         let anew = !spoken && unheard.map_or(false, |t| t.elapsed() >= AGAIN);
         if let Some(mut w) = port.way().filter(|w| !leaving && (walked || !walking) && (anew || left.as_ref().map_or(true, |o| o.ip != w.ip || (w.kept && o != w)))) {
             unheard = None;
-            number = book.next(pin, clock(), 0).map_err(|_| No::Pair)?;
+            number = book.next(pin, time.now(), 0).map_err(|_| No::Pair)?;
             // the home tells a call that goes out again from a new one by a port that both name
             if let Some(o) = left.as_ref().filter(|o| o.ip == w.ip && !o.kept && !w.kept) {
                 w.ports.retain(|p| *p != o.ports[0]);
@@ -503,9 +585,9 @@ async fn find(ok: &Allowed, mut book: Book, pin: &str, shows: &str, own: &Own, h
             let (l, tx, k, n) = (l.clone(), ltx.clone(), mine.clone(), number);
             walks.spawn(async move {
                 if anew {
-                    let _ = tx.send(News::Near(l.near(call_place).await)).await;
+                    let _ = tx.send(News::Near(k.day, l.near(k.place()).await)).await;
                 }
-                drop(tx.send(News::Left(l.leave(&k, &b, n).await.is_ok())).await)
+                drop(tx.send(News::Left(k.day, l.leave(&k, &b, n).await.is_ok())).await)
             });
         }
     }

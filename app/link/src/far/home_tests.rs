@@ -1,8 +1,8 @@
 // Both ends in this process, over a lookup network of the library's own on loopback, with the real link inside.
 use super::super::book::{Pair, HOMES};
 use super::super::device::{self, No};
-use super::super::for_a_test;
-use super::super::lookup::tests::net;
+use super::super::lookup::tests::{net, part};
+use super::super::{clock, for_a_test, DAY, SKEW};
 use super::super::tests::Dir;
 use super::*;
 use crate::remote::{Config, PairStore, Paired, Remote, Server};
@@ -81,7 +81,7 @@ impl Street {
             let SocketAddr::V4(a) = l[0].local_addr().unwrap() else { unreachable!() };
             Way { ip: *a.ip(), ports: NAMED.iter().map(|i| l[*i].local_addr().unwrap().port()).collect(), kept: false }
         };
-        let k = Keys::of(&self.t.pair().secret, Side::Device);
+        let k = Keys::of(&self.t.pair().secret, Side::Device, day(clock()));
         let (n, known) = (clock(), Book::load(&self.t.d.0, HOMES).unwrap().known().to_vec());
         let b = k.seal(&Note { say: Say::Call, ways: vec![way(&self.here), way(&self.there)] }, n).unwrap();
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
@@ -89,7 +89,7 @@ impl Street {
     }
     /// How many of the ports that no note named got a word of the home's since the last look, at each address.
     fn tried(&self) -> (usize, usize) {
-        let k = Keys::of(&self.t.pair().secret, Side::Home);
+        let k = Keys::of(&self.t.pair().secret, Side::Home, day(clock()));
         let count = |l: &[std::net::UdpSocket]| {
             let one = |s: &std::net::UdpSocket| {
                 let mut b = [0; 999];
@@ -203,7 +203,7 @@ fn the_old_line_is_gone_before_the_new_one_carries_anything() {
 fn a_note_read_by_a_call_that_ended_still_counts() {
     let t = two(echo(), true);
     let known = Book::load(&t.d.0, HOMES).unwrap().known().to_vec();
-    let public = Keys::of(&t.pair().secret, Side::Home).public();
+    let public = Keys::of(&t.pair().secret, Side::Home, day(clock()));
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     rt.block_on(async {
         let l = Lookup::start(&for_a_test(), &known).await.unwrap();
@@ -393,7 +393,7 @@ fn node(t: &mut Two, answers: impl Fn(&[u8]) -> Option<Vec<u8>> + Send + 'static
     t.home.take().unwrap().stop(None);
     let mut b = Book::load(&t.h.0, DEVICES).unwrap();
     let meet: Vec<SocketAddrV4> = std::iter::once(at).chain(b.known().iter().copied().take(3)).collect();
-    b.set(&t.own.pin(), |p| p.meet = meet).unwrap();
+    b.set(&t.own.pin(), |p| (p.meet, p.meet_day) = (meet, day(clock()))).unwrap();
     t.home = Some(Home::start(for_a_test(), &t.h.0, Own::load(Some(&t.h.0)).unwrap(), t.inlet.clone()).unwrap());
     asked
 }
@@ -453,4 +453,471 @@ fn a_call_gets_through_a_flood() {
     assert!(at_line > 5_000 && took < Duration::from_secs(10), "{at_line}, {took:?}");
     let SocketAddr::V4(h) = l.home else { unreachable!() };
     assert_eq!(h, port, "the flooded port itself has the line");
+}
+
+use std::net::Ipv4Addr;
+
+/// Leaves a call of the device's that says `ways`.
+fn leaves(t: &Two, ways: Vec<Way>, n: i64) {
+    let k = Keys::of(&t.pair().secret, Side::Device, day(clock()));
+    let known = Book::load(&t.d.0, HOMES).unwrap().known().to_vec();
+    let b = k.seal(&Note { say: Say::Call, ways }, n).unwrap();
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+    rt.block_on(async { Lookup::start(&for_a_test(), &known).await.unwrap().leave(&k, &b, n).await.unwrap() });
+    rt.shutdown_background();
+}
+fn some(ip: [u8; 4], n: usize) -> Vec<std::net::UdpSocket> {
+    (0..n).map(|_| { let s = std::net::UdpSocket::bind((Ipv4Addr::from(ip), 0)).unwrap(); s.set_nonblocking(true).unwrap(); s }).collect()
+}
+fn ports_of(l: &[std::net::UdpSocket]) -> Vec<u16> { l.iter().map(|s| s.local_addr().unwrap().port()).collect() }
+fn drain(l: &[std::net::UdpSocket]) -> usize {
+    let mut b = [0; 999];
+    l.iter().map(|s| std::iter::from_fn(|| s.recv(&mut b).ok()).count()).sum()
+}
+
+/// What a paired device, or its thief, can have the home send to somebody else.
+#[test]
+fn a_call_that_names_one_address_three_times_gets_no_more_words() {
+    let t = two(echo(), true);
+    let v = some([127, 0, 0, 2], 8);
+    let w = Way { ip: [127, 0, 0, 2].into(), ports: ports_of(&v), kept: false };
+    leaves(&t, vec![w.clone(), w.clone(), w], clock());
+    let t0 = Instant::now();
+    while drain(&v) == 0 {
+        assert!(t0.elapsed() < Duration::from_secs(30));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let began = Instant::now();
+    let (mut most, mut all) = (0, 0);
+    while began.elapsed() < Duration::from_secs(12) {
+        std::thread::sleep(Duration::from_secs(1));
+        let n = drain(&v);
+        (most, all) = (most.max(n), all + n);
+    }
+    println!("victim: {all} packets of 48 bytes for one call, {most} in the worst second");
+    assert!(most <= 72, "no more than one way's eight ports from two sockets, 4 times a second: {most}");
+}
+
+/// Two addresses in turn: is each really left alone for a minute after its search?
+#[test]
+fn two_addresses_in_turn_each_get_their_rest() {
+    many::ON_HERE.set(true);
+    let s = Street::new();
+    let way = |l: &[std::net::UdpSocket]| {
+        let SocketAddr::V4(a) = l[0].local_addr().unwrap() else { unreachable!() };
+        Way { ip: *a.ip(), ports: NAMED.iter().map(|i| l[*i].local_addr().unwrap().port()).collect(), kept: false }
+    };
+    let wait = |here: bool| {
+        let (t0, mut n) = (Instant::now(), 0);
+        while n < 5 && t0.elapsed() < Duration::from_secs(20) {
+            std::thread::sleep(Duration::from_millis(100));
+            let (a, b) = s.tried();
+            n += if here { a } else { b };
+        }
+        n
+    };
+    leaves(&s.t, vec![way(&s.here)], clock());
+    let a = wait(true);
+    let first = Instant::now();
+    leaves(&s.t, vec![way(&s.there)], clock());
+    let b = wait(false);
+    leaves(&s.t, vec![way(&s.here)], clock());
+    let c = wait(true);
+    println!("in turn: {a} ports of A, {b} of B, then {c} of A again, {:?} after A's search began", first.elapsed());
+    assert!(a >= 5 && b >= 5);
+    assert!(c < 5 || first.elapsed() > many::REST, "A was searched again within its minute");
+}
+
+/// Four meeting nodes that say an address, two of them another one than the other two.
+#[test]
+fn two_nodes_that_name_another_address_dont_keep_the_home_writing() {
+    let mut t = two(echo(), true);
+    t.home.take().unwrap().stop(None);
+    let mut meet = Vec::new();
+    for i in 0..4u8 {
+        let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let SocketAddr::V4(at) = s.local_addr().unwrap() else { unreachable!() };
+        meet.push(at);
+        std::thread::spawn(move || {
+            let mut b = [0; 2000];
+            while let Ok((n, from)) = s.recv_from(&mut b) {
+                let Some(tid) = part(&b[..n], b"1:t4:", 4) else { continue };
+                let mut a = b"d2:ip6:".to_vec();
+                a.extend(if i % 2 == 0 { [20, 1, 1, 1] } else { [20, 2, 2, 2] });
+                a.extend(5000u16.to_be_bytes());
+                a.extend(b"1:rd2:id20:aaaaaaaaaaaaaaaaaaaae1:t4:");
+                a.extend(tid);
+                a.extend(b"1:y1:re");
+                let _ = s.send_to(&a, from);
+            }
+        });
+    }
+    let who = t.own.pin();
+    Book::load(&t.h.0, DEVICES).unwrap().set(&who, |p| (p.meet, p.meet_day) = (meet, day(clock()))).unwrap();
+    t.home = Some(Home::start(for_a_test(), &t.h.0, Own::load(Some(&t.h.0)).unwrap(), t.inlet.clone()).unwrap());
+    let sent = || Book::load(&t.h.0, DEVICES).unwrap().get(&who).unwrap().sent;
+    std::thread::sleep(Duration::from_secs(8));
+    let (mut last, mut notes, t0) = (sent(), 0, Instant::now());
+    while t0.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_millis(100));
+        let n = sent();
+        notes += usize::from(n != last);
+        last = n;
+    }
+    println!("notes: {notes} in a minute that nothing changed in");
+    assert!(notes <= 6, "{notes} notes in a minute");
+}
+
+/// A node that kept the home's "sharing is off" while the network has the newer "I am here".
+#[test]
+fn an_old_last_word_beside_the_newer_note_doesnt_count() {
+    let t = two(echo(), true);
+    let k = Keys::of(&t.pair().secret, Side::Home, day(clock()));
+    let real = Book::load(&t.d.0, HOMES).unwrap().known().to_vec();
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+    let newest = rt.block_on(async {
+        let l = Lookup::start(&for_a_test(), &real).await.unwrap();
+        let t0 = Instant::now();
+        loop {
+            if let Some((n, _)) = l.latest(&k, 0).await {
+                break n;
+            }
+            assert!(t0.elapsed() < Duration::from_secs(20));
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    });
+    let old = newest - 500;
+    let v = k.seal(&Note { say: Say::Off, ways: vec![] }, old).unwrap();
+    let item = mainline::MutableItem::new(k.sign.clone(), &v, old, None);
+    let (key, sig) = (k.public(), *item.signature());
+    let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let SocketAddr::V4(at) = s.local_addr().unwrap() else { unreachable!() };
+    std::thread::spawn(move || {
+        let mut b = [0; 2000];
+        while let Ok((n, from)) = s.recv_from(&mut b) {
+            let Some(tid) = part(&b[..n], b"1:t4:", 4) else { continue };
+            let mut a = b"d1:rd2:id20:bbbbbbbbbbbbbbbbbbbb1:k32:".to_vec();
+            a.extend(key);
+            a.extend(format!("5:nodes0:3:seqi{old}e3:sig64:").bytes());
+            a.extend(sig);
+            a.extend(format!("5:token4:abcd1:v{}:", v.len()).bytes());
+            a.extend(&v);
+            a.extend(b"e1:t4:");
+            a.extend(tid);
+            a.extend(b"1:y1:re");
+            let _ = s.send_to(&a, from);
+        }
+    });
+    let mut b = Book::load(&t.d.0, HOMES).unwrap();
+    b.keep_known([at]).unwrap();
+    let r = t.call().map(|_| ());
+    println!("old word: number {old} beside {newest}: {r:?}, heard {}", t.pair().heard);
+    assert!(r.is_ok(), "the home is there and says so: {r:?}");
+}
+
+/// A device's secret with another device's key.
+#[test]
+fn another_devices_secret_opens_nothing() {
+    let t = two(echo(), true);
+    let other = Own::make().unwrap();
+    // the other one is on the list and ticked as well
+    let h = t.home.as_ref().unwrap();
+    h.paired(&other.pin()).unwrap();
+    h.away(&other.pin(), true).unwrap();
+    let r = device::call(&for_a_test(), &t.d.0, &t.pin, &other, Duration::ZERO);
+    let through = r.map(|mut l| says(&mut l, b"hello")).unwrap_or(false);
+    println!("other key: through {through}");
+    assert!(!through);
+}
+
+/// Somebody at the device's address, without a key, who begins sixteen handshakes and says nothing more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn silent_strangers_at_the_devices_address_dont_hold_the_door() {
+    use quinn::AsyncUdpSocket;
+    let (h, d) = (Own::make().unwrap(), Own::make().unwrap());
+    let k = Arc::new(Keys::of(&[1; 32], Side::Home, 0));
+    let (hall, _events) = gate::Door::open(&for_a_test()).unwrap();
+    let at = hall.local_addr().unwrap();
+    let home_at = vec![gate::Place { ip: [127, 0, 0, 1].into(), port: Some(at.port()) }];
+    hall.expect("d", &k, vec![gate::Place { ip: [127, 0, 0, 1].into(), port: None }], None);
+    let pin: [u8; 32] = crate::remote::unhex(&h.pin()).unwrap().try_into().unwrap();
+    let listed = d.pin();
+    let home = quic::at_home(&for_a_test(), &hall, &h, Arc::new(move |k| k == listed)).unwrap();
+    let (tx, mut rx) = mpsc::channel(64);
+    let task = tokio::spawn(accept(1, home.clone(), hall.clone(), "d".into(), tx));
+    // their sockets may say something to the home, and nothing that comes back is let in: silent after the first message
+    let mut kept = Vec::new();
+    for _ in 0..16 {
+        let (door, ev) = gate::Door::open(&for_a_test()).unwrap();
+        door.ask(v4(at).unwrap(), 1, b"x");
+        let (e, c) = quic::away(&for_a_test(), &door, &Own::make().unwrap(), pin).unwrap();
+        let go = e.connect_with(c, at, "home").unwrap();
+        kept.push((door, ev, e, go));
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let (door, _ev) = gate::Door::open(&for_a_test()).unwrap();
+    door.expect("h", &k, home_at, None);
+    let (e, c) = quic::away(&for_a_test(), &door, &d, pin).unwrap();
+    let t0 = Instant::now();
+    let mut tries = 0;
+    let mut open = None;
+    while open.is_none() && t0.elapsed() < Duration::from_secs(50) {
+        tries += 1;
+        if let Ok(c) = quic::greet(&e, &c, at).await {
+            open = c.open_bi().await.ok().map(|s| (c, s));
+            // the home sees a stream when something comes on it
+            if let Some((_, (s, _))) = &mut open {
+                s.write_all(b"x").await.unwrap();
+            }
+        }
+    }
+    let line = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.ok().flatten().is_some();
+    println!("held door: the device was in {line} after {:?}, {tries} tries", t0.elapsed());
+    task.abort();
+    drop(kept);
+    assert!(line && t0.elapsed() < Duration::from_secs(5));
+}
+
+/// Midnight at both ends, 10 s after the home's start, with four meeting nodes of ours that write down what they are asked.
+#[test]
+fn over_midnight_the_line_stands_and_the_old_nodes_hear_nothing_of_the_new_place() {
+    let off = DAY - clock().rem_euclid(DAY) - 10;
+    SKEW.set(off);
+    let d = day(clock() + off);
+    let mut t = two(echo(), true);
+    t.home.take().unwrap().stop(None);
+    let asked: Arc<Mutex<Vec<(Vec<u8>, Vec<u8>)>>> = Arc::default();
+    // four real ones too, which hold the notes
+    let mut meet = Book::load(&t.h.0, DEVICES).unwrap().known()[..4].to_vec();
+    for _ in 0..4 {
+        let s = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let SocketAddr::V4(at) = s.local_addr().unwrap() else { unreachable!() };
+        meet.push(at);
+        let asked = asked.clone();
+        std::thread::spawn(move || {
+            let mut b = [0; 2000];
+            while let Ok((n, from)) = s.recv_from(&mut b) {
+                let q = &b[..n];
+                let (Some(tid), Some(id), Some(to), SocketAddr::V4(f)) = (part(q, b"1:t4:", 4), part(q, b"2:id20:", 20), part(q, b"6:target20:", 20), from) else { continue };
+                lock(&asked).push((id.to_vec(), to.to_vec()));
+                let a = [&b"d2:ip6:"[..], &f.ip().octets(), &f.port().to_be_bytes(), b"1:rd2:id20:aaaaaaaaaaaaaaaaaaaae1:t4:", tid, b"1:y1:re"].concat();
+                let _ = s.send_to(&a, from);
+            }
+        });
+    }
+    let who = t.own.pin();
+    Book::load(&t.h.0, DEVICES).unwrap().set(&who, |p| (p.meet, p.meet_day) = (meet, d)).unwrap();
+    t.home = Some(Home::start(for_a_test(), &t.h.0, Own::load(Some(&t.h.0)).unwrap(), t.inlet.clone()).unwrap());
+    let mut l = t.call().unwrap();
+    assert!(says(&mut l, b"before"));
+    let t0 = Instant::now();
+    let there = |dir: &Dir, name: &str, key: &str| Book::load(&dir.0, name).unwrap().get(key).unwrap().meet_day == d + 1;
+    while !(there(&t.h, DEVICES, &who) && there(&t.d, HOMES, &t.pin)) {
+        assert!(t0.elapsed() < Duration::from_secs(60), "the two never got nodes for the new day");
+        assert!(says(&mut l, b"in between"), "the line stands over midnight");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    drop(l);
+    // a home that was started on the new day finds the device by it alone
+    t.home.take().unwrap().stop(None);
+    let _ = Book::load(&t.d.0, HOMES).unwrap().set(&t.pin, |p| p.last = None);
+    let _ = Book::load(&t.h.0, DEVICES).unwrap().set(&who, |p| p.last = None);
+    t.home = Some(Home::start(for_a_test(), &t.h.0, Own::load(Some(&t.h.0)).unwrap(), t.inlet.clone()).unwrap());
+    let before = lock(&asked).len();
+    let mut l = t.call().unwrap();
+    assert!(says(&mut l, b"after"));
+    let k = [Side::Home, Side::Device].map(|s| Keys::of(&t.pair().secret, s, d));
+    let l = lock(&asked);
+    assert!(l.len() > 4 && l.len() == before, "asked nothing on the new day: {before}, {}", l.len());
+    for (id, to) in l.iter() {
+        assert!(k.iter().any(|k| *id == k.marks && *to == k.place().as_bytes()), "only the old day's place, by the old day's name");
+    }
+}
+
+/// The device's clock is on another day than the home's.
+#[test]
+fn a_clock_that_is_hours_wrong_finds_the_home_and_one_that_is_days_wrong_doesnt() {
+    let s = clock().rem_euclid(DAY);
+    std::thread::scope(|x| {
+        for (off, right) in [(-s - 3 * 3600, true), (DAY - s + 3 * 3600, true), (-3 * DAY, false)] {
+            x.spawn(move || {
+                let t = two(echo(), true);
+                SKEW.set(off);
+                let t0 = Instant::now();
+                match t.call() {
+                    Ok(mut l) => assert!(right && says(&mut l, b"hello"), "{off}"),
+                    Err(e) => assert!(!right && e == No::Line, "{off}: {e:?} after {:?}", t0.elapsed()),
+                }
+                println!("clock {off} s off: {:?}", t0.elapsed());
+            });
+        }
+    });
+}
+
+/// The last word may take 5 s, and the program's worker lives on for it: the search must not.
+#[test]
+fn a_search_ends_with_sharing_off_while_the_last_word_waits() {
+    many::ON_HERE.set(true);
+    let mut s = Street::new();
+    s.calls();
+    assert!(s.waits(25) >= 5, "the home looks for a port");
+    let h = s.t.home.as_mut().unwrap();
+    let sh = h.sh.clone();
+    let held = sh.looks.blocking_lock(); // no last word gets out while this is held
+    h.stop(Some(Say::Off));
+    s.tried();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(s.tried(), (0, 0), "not a word after it");
+    drop(held);
+}
+
+/// Nobody may connect from away any more: the lookup nodes hear nothing more of this computer either.
+#[test]
+fn the_last_tick_off_ends_the_lookup_library() {
+    let t = two(echo(), true);
+    let mut l = t.call().unwrap();
+    assert!(says(&mut l, b"hello"));
+    let h = t.home.as_ref().unwrap();
+    assert!(!h.sh.looks.blocking_lock().is_empty());
+    h.away(&t.own.pin(), false).unwrap();
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(20) && !h.sh.looks.blocking_lock().is_empty() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(h.sh.looks.blocking_lock().is_empty(), "the library goes on");
+    // and the tick set again brings the device back
+    h.away(&t.own.pin(), true).unwrap();
+    drop(l);
+    // the new library takes some seconds to leave the home's note: until then "off" is what a device finds, and that once
+    let r = t.call();
+    let mut l = if let Err(No::Said(Say::Off)) = r { t.call() } else { r }.unwrap();
+    assert!(says(&mut l, b"again"));
+}
+
+/// Two devices lose the tick in the same moment: the first last word that is out doesn't take the library from the second.
+#[test]
+fn the_lookup_library_stays_until_every_last_word_is_out() {
+    let t = two(echo(), true);
+    drop(t.call().unwrap());
+    let h = t.home.as_ref().unwrap();
+    let empty = || h.sh.looks.blocking_lock().is_empty();
+    let other = Counted::new(&h.sh.words);
+    h.away(&t.own.pin(), false).unwrap();
+    until("the first word is out", 20, || h.sh.words.load(Ordering::Acquire) == 1);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!empty(), "the second word has nobody to say it");
+    drop(other);
+    h.rt.as_ref().unwrap().block_on(rest(&h.sh));
+    assert!(empty());
+}
+
+/// Paired anew, the tick is off again: that too may have been the last one.
+#[test]
+fn a_new_pairing_of_the_only_ticked_device_ends_the_library_too() {
+    let t = two(echo(), true);
+    drop(t.call().unwrap());
+    let h = t.home.as_ref().unwrap();
+    h.paired(&t.own.pin()).unwrap();
+    until("the library ends", 20, || h.sh.looks.blocking_lock().is_empty());
+}
+
+fn until(what: &str, s: u64, f: impl Fn() -> bool) {
+    let t0 = Instant::now();
+    while !f() {
+        assert!(t0.elapsed() < Duration::from_secs(s), "{what}: not within {s} s");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The first of the two clocks stands still while the computer sleeps, the second jumps when it is set.
+#[test]
+fn a_note_is_old_by_either_clock() {
+    let (t, s) = (Instant::now(), 1_800_000_000);
+    let (n, hour) = (Since(t, s), 3600);
+    let after = |a: u64, b: i64| n.old(t + Duration::from_secs(a), s + b);
+    assert!(!after(0, 0) && !after(3599, 3599) && !after(60, -60));
+    assert!(after(hour, 0), "the clock was set back by an hour");
+    assert!(after(1, hour as i64), "asleep for an hour");
+    assert!(after(1, -(hour as i64)), "a clock that was an hour ahead until now");
+}
+
+/// An hour's sleep, as the home sees it: only the clock's second goes on. At noon, as a new day brings a new note anyway.
+#[test]
+fn after_sleep_the_home_leaves_its_note_again() {
+    SKEW.set(DAY / 2 - clock().rem_euclid(DAY));
+    let t = two(echo(), true);
+    SKEW.set(0);
+    let sh = &t.home.as_ref().unwrap().sh;
+    let who = t.own.pin();
+    let sent = || lock(&sh.book).get(&who).unwrap().sent;
+    until("a first note", 30, || sent() > 0);
+    let forward = |s| {
+        std::thread::sleep(Duration::from_secs(5)); // a note that wasn't taken goes out again by then
+        let n = sent();
+        sh.clock.0.fetch_add(s, Ordering::SeqCst);
+        n
+    };
+    let n = forward(1800);
+    assert_eq!(forward(1900), n, "half an hour isn't enough");
+    until("the note again", 10, || sent() >= n + 3600);
+}
+
+/// The folder can be read and not written, as on a full disk.
+#[cfg(unix)]
+fn mode(d: &Dir, m: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&d.0, std::fs::Permissions::from_mode(m)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_full_disk_is_not_the_nodes_fault() {
+    let d = Dir::new();
+    let p = Pair::new("a").unwrap();
+    let k = Keys::of(&p.secret, Side::Device, 0);
+    let mut b = Book::load(&d.0, DEVICES).unwrap();
+    b.put(p).unwrap();
+    let b = Mutex::new(b);
+    let note = |say, n| k.seal(&Note { say, ways: vec![Way { ip: [20, 1, 1, 1].into(), ports: vec![5000], kept: true }] }, n).ok().map(|v| (n, v));
+    mode(&d, 0o500);
+    let r = weigh(&b, "a", &k, note(Say::Call, 7));
+    let (none, no_call) = (weigh(&b, "a", &k, None), weigh(&b, "a", &k, note(Say::Off, 8)));
+    mode(&d, 0o700);
+    assert!(matches!(r, Rung::Unwritten));
+    assert!(matches!(none, Rung::Falsely) && matches!(no_call, Rung::Falsely));
+    assert!(matches!(weigh(&b, "a", &k, note(Say::Call, 7)), Rung::Call(7, _)), "with room again the same call counts");
+    assert!(matches!(weigh(&b, "a", &k, note(Say::Call, 7)), Rung::Falsely), "once");
+}
+
+/// And in a call that is going on: nobody gets in while the number can't be written, and the device does as soon as it can.
+#[cfg(unix)]
+#[test]
+fn a_call_gets_in_once_the_disk_has_room() {
+    let t = two(echo(), true);
+    drop(t.call().unwrap());
+    let t0 = Instant::now();
+    mode(&t.h, 0o500);
+    let l = std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(Duration::from_secs(10));
+            mode(&t.h, 0o700);
+        });
+        t.call()
+    });
+    println!("a line {:?} after the disk was full", t0.elapsed());
+    assert!(says(&mut l.unwrap(), b"hello"));
+    assert!(t0.elapsed() >= Duration::from_secs(10));
+}
+
+#[test]
+fn a_device_without_a_socket_is_told_of_and_tried_again() {
+    let t = two(echo(), false);
+    let h = t.home.as_ref().unwrap();
+    let who = t.own.pin();
+    h.sh.shut.store(true, Ordering::Release);
+    h.away(&who, true).unwrap();
+    until("the page hears of it", 5, || h.round(&who) == Some(Round::NoSocket));
+    h.sh.shut.store(false, Ordering::Release);
+    until("the next try", 10, || h.round(&who).is_none());
+    assert!(says(&mut t.call().unwrap(), b"hello"));
 }
