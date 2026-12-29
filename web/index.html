@@ -1091,12 +1091,21 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   body[data-face=off]:is([data-view="operate/receive"], [data-view="operate/panel"]) main#app.shell { grid-template: "dash dash dash" 3.25rem "strip strip ptt" auto "side scope scope" minmax(0, 1fr) "side col col" minmax(8rem, 11.5rem) "foot foot foot" 3.5rem / var(--side-w) minmax(0, 1fr) 13rem; }
   #app #strip .dial { flex: 0 0 auto; }   /* the keys beside it never stand on MHz */
 }
+/* a narrow window: the band's parts closer together, and what has no room is left out, never on the transmit key */
+@media (min-width: 40.0625rem) and (max-width: 60rem) {
+  #app #strip .dial { padding: 0 var(--s2); } #app #strip .sheet-btns button { min-width: 0; padding: 0 var(--s2); font-size: 1.125rem; }
+  #app #smeter { min-width: 6rem; padding: 0 var(--s2); } #app #strip > .slot { min-width: 0; padding: 0 var(--s2); }
+}
+@media (min-width: 40.0625rem) and (max-width: 52rem) and (orientation: landscape) { #app #strip #smeter { display: none; } }
+@media (min-width: 40.0625rem) and (max-width: 48rem) and (orientation: landscape) { #app #strip .unit { display: none; } }
+@media (min-width: 40.0625rem) and (max-width: 44rem) and (orientation: landscape) { body[data-view] #app #strip > .slot { display: none !important; } }
+@media (min-width: 40.0625rem) and (max-width: 52rem) and (orientation: portrait) { #app #strip #smeter, body[data-view] #app #strip #smeter { order: 2; } #app #strip .tune { display: none; } }
 /* Inside Dashboard (app.js, inDash): it connects by itself and can't send yet; the transmit key shows only as a Stop.
    What the connector or the web view refuses there isn't drawn (nav.js AWAY has the pages): decoding from here,
    everything that sends or writes, files in and out, dark or light. */
 .in-dash :is(#connect, #demo, #disconnect, #ptt:not(.on)) { display: none !important; }
 :root:not(.in-dash) #sb-rx, .in-dash body:not([data-view="operate/receive"]) #sb-rx { display: none !important; } .dash-only { display: none; } .in-dash p.dash-only { display: block; }
-.in-dash :is(.no-dash, .side, .menu-foot, #face, #st-nr, #st-nb, #look-held, #rx-pre-lab, #dsp, #scan, #ft8-clock, #js8-ask, #js8-rline,
+.in-dash :is(.no-dash, .side, .menu-foot, #face, .scr-status, #look-held, #rx-pre-lab, #dsp, #scan, #ft8-clock, #js8-ask, #js8-rline,
   #txt-rline, #txt-macros, #kbd-form, #kbd > p, #nbems > :not(h2, #nbems-partial, #nbems-got), #olivia-ctl, #olivia-form, #olivia > p, #hell-tx, #cw-form, #cw > p, #cw-side,
   #ch-write, #ch-export, #ch-chirp, #ch-world-open, #ch-backup, #ch-tools > .ch-gap, #ch-tools > .ch-gap ~ *, #log-export, #log-pota) { display: none !important; }
 .in-dash label:has(> :is(#look-theme, #rx-rfg, #ft8-mode, #ch-import, #ch-rep-file, #ch-restore, #log-import)) { display: none !important; }
@@ -1104,15 +1113,21 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   /* no transmit key, no side list: the strip and the page have the whole width; the key's column is there while it is a Stop */
   :root.in-dash[data-look] body main#app.shell { grid-template-columns: 0 minmax(0, 1fr) auto; }
   .in-dash #app .ptt-row:not(:has(#ptt.on)) { display: none; } .in-dash #app .ptt-row { width: 13rem; }
+  /* Channels: a list to read, its choices in one row */
+  .in-dash #app #ch-tools:not([hidden]) { display: flex; flex-flow: row wrap; } .in-dash #app #ch-tools > label { display: inline-flex; flex: 0 0 auto; width: auto; margin: 0 var(--s3) 0 0; } .in-dash table.chans :is(th, td):first-child { display: none; }
+  .in-dash #app table.chans :is(input, select):disabled { opacity: 1; padding: 0; border: 0; background: none; color: var(--ink); appearance: none; } .in-dash #app table.chans input[type=checkbox]:disabled { appearance: auto; }
   /* Radio: the waterfall has the page; Receive's controls stand under it while their key is on */
-  :root.in-dash[data-look] body[data-view="operate/receive"] main#app.shell { grid-template: "dash dash dash" 0 "strip strip ptt" auto "scope scope scope" minmax(0, 1fr) "col col col" auto "foot foot foot" 4.3125rem / 0 minmax(0, 1fr) auto; }
+  :root.in-dash[data-look] body[data-view="operate/receive"] main#app.shell { grid-template: "dash dash dash" 0 "strip strip ptt" auto "scope scope scope" minmax(15rem, 1fr) "col col col" minmax(0, auto) "foot foot foot" 4.3125rem / 0 minmax(0, 1fr) auto; }
+  .in-dash body[data-view="operate/receive"].rx-open #app .view { display: flex; flex-wrap: wrap; gap: 0 var(--s4); padding-top: 0; } .in-dash body[data-view="operate/receive"] #app .view > section { flex: 1 1 24rem; min-width: 0; margin: 0; }
   .in-dash body[data-view="operate/receive"] #app .col { max-height: 45dvh; padding-block: 0; overflow-y: auto; }
   .in-dash body[data-view="operate/receive"]:not(.rx-open) #app .view { display: none; }
   .in-dash body[data-view="operate/receive"] #app .scope-col .scope { grid-template-rows: minmax(4rem, 1fr) 3.25rem minmax(0, 3fr); }
   .in-dash body[data-view="operate/receive"] #app #strip #sb-rx { display: flex; } #sb-rx::before { content: "Receive"; }
   #app #strip .sheet-btns #sb-rx[aria-expanded=true] { background: var(--fill); color: var(--on-fill); } #app #strip .sheet-btns #sb-rx[aria-expanded=true]::before { color: inherit; }
   .in-dash #app #sb-power:disabled { opacity: 1; color: var(--ink); }   /* a reading here, not a key */
-  .in-dash #app :is(.txt-pane, .cp-pane) { border: 0; border-radius: 0; background: none; } .in-dash #app .txt-state { padding: 0 var(--s3); } .in-dash #app #kbd-clear { align-self: flex-start; } .in-dash #app .cwd-main { grid-template-columns: minmax(0, 1fr); }
+  .in-dash #app :is(.txt-pane, .cp-pane) { border: 0; border-radius: 0; background: none; } .in-dash #app #strip #smeter { max-width: none; } .in-dash #app #strip .scr-sub:not(.split) > span { display: none; }   /* which VFO is no choice here; a split is said */
+  :root.in-dash[data-look] #app #ft8:not([hidden]) { grid-template-columns: minmax(0, 1.5fr) minmax(18rem, 1fr); } .in-dash #app .m-tabs button:disabled { display: none; }   /* no Send box beside the list */
+  .in-dash #app #txt { grid-template-rows: auto auto auto minmax(0, 1fr) auto auto; } .in-dash #app .txt-state { padding: 0 var(--s3); } .in-dash #app #kbd-clear { align-self: flex-start; } .in-dash #app .cwd-main { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
 </head>

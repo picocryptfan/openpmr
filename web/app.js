@@ -908,7 +908,7 @@
     if (k === 'tx_tone' || k === 'rx_tone') return toneText(c[k]);
     return C.dcs(c[k]);
   }
-  function field(el, k, i) { el.dataset.k = k; el.disabled = !full(); el.setAttribute('aria-label', HEAD[k] + ' of channel ' + i); return el; }
+  function field(el, k, i) { el.dataset.k = k; el.disabled = inDash || !full(); el.setAttribute('aria-label', HEAD[k] + ' of channel ' + i); return el; }
   function rowOf(c, changed) {
     const tr = document.createElement('tr'), i = c.index;
     tr.dataset.i = i;
@@ -974,7 +974,7 @@
       ch['bulk-k'].querySelector('option[value="power"]').textContent = C.bulkPowerLabel(chInfo, O.stepTop(state, false));
       chShow();
       const used = chWork.filter(C.inUse).length;
-      chSay(full() ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. Edit in the table; Write changes sends only what changed.'
+      chSay(inDash ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. They are changed at the radio or in the OpenPMR app.' : full() ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. Edit in the table; Write changes sends only what changed.'
         : 'Read ' + chWork.length + ' memories, ' + used + ' in use. This radio’s firmware has no channel messages (protocol 1.1, capability bit 9), so this page can only export them as CSV.');
     } catch (e) { chSay('Could not read the channels: ' + e.message); }
     ch.read.disabled = !(session && session.connected);

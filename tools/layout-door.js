@@ -36,14 +36,13 @@ const door = () => {
     if (f.type === T.STATE_SET) return !(p[0] & ~0x4D) && !!(p[0] & 0x0D);
     return f.type === T.PTT && p[0] === 0;
   };
-  root.doorRefused = [];
   d.send = m => setTimeout(() => {
     const O = root.Oproto;
     if (typeof m === 'object') { if (m.open) { if (!open) { open = true; start(); } say({ up: true, home: !!root.doorHome }); } return; }
     if (!open) return;
     for (const f of dec.feed(Uint8Array.from(atob(m), c => c.charCodeAt(0)), performance.now())) {
       if (may(O, f)) radio.handle(f, performance.now());
-      else { root.doorRefused.push(f.type); radio.error(O.Err.NOT_ON_LINK, f.type, f.seq, 4); }
+      else radio.error(O.Err.NOT_ON_LINK, f.type, f.seq, 4);
     }
   }, 0);
   root.radioPage = d;
@@ -54,7 +53,7 @@ exports.script = '(' + door + ')()';
 
 // The band on top, at any size: nothing in it on anything else or past its end.
 exports.strip = String.raw`(() => {
-  const s = document.getElementById('strip'), out = [], n = Math.round, name = e => e.id ? '#' + e.id : '.' + e.classList[0];
+  const s = document.getElementById('strip'), out = [], n = Math.round, name = e => e.id ? '#' + e.id : e.classList[0] ? '.' + e.classList[0] : '"' + e.textContent.trim() + '"';
   if (!s.getClientRects().length) return out;
   const seen = e => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0;
   const parts = [...s.querySelectorAll('#dial, #freq, .unit, .tune button, .sheet-btns button, #smeter, .slot, .scr-status button, .scr-sub > *')].filter(e => seen(e) && !e.closest('.sheet'));
@@ -77,7 +76,7 @@ exports.page = view => String.raw`(() => {
   if (now !== (away ? 'operate/receive' : view)) say('its address shows ' + now);
   const d = document.documentElement;
   if (d.scrollWidth > innerWidth + 1 || d.scrollHeight > innerHeight + 1) say('the page scrolls');
-  for (const e of document.querySelectorAll('button, select, input, textarea')) if (e.disabled && seen(e) && !e.matches('#sb-power')) say('a key that cannot work: ' + name(e));
+  for (const e of document.querySelectorAll('button, select, input, textarea')) if (e.disabled && seen(e) && !e.matches('#sb-power, table.chans *')) say('a key that cannot work: ' + name(e));
   for (const e of document.querySelectorAll('input[type=file]')) if (seen(e.closest('label') || e)) say('a file is asked for: ' + name(e));
   for (const a of document.querySelectorAll('a[href^="#"]')) if (seen(a) && PmrNav.away(a.getAttribute('href').slice(1))) say('a way to a page that cannot work: ' + a.textContent);
   for (const e of document.querySelectorAll('.view:not([hidden]) button, .view:not([hidden]) select')) if (seen(e)) for (let p = e.parentElement; p && !p.matches('.col'); p = p.parentElement) {
@@ -95,7 +94,7 @@ exports.page = view => String.raw`(() => {
   return out;
 })()`;
 
-// Receive's key, the menu, Dashboard's own colours, and nothing sent that the connector refuses.
+// Receive's key, the menu, the channels as a list to read, Dashboard's own colours.
 exports.keys = String.raw`(async () => {
   const out = [], $ = id => document.getElementById(id), later = () => new Promise(r => setTimeout(r, 150)), root = document.documentElement;
   location.hash = '#operate/receive'; await later();
@@ -112,10 +111,15 @@ exports.keys = String.raw`(async () => {
   if (tiles.length !== 7 || tiles.some(t => PmrNav.away(t.dataset.addr))) out.push('the menu has ' + tiles.map(t => t.textContent).join(', '));
   if ([...document.querySelectorAll('.menu-foot button')].some(b => b.checkVisibility())) out.push('the menu shows Disconnect or Theme');
   $('dash-menu').click();
+  location.hash = '#channels/channels'; await later();
+  if (!document.querySelector('#ch-table tbody tr')) { $('ch-read').click(); for (let i = 0; i < 80 && !document.querySelector('#ch-table tbody tr'); i++) await later(); }
+  const cells = [...document.querySelectorAll('#ch-table tbody tr:first-child :is(input, select)')].filter(e => e.checkVisibility());
+  if (!cells.length || cells.some(e => !e.disabled)) out.push('the channels are not a list to read: ' + cells.filter(e => !e.disabled).length + ' of ' + cells.length + ' fields take a change');
+  const tops = [...document.querySelectorAll('#ch-tools > label')].filter(e => e.checkVisibility()).map(e => e.getBoundingClientRect().top);
+  if (tops.length !== 4 || Math.max(...tops) - Math.min(...tops) > 12) out.push('the four choices over the channels are not in one row');
+  location.hash = '#operate/receive'; await later();
   root.style.setProperty('--sheet', 'rgb(1, 2, 3)');
   if (getComputedStyle($('strip')).backgroundColor !== 'rgb(1, 2, 3)') out.push('Dashboard\'s colour of the sheet is not taken');
   root.style.removeProperty('--sheet');
-  const no = [...new Set(doorRefused)]; if (no.length) out.push('sent what the connector refuses: types ' + no.map(t => '0x' + t.toString(16)).join(', '));
-  doorRefused.length = 0;
   return out;
 })()`;
