@@ -701,7 +701,7 @@ impl Con {
                 } else if p.get(1) == Some(&0) && self.key.as_ref().map_or(false, |k| k.id.is_some()) {
                     // the answer to the PTT off before this press's PTT on: a press that is turned down always has a reason
                 } else {
-                    self.off_first |= self.key.is_some();
+                    self.off_first |= self.key.is_some() || was && self.page_holds();
                     if let Some(k) = &self.key {
                         self.answer(k.id, Some("The radio did not start sending. Its own screen says why."));
                     }
@@ -740,6 +740,7 @@ impl Con {
         let lapsed = until.map_or(false, |u| Instant::now() + Duration::from_millis(100) >= u);
         self.ended = Some(self.word.take().unwrap_or(if !asked.is_empty() { "stop" } else if lapsed { "no-repeat" } else { "radio" }));
         self.off_first |= self.key.take().is_some(); // this may come before the PTT_STATE
+        self.off_first |= self.page_holds();
         self.page_off();
         self.say_state();
         for (id, _) in asked {

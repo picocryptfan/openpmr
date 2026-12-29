@@ -118,7 +118,7 @@ class Radio:
         self.pace = 0.0                         # seconds it takes over each frame before it answers
         self.mute = set()                       # the kinds of frame that it never answers
         self.lapse = LAPSE                      # longer than the firmware's: to see what a program does by itself
-        self.sends, self.run = False, None      # whether a start keys it (FT8, JS8, a picture, a text, WSPR, the tuner), and which runs
+        self.sends, self.going = False, None      # whether a start keys it (FT8, JS8, a picture, a text, WSPR, the tuner), and which runs
         self.deaf = False                       # a key held down on the radio itself: no link's PTT off ends it
         self.off_first = 0                      # why it ended a link's key-up by itself: no PTT on counts until a PTT off (need_off in firmware/opctl)
         # its receive sound: what it hears, over and over; the frame it is at, the frames made, when the last one was
@@ -181,8 +181,9 @@ class Radio:
             os.close(self.master)
             os.close(self.slave)
             self.master, self.who, self.buf = None, [], b""
-            self.flash.link.unlink(missing_ok=True)
-            self.flash.c.w_lost() if self.flash.writer else None
+            if self.flash:
+                self.flash.link.unlink(missing_ok=True)
+                self.flash.c.w_lost() if self.flash.writer else None
 
     def plug(self):
         """Its port again, under another name."""
@@ -277,7 +278,7 @@ class Radio:
             self.flash.go_at = None             # its notice goes away with the link
         if not self.hand:
             self.key(False, 5, by=by)
-        self.open, self.control, self.streams, self.off_first, self.run = False, 0, {}, 0, None
+        self.open, self.control, self.streams, self.off_first, self.going = False, 0, {}, 0, None
 
     def key(self, on, why=0, seq=None, by="asked"):
         if on != self.keyed:
@@ -342,16 +343,20 @@ class Radio:
             return self.setting(struct.unpack("<H", p)[0], seq)
         if self.sends and kind in (0x96, 0x9E, 0xB1, 0xDA, 0xD7, 0x51) and p:
             if not p[0] or kind == 0x51 and p[1:] == b"\2" or kind == 0x9E and p[0] == 4:
-                if self.run == kind and p[0] != 4:
-                    self.run = None
+                if self.going == kind and (kind, p[0]) != (0x9E, 4):
+                    self.going = None
                     self.key(False, seq=seq)
+                    if kind == 0x96:
+                        self.say(0x97, bytes(31), seq)          # FT8_TX: its run is over
             elif self.control != 2:
                 self.say(ERROR, bytes([4, kind, seq, 0]), seq)
             elif not self.keyed:
-                self.run = kind
+                self.going = kind
+                if kind == 0x96:
+                    self.say(0x97, b"\1" + bytes(30), seq)
                 self.key(True, seq=seq)
             return None
-        if kind == PTT and self.run:
+        if kind == PTT and self.going:
             return self.say(PTT_STATE, bytes([1, 0, 0]), seq)       # a run has its own stop
         if kind == PTT and not p[0]:
             self.off_first = 0
@@ -434,7 +439,7 @@ class Radio:
             if self.open and not self.keyed and self.streams.get(7, (0, 0))[0]:
                 self.iq_no += 1
                 self.say(IQ, struct.pack("<HBBI8x", self.iq_no & 0xFFFF, 1, 0, self.hz) + WAVE)
-        if self.keyed and not self.hand and not self.run and now - self.last_ptt >= self.lapse:
+        if self.keyed and not self.hand and not self.going and now - self.last_ptt >= self.lapse:
             self.key(False, 3, by="repeats")    # the radio ends a held key by itself
         if self.open and now - self.heard >= SILENT:
             self.drop("silence")

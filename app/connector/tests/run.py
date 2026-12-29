@@ -1327,7 +1327,7 @@ def off(r, least, most, t0, what):
     ok = soon(lambda: not r.radio.keyed, most + 2)
     t = r.radio.offs[-1][0] - t0 if ok and r.radio.offs else 99
     r.ok(ok and least <= t <= most, f"{what}: off after {t:.2f} s")
-    r.radio.run = None
+    r.radio.going = None
 
 
 def page_taps(a):
@@ -1365,7 +1365,7 @@ def page_taps(a):
         c.ask(type="stop")
         soon(lambda: not r.radio.keyed)
         # what somebody started at the radio isn't the page's
-        r.radio.run = 0x96
+        r.radio.going = 0x96
         r.radio.key(True)
         p.open()
         p.asleep = True
@@ -1376,7 +1376,7 @@ def page_taps(a):
         r.ok(soon(lambda: not r.radio.keyed), "Dashboard's Stop ends that too")
         # a key of the front panel may have started anything
         p.send(R.KEY, b"\1\0\0")
-        r.radio.run = 0x51
+        r.radio.going = 0x51
         r.radio.key(True)
         time.sleep(0.2)
         p.open()
@@ -1392,8 +1392,8 @@ def page_taps(a):
             elif how == "bye":
                 c.say(type="bye")
             elif how == "the cable":
-                r.radio.hang_up(True)
-                r.ok(soon(lambda: (c.state() or {}).get("sending") is False, 8), "Dashboard hears that it is off")
+                r.radio.todo.append(r.radio.unplug)
+                r.ok(soon(lambda: c.state().get("sending") is False, 8), "Dashboard hears that it is off")
                 continue
             else:
                 c.p.send_signal(signal.SIGTERM if how == "SIGTERM" else signal.SIGKILL)
@@ -1525,9 +1525,11 @@ def page_rules(a):
             bad = [x for x in bad if not (x[0] == R.PTT and x[1] == b"\0")]
             r.ok(not bad and (whole or not r.radio.keyed and not r.radio.offs), f"none reached the radio but what is let on ({len(log)} frames came, not allowed: {sorted({k for k, _ in bad})})")
             if whole:
+                for item in STARTS + (16553, 16874, 17057, 16822, 17201):     # they went on: off again, for the next row too
+                    p.ask(R.SET_VALUE, S.pack("<Hi", item, 0))
                 tunes(r, p, 7_075_000, 1)
                 yes = c.ask(type="send", press=1, on=True)
-                r.ok(yes["type"] == "done" and r.radio.keyed, "Dashboard's own Hold to talk still sends")
+                r.ok(yes["type"] == "done" and r.radio.keyed, f"Dashboard's own Hold to talk still sends: {yes.get('why')}")
                 p.send(R.PTT, b"\0")
                 r.ok(soon(lambda: not r.radio.keyed) and soon(lambda: c.state().get("ended") == "stop"), "and the page's Stop ends it")
 
