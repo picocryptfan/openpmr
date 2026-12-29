@@ -27,6 +27,9 @@ def fw_unit(wpm):
     return (1200 + wpm // 2) // wpm / 1000
 
 
+SAID = ("--owner-said-tune", "1970-01-01T00:16Z")      # the made-up clock starts at 1000 s, 00:16:40
+
+
 class Clock:
     def __init__(self):
         self.now = 1000.0
@@ -1290,7 +1293,7 @@ def test_x_stops_and_unkeys(xrig, tmp_path, case, capsys):
 def test_x_swr_trip_retries_then_keys(xrig, tmp_path):
     radio, run = xrig
     radio.swr_trips = 2
-    code, out = run()
+    code, out = run(*SAID)
     assert code == 0, out
     rows = x_keyups(tmp_path)
     assert [r["tries"] for r in rows] == ["1", "2", "3"] and rows[2]["stop"] == ""
@@ -1303,7 +1306,7 @@ def test_x_reads_on_for_a_trip_recorded_late(xrig, tmp_path, late, ends):
     """24 Dec 2026, 20 m: the probe read TX off a pass before the radio's record gave the SWR trip as the reason."""
     radio, run = xrig
     radio.events.append((0.3, lambda r: (r.unkey("swr"), setattr(r, "swr_said_at", r.clock() + late))))
-    code, out = run()
+    code, out = run(*SAID)
     rows = x_keyups(tmp_path)
     assert rows[0]["stop"].startswith(ends), (code, rows[0]["stop"])
     assert not radio.tx and (radio.keyups == 2 if late < 1 else code == 2 and radio.keyups == 1)
@@ -1313,7 +1316,7 @@ def test_x_counts_a_late_trip_from_when_tx_went_off(xrig, tmp_path):
     """Aram's review of #414: a trip just before 1 s, its reason read after it, was taken as one past the first second."""
     radio, run = xrig
     radio.events.append((0.8, lambda r: (r.unkey("swr"), setattr(r, "swr_said_at", r.clock() + 0.35))))
-    code, out = run()
+    code, out = run(*SAID)
     rows = x_keyups(tmp_path)
     assert rows[0]["stop"].startswith("the radio's SWR trip in the first second; keying again"), (code, rows[0]["stop"])
     assert not radio.tx and radio.keyups == 2
@@ -1332,7 +1335,7 @@ def test_x_says_when_its_own_swr_limit_ended_the_keyup(xrig, tmp_path):
 def test_x_no_match_goes_to_next_band_after_the_gap(xrig, tmp_path):
     radio, run = xrig
     radio.swr_trips = 3
-    code, out = run("--bands", "40m,20m=14250000")
+    code, out = run(*SAID, "--bands", "40m,20m=14250000")
     assert code == 0, out
     assert "no match on 40m" in out
     rows = x_keyups(tmp_path)
@@ -1838,7 +1841,8 @@ def krig(tmp_path):
 
     def run(row, *argv, tx=True, wall=None, boot=None):
         out = io.StringIO()
-        code = U.main([row, "--run", str(tmp_path / "run"), "--port", "fake", "--gap-file", str(tmp_path / "gap")] + (["--tx"] if tx else []) + list(argv),
+        code = U.main([row, "--run", str(tmp_path / "run"), "--port", "fake", "--gap-file", str(tmp_path / "gap")] + (["--tx"] if tx else [])
+                      + ([*SAID] if row == "K3" else []) + list(argv),
                       opener=lambda path: FakePort(radio), clock=clock, sleep=clock.sleep, out=out,
                       probe=KProbe(radio), rig_run=radio.rigctl, wall=wall or clock, boot=boot or clock)
         return code, out.getvalue()
@@ -1918,6 +1922,9 @@ def test_k_trip_or_limit_stops_and_unkeys(krig, row, case, capsys):
     radio, run = krig
     radio.events.append(STOPS[case] if case != "swr" else (1.2, lambda r: setattr(r, "swr", 3.5)))
     code, out = run(row)
+    if (row, case) == ("K3", "swr"):         # a tuning carrier: only the radio's own trip ends it for its SWR
+        assert code == 1 and radio.keyups == 1 and not radio.tx and radio.keyed_ms <= 3000, out
+        return
     assert code == 2, out
     assert not radio.tx and radio.keyups == 1
     assert f"!!! STOP {row}" in capsys.readouterr().err
@@ -1965,7 +1972,7 @@ def test_k_cap_unkeys_within_5_s(krig, row, attr):
 def test_k_three_tries_then_the_gap_to_the_next_band(krig, row, tmp_path):
     radio, run = krig
     radio.swr_trips = 3
-    code, out = run(row, "--bands", "40m=7030000,20m=14050000")
+    code, out = run(row, *SAID, "--bands", "40m=7030000,20m=14050000")
     assert code == 0 and "no match on 40m" in out, out
     assert radio.keyups == 4 and radio.txl_hz == 14050000
     gaps = [b - a for a, b in zip(radio.key_at, radio.key_at[1:])]
@@ -2117,11 +2124,22 @@ def test_k2_key_up_after_the_watch_is_unkeyed_on_the_stop(krig):
     assert not radio.tx and radio.keyups == 1
 
 
+def B_READY(monkeypatch):
+    """The rows' own tests start after the test key-up: an SWR of 1.2 read just now, before each key-up. The gate in x_keyup is
+    the real one here too. test_swr_rule.py runs the test key-up, the carriers and the refusals."""
+    def ready(ctx, name, hz, *a, **k):
+        ctx.swr_at = {"swr": 1.2, "watts": 3.0, "hz": hz, "t": ctx.clock(), "slept": ctx.boot() - ctx.clock()}
+        return True
+    monkeypatch.setattr(U, "swr_ready", ready)
+    monkeypatch.setattr(U, "test_steps", lambda a: {"": 1})
+
+
 # --- review-keyed-2: signals, the machine's gap lock and record, the last pass's SWR, K3's step, a refusal keyed
 @pytest.fixture(autouse=True)
 def _key_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(U, "rigctl_check", lambda: ("rigctl", "a stand-in"))
     monkeypatch.setattr(U, "KEY_DIR", str(tmp_path / "keys"))     # the machine's lock and record, kept out of ~
+    B_READY(monkeypatch)
     monkeypatch.setenv("OPENPMR_RADIO_LOCK", str(tmp_path / "radio.lock"))
     monkeypatch.setattr(U, "GAP_FILE", str(tmp_path / "keys" / U.KEY_RECORD))   # --gap-file's default too, or the tests write the real record
 
@@ -4551,6 +4569,7 @@ def test_ptt_why_70cm():
     """70 cm but narrow FM from the microphone, 80 and 81, says which; 76 says 2 m has no setting."""
     assert "check 80: 70 cm sends the microphone's sound only" in U.ptt_why(bytes([0, 1, 80]))
     assert "check 81: 70 cm keys in narrow FM only" in U.ptt_why(bytes([0, 1, 81]))
+    assert "check 85: the power meter's rest isn't read" in U.ptt_why(bytes([0, 1, 85]))
     assert "check 83: the Watt protection limit is under the least power" in U.ptt_why(bytes([0, 1, 83]))
     assert "2 m stays off for now)" in U.ptt_why(bytes([0, 1, 76]))
 

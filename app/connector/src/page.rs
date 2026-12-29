@@ -2,12 +2,15 @@
 //! own" in tools/radio-connector/design.md). A text is base64 of whole frames. An object is a word: from the page
 //! {"open": true}, {"shown": true or false} and {"got": characters of these texts since {"up"}}, to it {"up": true, "home"}, {"up": false, "why"} and {"say"}.
 //!
-//! The page is no client of the hub: it speaks through the connector's own one, so that it and Dashboard's Radio page
-//! share one line, one control and one set of streams, and Hold to talk stays Dashboard's alone. `page_rule` is the one
-//! place where a frame of the page is let on: the list for paired devices, on the cable too, with no sending. What it is
-//! told is what a paired device is told (`remote::told`).
+//! On the cable the page may what the app's own window may, but start a sending (`near_rule`). It has a client of its own at
+//! the hub there, as that window has, so the hub finds the answers to its questions. HELLO, PING, BYE and SUBSCRIBE stay this
+//! program's: the radio has one session and one set of streams, for the page and Dashboard's Radio page together.
+//!
+//! Over the line, and with --listen-only, the page is no client: it speaks through the connector's own one, and may and is
+//! told what a paired device may and is told (`hub::remote_rule`, `remote::told`). `page_rule` is the one place where a frame
+//! of the page is let on, on either road. Hold to talk stays Dashboard's alone.
 use super::*;
-use hub::{remote_rule, why, ERR_BAD_VALUE};
+use hub::{is_stop, remote_rule, why, ERR_BAD_VALUE, STARTS_TX};
 
 /// The receiver's I/Q (docs/protocol.md §4), which makes the page's sharp waterfall.
 pub const STREAM_IQ: u8 = 7;
@@ -23,6 +26,48 @@ const PICTURES_WAITING: usize = 8;
 const PICTURES_BEHIND: u64 = 150_000;
 const SOUND_BEHIND: u64 = 400_000;
 const ROUTE_AGE: Duration = Duration::from_secs(5);
+
+/// What the page may ask of the radio on the cable: reads. MENU_READ, SET_GET, SET_DESC; the memories, channels and log; the
+/// lists of FT8, JS8 (and its table), the tuner and the satellites; the text queue.
+const READS: &[u8] = &[
+    t::STATE_GET, t::MENU_READ, t::SET_GET, t::SET_DESC, t::MEM_GET, t::CHAN_INFO_GET, t::CHAN_READ, t::LOG_GET, t::FT8_LIST,
+    t::JS8_LIST, 0x9C, 0xA7, 0xAA, t::TEXT_STATE_GET,
+];
+/// And changes that can't start a sending: STATE_SET; MEM_SET, CHAN_SET, LOG_ADD; FT8_CTL, FT8_CLOCK, FT8_STATION, JS8_CTL;
+/// VFO_CTL, TIME_SET, TUNER_MEM_CLEAR; SCAN_CTL; SAT_SET, SAT_CLEAR, SAT_CTL; RESTART. The settings are `ROWS`.
+const CHANGES: &[u8] = &[
+    t::STATE_SET, 0x62, 0x6C, 0x6B, 0x91, 0x93, 0x95, 0x9D, 0xA3, 0xA6, 0xAF, t::SCAN_CTL, 0xAB, 0xAC, t::SAT_CTL, t::RESTART,
+];
+/// SET_STEP, SET_VALUE, SET_TEXT: any row but those that make the radio send by itself, and RS-232 CAT, whose program may key
+/// it. Those may be turned off, no more.
+const ROWS: &[u8] = &[t::SET_STEP, t::SET_VALUE, 0x89];
+const RS232_CAT: u16 = 16822;
+/// HELLO_ACK's bits for what stays shut on the cable: PTT, text to send, keys, FT8 and JS8 to send, crypt keys, the update (its
+/// two bits); and in the second word the tuner's start and the beacon.
+const SHUT: u32 = 1 << 2 | 1 << 5 | 1 << 11 | 1 << 14 | 1 << 18 | 1 << 19 | 1 << 28 | 1 << 31;
+const SHUT2: u32 = 1 << 3 | 1 << 6;
+
+/// What the page may send on the cable: None refuses, Some(true) reads or stops something, Some(false) changes something. The
+/// types are named one by one: one that isn't is refused until somebody has asked the firmware what it can start. No change
+/// starts a sending by itself, but most free one that was left on: a beacon waits for FM, for a call sign, for a quiet
+/// channel, a schedule for the clock. So a change goes on only while nothing is left on (`Hub::in_way`, in `page_frame`). Shut here for now, each
+/// for its own reason (docs/reports/page-full.md): what starts a sending, KEY among it, since a key of the radio's reaches
+/// every menu; the encryption keys, which would pass Dashboard in plain text; the firmware's update and FLASH_READ.
+fn near_rule(ty: u8, p: &[u8]) -> Option<bool> {
+    match ty {
+        t::HELLO | t::BYE | t::PING | t::PONG => Some(true),
+        t::SUBSCRIBE => (p.len() == 4 && (1..=STREAM_IQ).contains(&p[0])).then_some(true),
+        t::CONTROL => (p.len() == 1).then_some(true),
+        _ if !p.is_empty() && is_stop(ty, p) => Some(true),
+        _ if READS.contains(&ty) => Some(true),
+        _ if CHANGES.contains(&ty) => Some(false),
+        _ if ROWS.contains(&ty) && p.len() > 2 => match u16le(p, 0) {
+            row if STARTS_TX.contains(&row) || row == RS232_CAT => (ty == t::SET_VALUE && p[2..] == [0; 4]).then_some(true),
+            _ => Some(false),
+        },
+        _ => None,
+    }
+}
 
 struct Route {
     ours: u8,
@@ -50,6 +95,10 @@ pub struct Page {
     sound: Vec<u8>,
     pictures: Vec<u8>,
     since: Option<Instant>,
+    /// Its client at the hub, on the cable; its last change there, by its own number; and when it last moved the radio.
+    own: Option<u32>,
+    change: Option<u8>,
+    moved: Option<Instant>,
     /// Characters sent to it since {"up"}, and those it has said it got.
     sent: u64,
     got: u64,
@@ -63,6 +112,8 @@ impl Page {
         }
         self.streams.iter().map(|(s, (rate, points))| (*s, *rate, *points)).collect()
     }
+    /// The radio's next move is the page's doing.
+    pub fn moved(&mut self) -> bool { self.moved.take().map_or(false, |a| a.elapsed() < ANSWER) }
 }
 
 fn unbase64(s: &str) -> Option<Vec<u8>> {
@@ -103,10 +154,57 @@ impl Con {
     /// What the page may send: Some((ERROR code, detail)) refuses the frame. The list for paired devices, and beside it one
     /// thing to listen to, the I/Q on this computer's own cable (over the line the computer at home has the last word).
     fn page_rule(&self, ty: u8, p: &[u8]) -> Option<(u8, u8)> {
+        if self.whole() {
+            return near_rule(ty, p).is_none().then_some((ERR_LINK_REFUSED, why::NOT_FOR_REMOTES));
+        }
         if ty == t::SUBSCRIBE && p.len() == 4 && p[0] == STREAM_IQ && self.fine() {
             return None;
         }
         remote_rule(false, Level::Tune, ty, p)
+    }
+    /// On this computer's own cable, and not held to listening: the page has the rights of the app's window there.
+    fn whole(&self) -> bool { !self.listen && !self.set.home }
+    /// The hub asks the radio what is left on that sends by itself, from the session's start, for the page's changes.
+    pub fn page_minds(&self) {
+        if let Some(u) = self.up.as_ref().filter(|_| self.whole()) {
+            u.road.hub.share(true);
+        }
+    }
+    fn page_client(&mut self) {
+        let Some(u) = self.up.as_ref().filter(|_| self.whole() && self.page.own.is_none()) else { return };
+        let (dec, tx, gen) = (Mutex::new(Decoder::default()), self.tx.clone(), self.gen);
+        let sink: hub::Sink = Box::new(move |d| match d {
+            Delivery::Bytes(b) => dec.lock().unwrap().feed(&b, Instant::now()).into_iter().all(|f| tx.send(Ev::Page(gen, f)).is_ok()),
+            Delivery::Lost(_) => true, // the connector's own client says so
+        });
+        self.page.own = Some(u.road.hub.attach(Role::Local, sink));
+    }
+    /// A frame of the page's to the radio, through its own client.
+    fn page_sends(&self, ty: u8, seq: u8, p: &[u8]) {
+        if let (Some(u), Some(own)) = (&self.up, self.page.own) {
+            u.road.hub.from_client(own, &hub::frame(ty, seq, p));
+        }
+    }
+    /// A frame for the page's own client.
+    pub fn page_own(&mut self, f: &Frame) {
+        if !self.page.open || self.page_stream(f) {
+            return;
+        }
+        match f.ty {
+            t::HELLO_ACK | t::PONG | t::PING | t::SUBSCRIBED => {} // answered by this program
+            t::ACCESS if !self.page.control && f.payload.first() == Some(&CONTROL) => {} // it gave its own back
+            _ => {
+                // the hub gives an answer to the asker alone: what the page changed, Dashboard's Radio page shows too
+                if self.page.change == Some(f.seq) && matches!(f.ty, t::STATE | t::SETTING) {
+                    self.page.change = None;
+                    match f.payload.get(..2) {
+                        Some(item) if f.ty == t::SETTING => drop(self.send(t::SET_GET, item)),
+                        _ => drop(self.send(t::STATE_GET, &[])),
+                    }
+                }
+                self.page_tell(f.ty, f.seq, &f.payload);
+            }
+        }
     }
     /// The radio's I/Q can come: on the cable, from a radio that has it.
     fn fine(&self) -> bool {
@@ -147,6 +245,9 @@ impl Con {
                     self.page_flush(true);
                     (self.page.sent, self.page.got) = (0, 0);
                     self.page.open = self.now().is_some();
+                    if self.page.open {
+                        self.page_client();
+                    }
                     self.page_word();
                 }
                 self.page_turns();
@@ -169,7 +270,7 @@ impl Con {
             return;
         }
         let v = if self.page.open {
-            json!({"up": true, "home": self.set.home})
+            json!({"up": true, "home": self.set.home, "whole": self.whole()})
         } else if self.now().is_some() {
             json!({"up": false, "why": ""}) // it may open at once
         } else {
@@ -200,9 +301,13 @@ impl Con {
                 let ack = self.page_ack();
                 self.page_tell(t::HELLO_ACK, f.seq, &ack);
                 self.subscribe();
+                if ack.get(10) != Some(&CONTROL) {
+                    self.page_sends(t::CONTROL, f.seq, &[1]); // the ACCESS tells the page when it has it
+                }
             }
             t::BYE => {
                 self.page.streams.clear();
+                self.page_sends(t::BYE, f.seq, &[]);
                 self.subscribe();
             }
             t::PING => self.page_tell(t::PONG, f.seq, p),
@@ -218,11 +323,27 @@ impl Con {
             }
             t::CONTROL => {
                 self.page.control = p[0] != 0;
+                if p[0] != 0 && self.page.own.is_some() {
+                    return self.page_sends(f.ty, f.seq, p);
+                }
                 self.page_tell(t::ACCESS, f.seq, if p[0] != 0 { &[CONTROL, 0] } else { &[hub::LISTEN, hub::REASON_GIVEN_BACK] });
             }
             // off, which `page_rule` lets by alone: it stops whatever is sent
             t::PTT if sending => self.stop(None),
             t::PTT => self.page_tell(t::PTT_STATE, f.seq, &[0, 0, 0]),
+            _ if self.page.own.is_some() => {
+                if near_rule(f.ty, p) == Some(false) {
+                    if sending {
+                        return self.page_no(f.ty, f.seq, ERR_BUSY, why::SENDING);
+                    }
+                    if let Some(no) = self.up.as_ref().and_then(|u| u.road.hub.in_way()) {
+                        return self.page_no(f.ty, f.seq, ERR_BUSY, no);
+                    }
+                    self.page.change = Some(f.seq);
+                    self.page.moved = Some(Instant::now());
+                }
+                self.page_sends(f.ty, f.seq, p);
+            }
             t::STATE_SET | t::SET_VALUE => {
                 if !self.page.control {
                     return self.page_no(f.ty, f.seq, ERR_LISTEN_ONLY, 0);
@@ -244,6 +365,18 @@ impl Con {
     fn page_ack(&self) -> Vec<u8> {
         let Some(u) = &self.up else { return Vec::new() };
         let mut a = u.ack.clone();
+        if self.whole() {
+            let shut = |a: &mut [u8], at: usize, mask: u32| {
+                if let Some(w) = a.get_mut(at..at + 4) {
+                    w.iter_mut().zip(mask.to_le_bytes()).for_each(|(b, m)| *b &= !m);
+                }
+            };
+            let name = a.get(11).copied().unwrap_or(0) as usize;
+            shut(&mut a, 6, SHUT);
+            shut(&mut a, 12 + name, SHUT2);
+            a[10] = if u.control { CONTROL } else { hub::LISTEN };
+            return a;
+        }
         hub::remote_caps(false, &mut a);
         let lists = if self.set.home { LISTS } else { self.whole_ack().get(6..10).map_or(0, |w| u32le(w, 0) & LISTS) };
         a[6..10].iter_mut().zip(lists.to_le_bytes()).for_each(|(b, l)| *b |= l);
@@ -266,38 +399,15 @@ impl Con {
         }
     }
 
-    /// A frame of the radio's, for the page: an answer to its own request, or what a paired device is told anyway.
+    /// A frame of the radio's, for the page: an answer to its own request, or what a paired device is told anyway. With a client
+    /// of its own it has all from there but the sound, which the hub gives to the client that asked.
     pub fn page_hears(&mut self, f: &Frame) {
-        if !self.page.open {
+        if !self.page.open || (self.page.own.is_some() && f.ty != t::AUDIO) || self.page_stream(f) {
             return;
         }
         let p = &f.payload[..];
-        let stream = match f.ty {
-            t::METERS | t::TX_STATE => 2,
-            t::SPECTRUM => 3,
-            t::TEXT => 4,
-            t::AUDIO => STREAM_AUDIO,
-            t::IQ => STREAM_IQ,
-            // answered by this program
-            t::HELLO_ACK | t::PONG | t::PING | t::ACCESS | t::SUBSCRIBED => return,
-            _ => 0,
-        };
-        if stream != 0 {
-            if self.page.away || self.page.hidden || !self.page.streams.contains_key(&stream) {
-                return;
-            }
-            let b = hub::frame(f.ty, f.seq, p);
-            let to = match f.ty {
-                t::TEXT | t::TX_STATE => return self.page.words.extend_from_slice(&b),
-                t::AUDIO => &mut self.page.sound,
-                _ => &mut self.page.pictures,
-            };
-            to.extend_from_slice(&b);
-            self.page.since.get_or_insert_with(Instant::now);
-            if self.page.sound.len().max(self.page.pictures.len()) > MOST {
-                self.page_flush(true);
-            }
-            return;
+        if matches!(f.ty, t::HELLO_ACK | t::PONG | t::PING | t::ACCESS | t::SUBSCRIBED) {
+            return; // answered by this program
         }
         self.page.routes.retain(|r| r.at.elapsed() < ROUTE_AGE);
         let route = self.page.routes.iter().position(|r| r.ours == f.seq && answers(r.ty, f.ty));
@@ -320,6 +430,35 @@ impl Con {
             // a push takes a number that no question of the page's has now
             self.page_tell(f.ty, theirs.unwrap_or(self.page.last.wrapping_add(128)), &told);
         }
+    }
+    /// A stream's frame goes to the page if it asked for that stream and is seen. True: that is what `f` was.
+    fn page_stream(&mut self, f: &Frame) -> bool {
+        let stream = match f.ty {
+            t::METERS | t::TX_STATE => 2,
+            t::SPECTRUM => 3,
+            t::TEXT => 4,
+            t::AUDIO => STREAM_AUDIO,
+            t::IQ => STREAM_IQ,
+            _ => return false,
+        };
+        if self.page.away || self.page.hidden || !self.page.streams.contains_key(&stream) {
+            return true;
+        }
+        let b = hub::frame(f.ty, f.seq, &f.payload);
+        let to = match f.ty {
+            t::TEXT | t::TX_STATE => {
+                self.page.words.extend_from_slice(&b);
+                return true;
+            }
+            t::AUDIO => &mut self.page.sound,
+            _ => &mut self.page.pictures,
+        };
+        to.extend_from_slice(&b);
+        self.page.since.get_or_insert_with(Instant::now);
+        if self.page.sound.len().max(self.page.pictures.len()) > MOST {
+            self.page_flush(true);
+        }
+        true
     }
     fn page_tell(&mut self, ty: u8, seq: u8, p: &[u8]) {
         self.page.words.extend_from_slice(&hub::frame(ty, seq, p));

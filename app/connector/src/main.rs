@@ -77,6 +77,8 @@ enum Ev {
     Up(u32, road::Road, u32, Option<Opener>),
     Down(u32, Fault),
     Frame(u32, Frame),
+    /// A frame for our own page's client at the hub (page.rs).
+    Page(u32, Frame),
     Lost(u32),
 }
 
@@ -486,6 +488,7 @@ impl Con {
         }
         self.up = Some(Up { road, client, opener, ack: Vec::new(), now: None, control: false, asked: None, streams: HashMap::new(), told: false });
         self.off_first = false; // a new session
+        self.page_minds();
         self.send(t::HELLO, &hello());
         self.try_at = Some(Instant::now() + ANSWER); // silence: see tick
     }
@@ -514,7 +517,7 @@ impl Con {
             *w = vec![s, rate.max(w[1]), a, b];
         }
         self.sound_again = None;
-        for s in (1..=STREAM_AUDIO).chain([page::STREAM_IQ]) {
+        for s in 1..=page::STREAM_IQ {
             let had = self.up.as_ref().and_then(|u| u.streams.get(&s).cloned());
             if had.as_ref() != l.get(&s) {
                 let p = l.get(&s).cloned().unwrap_or_else(|| vec![s, 0, 0, 0]);
@@ -620,7 +623,7 @@ impl Con {
                 if ours.is_some() {
                     self.moved_by = Some("dashboard");
                 } else if (old.hz, old.mode) != (new.hz, new.mode) && !self.pend.iter().any(|p| p.ty == t::STATE_SET) {
-                    self.moved_by = Some("radio");
+                    self.moved_by = Some(if self.page.moved() { "dashboard" } else { "radio" });
                 }
                 if old.sending && !new.sending {
                     self.quiet();
@@ -1057,6 +1060,7 @@ impl Con {
                 Ok(Ev::Up(_, r, ..)) => r.hub.close(),
                 Ok(Ev::Down(g, f)) if g == self.gen => self.down(f),
                 Ok(Ev::Frame(g, f)) if g == self.gen => self.frame(f),
+                Ok(Ev::Page(g, f)) if g == self.gen => self.page_own(&f),
                 Ok(Ev::Lost(g)) if g == self.gen && self.up.is_some() => {
                     let f = self.up.as_ref().and_then(|u| u.road.end.lock().unwrap().clone());
                     self.down(f.unwrap_or_else(|| later(road::BROKE)));

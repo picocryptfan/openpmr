@@ -10,7 +10,7 @@ Goes with `design.md`. "Dashboard's side" and "OpenPMR's side" are the two proje
 1. **The runner:** built by Dashboard's side, on its Radio page, and tried with these connectors: finds the folders, asks once, starts, pings, restarts, ends; the held button; Stop; and `stop` to every radio before a suspend. It kills only the program it started, not its group: the Hamlib connector's guard and its `rigctl` must outlive it for a moment.
 2. **The Radio page from `can`** (medium), tried with `example/`, which has every part, and with copies of it that have one part less each.
 3. **Stop in the strip, Hold to talk** (small), after 2. The 250 ms repeats come from the main loop that draws, not from a thread.
-4. **Hamlib as a connector** (small): `hamlib/` takes the place of Dashboard's own Hamlib code. It needs the number of the radio in Hamlib's list and its cable as settings; a list to pick from, made from `rigctl -l`, would be kinder than a number to type.
+4. **Hamlib as a connector** (small): `hamlib/` takes the place of Dashboard's own Hamlib code. It needs the number of the radio in Hamlib's list and its cable as settings, and asks Dashboard to offer both as lists (`suggest` in its `connector.json`).
 5. **Tuning from every list** (medium): Dashboard knows its radios by fixed names. It would ask `can` and `hears` instead, so a connector's radio is a full one in "Who does what", antennas included.
 6. **Heard to map** (medium): `heard` into the ships, APRS stations and alarms, with source, age, certainty and test.
 7. **Positions** (small): `position` beside gpsd, under its `origin`. Not through gpsd, which would share it with others as if it were the tablet's.

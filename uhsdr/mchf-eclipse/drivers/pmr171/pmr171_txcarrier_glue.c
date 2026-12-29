@@ -68,6 +68,7 @@ static int txc_fmpl_itu, txc_fill_itu;
 static int32_t txc_fmpl_36;
 static int txc_tune_keyup;   /* tune-fm28: RadioManagement_Tune's key-up under way (Pmr171TxCarrier_TuneKeyUp) */
 
+int Pmr171Meters_VuRested(uint32_t hz);   /* pmr171_meters_glue.c */
 uint8_t pmr171_spur_tx;      /* spur-guard: EEPROM_PMR171_SPUR_TX, 0: 10 m and 6 m refused */
 
 /* vu-2m-drive: this board's V/UHF row at hz (its model and variant A, not the TX row's setting) for in's sound; NULL: none */
@@ -163,6 +164,14 @@ int Pmr171TxCarrier_NarrowFmByChip(uint32_t hz)
     return txc_fm_hi(&in);
 }
 
+/* vu-70fm-rest: with no ITU region picked the stock's PA word for the BK4819's own FM is another (txc_fm_pa36), whose watts nobody has
+ * read on 70 cm */
+static int plan_itu(void)
+{
+    const uint8_t plan = (uint8_t)Pmr171EepromCal_Plan();
+    return plan == EEPROMCAL_PLAN_ITU1 || plan == EEPROMCAL_PLAN_ITU2 || plan == EEPROMCAL_PLAN_ITU3;
+}
+
 /* Our settings as the stock's inputs. Defaults where ours has no counterpart: the TX IF
  * at the stock's reset value; FM from 28 MHz's PA and bandwidth words not known. */
 static int txc_fill(txc_in_t *in, uint32_t hz)
@@ -194,12 +203,11 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
      * (the stock's 100), then the power loop trims it per reading (Pmr171TxCarrier_Reading) */
     if (txc_fm_hi(in) && !in->tune)
     {
-        const uint8_t plan = Pmr171EepromCal_Plan();
         /* band-4m: from 60 MHz the drive's own index, which has 4 m on ITU 1; the same as BandIndex elsewhere */
         txc_fill_lvl = Pmr171EepromCal_FmPaLevel(hz >= 60000000u ? Pmr171EepromCal_TxBandIndex(hz, NULL)
                                                                  : Pmr171EepromCal_BandIndex(hz));
         txc_fill_b = v.b;
-        txc_fill_itu = plan == EEPROMCAL_PLAN_ITU1 || plan == EEPROMCAL_PLAN_ITU2 || plan == EEPROMCAL_PLAN_ITU3;
+        txc_fill_itu = plan_itu();
         in->pa36_fm_hi = txc_fm_pa36(txc_fill_lvl, TXC_FMPL_START, txc_fill_b, txc_fill_itu);
     }
     /* tx-review-5 finding 1: the exciter's mirror from the model table, and CLK2's offset by it
@@ -281,6 +289,13 @@ static uint8_t vu_no(const txc_in_t *in, uint32_t hz)
     {   /* vu-watts-3: a limit the user sets is never gone over */
         txr_vu_watt(limit_w, need_w);
         return (uint8_t)TXR_VU_WATT;
+    }
+    if (no == TXR_NONE && Pmr171TxSwitch_VuLeastW(hz) > 0.0f)
+    {   /* vu-70fm-rest: where the band is open: a region first, then the meter's rest, which comes by itself */
+        if (in->vu_path == TXC_VU_CHIP && !plan_itu())
+            return (uint8_t)TXR_NO_REGION;
+        if (!Pmr171Meters_VuRested(hz))
+            return (uint8_t)TXR_VU_REST;
     }
     return no;
 }

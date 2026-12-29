@@ -2,6 +2,8 @@
 // way Dashboard makes it (app/connector/src/page.rs is the real other end), with the demo radio behind it. The radio
 // answers as the connector lets it: page_rule's list of what the page may send, HELLO_ACK without what it may not use,
 // control from the start. The root wears Dashboard's words (data-look, data-units) before anything is drawn.
+// With window.doorWhole it is the connector on this computer's cable: near_rule, HELLO_ACK without SHUT and SHUT2, and a
+// change held back while a row that sends by itself is on.
 // LISTS, HAND, REMOTE_CAPS: page.rs and hub.rs. Model 1, board 0 is the pretended radio's: one we have no front panel for.
 'use strict';
 const door = () => {
@@ -11,9 +13,10 @@ const door = () => {
   const b64 = b => { let s = ''; for (const x of b) s += String.fromCharCode(x); return btoa(s); };
   const start = () => {
     const O = root.Oproto, R = root.OprotoDemo.DemoRadio;
-    const r = radio = new R({ model: 1, variant: 0 }); dec = new O.Decoder();
-    r.caps &= O.Cap.STATE | O.Cap.METERS | O.Cap.SPECTRUM | O.Cap.TEXT | O.Cap.MEMORIES | O.Cap.AUDIO | O.Cap.CHANNELS | O.Cap.FT8 | O.Cap.JS8;
-    r.caps |= O.Cap.AUDIO; r.caps2 = O.Cap2.HAND;
+    const whole = root.doorWhole, r = radio = new R(whole ? {} : { model: 1, variant: 0 }); dec = new O.Decoder();
+    if (whole) { for (const b of [2, 5, 11, 14, 18, 19, 28, 31]) if (Math.floor(r.caps / 2 ** b) % 2) r.caps -= 2 ** b; r.caps2 = (r.caps2 | O.Cap2.HAND | O.Cap2.WATTS) & ~0x48; }
+    else r.caps &= O.Cap.STATE | O.Cap.METERS | O.Cap.SPECTRUM | O.Cap.TEXT | O.Cap.MEMORIES | O.Cap.AUDIO | O.Cap.CHANNELS | O.Cap.FT8 | O.Cap.JS8;
+    if (!whole) { r.caps |= O.Cap.AUDIO; r.caps2 = O.Cap2.HAND; }
     const reply = r.reply;
     r.reply = function (type, seq, f) {
       if (type === O.T.HELLO_ACK) { f = Object.assign({}, f, { access: 2 }); setTimeout(() => { r.access = 2; }, 0); }
@@ -22,6 +25,18 @@ const door = () => {
     root.demoRadio = r;
     r.connect(b => say(b64(b)));
     setInterval(() => r.tick(performance.now()), 10);
+  };
+  // page.rs near_rule: what sends is refused, its stops are not; a change waits for a row left on. 0, or the refusal
+  const SELF = [4127, 16928, 16932, 16890, 16793];
+  const near = (O, f) => {
+    const T = O.T, p = f.payload, u16 = p[0] | p[1] << 8, set = [T.SET_STEP, T.SET_VALUE, T.SET_TEXT].includes(f.type);
+    if ([T.PTT, T.TUNER_CTL, T.FT8_SEND, T.JS8_SEND, T.SSTV_SEND, T.WSPR_CTL].includes(f.type)) return p[0] === 0 ? null : [O.Err.NOT_ON_LINK, 2];
+    if (f.type === T.TEXT_SEND) return p[1] === O.TS.CLEAR ? null : [O.Err.NOT_ON_LINK, 2];
+    if (f.type === T.KEY) return [O.Err.NOT_ON_LINK, 2];
+    if (set && SELF.concat(16822).includes(u16)) return f.type === T.SET_VALUE && !(p[2] | p[3] | p[4] | p[5]) ? null : [O.Err.NOT_ON_LINK, 2];
+    if (!set && ![T.STATE_SET, T.MEM_SET, T.CHAN_SET, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.JS8_CTL, T.VFO_CTL, T.SCAN_CTL, T.SAT_SET, T.SAT_CTL].includes(f.type)) return null;
+    const on = SELF.findIndex(i => { const m = radio.menu.find(x => x.item === i); return !!m && !!m.value; });
+    return on < 0 ? null : [O.Err.BUSY, 0xE8 + on];
   };
   // hub.rs remote_rule with sending off
   const may = (O, f) => {
@@ -38,10 +53,12 @@ const door = () => {
   };
   d.send = m => setTimeout(() => {
     const O = root.Oproto;
-    if (typeof m === 'object') { if (m.open) { if (!open) { open = true; start(); } say({ up: true, home: !!root.doorHome }); } return; }
+    if (typeof m === 'object') { if (m.open) { if (!open) { open = true; start(); } say({ up: true, home: !!root.doorHome, whole: !!root.doorWhole }); } return; }
     if (!open) return;
     for (const f of dec.feed(Uint8Array.from(atob(m), c => c.charCodeAt(0)), performance.now())) {
-      if (may(O, f)) radio.handle(f, performance.now());
+      const no = root.doorWhole && near(O, f);
+      if (no) radio.error(no[0], f.type, f.seq, no[1]);
+      else if (root.doorWhole || may(O, f)) radio.handle(f, performance.now());
       else radio.error(O.Err.NOT_ON_LINK, f.type, f.seq, 4);
     }
   }, 0);
@@ -76,14 +93,14 @@ exports.page = view => String.raw`(() => {
   if (now !== (away ? 'operate/receive' : view)) say('its address shows ' + now);
   const d = document.documentElement;
   if (d.scrollWidth > innerWidth + 1 || d.scrollHeight > innerHeight + 1) say('the page scrolls');
-  for (const e of document.querySelectorAll('button, select, input, textarea')) if (e.disabled && seen(e) && !e.matches('#sb-power, table.chans *')) say('a key that cannot work: ' + name(e));
+  for (const e of document.querySelectorAll('button, select, input, textarea')) if (e.disabled && seen(e) && !e.matches('#sb-power, table.chans *' + (window.doorWhole ? ', #pn-keys *, #ch-write, #ch-tools *, #set-search, #sweep-save, #tun-on' : ''))) say('a key that cannot work: ' + name(e));
   for (const e of document.querySelectorAll('input[type=file]')) if (seen(e.closest('label') || e)) say('a file is asked for: ' + name(e));
   for (const a of document.querySelectorAll('a[href^="#"]')) if (seen(a) && PmrNav.away(a.getAttribute('href').slice(1))) say('a way to a page that cannot work: ' + a.textContent);
   for (const e of document.querySelectorAll('.view:not([hidden]) button, .view:not([hidden]) select')) if (seen(e)) for (let p = e.parentElement; p && !p.matches('.col'); p = p.parentElement) {
     const o = getComputedStyle(p).overflowY; if (o === 'auto' || o === 'scroll') break;
     const r = e.getBoundingClientRect(), b = p.getBoundingClientRect(); if (o === 'hidden' && (r.top < b.top - 1 || r.bottom > b.bottom + 1)) { say('cut off: ' + name(e)); break; }
   }
-  if (q('#dash-ctl').textContent !== 'Listen and tune') say('the control key says ' + q('#dash-ctl').textContent);
+  if (q('#dash-ctl').textContent !== (window.doorWhole ? 'You have control' : 'Listen and tune')) say('the control key says ' + q('#dash-ctl').textContent);
   if (now === 'operate/receive') {
     const w = q('#waterfall').getBoundingClientRect(), s = q('.scope-col').getBoundingClientRect();
     if (w.width < innerWidth - 2) say('the waterfall is ' + n(w.width) + ' of ' + innerWidth + ' wide');
@@ -91,6 +108,32 @@ exports.page = view => String.raw`(() => {
   }
   for (const t of document.querySelectorAll('.m-tray')) if (seen(t)) { const y = [...t.children].filter(seen).map(e => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; }); if (Math.max(...y) - Math.min(...y) > 12) say('the tools take two rows'); }
   for (const m of document.querySelectorAll('.ft8-mk.t, .js8-mk')) if (seen(m)) { const c = getComputedStyle(m).borderLeftColor.match(/[\d.]+/g).map(Number); if (c[0] > 150 && c[0] > 1.6 * c[1] && c[0] > 1.6 * c[2]) say('a red mark while nothing is sent'); }
+  return out;
+})()`;
+
+// On the cable: the menu's pages, channels to change, and a change held back by a row left on, with the key that turns it off.
+exports.cable = String.raw`(async () => {
+  const out = [], $ = id => document.getElementById(id), later = () => new Promise(r => setTimeout(r, 150)), r = window.demoRadio, seen = e => e.checkVisibility();
+  const tiles = [...document.querySelectorAll('.menu-tile')];
+  if (tiles.length !== 12 || tiles.some(t => PmrNav.away(t.dataset.addr))) out.push('the menu has ' + tiles.map(t => t.textContent).join(', '));
+  for (const [view, ids] of [['operate/receive', []], ['operate/satellites', ['sats']], ['operate/panel', ['pn-keys']], ['digital/pictures', ['pic']], ['digital/ft8', ['ft8-mode', 'ft8-clock', 'ft8-call', 'ft8-station-set']],
+    ['digital/js8', ['js8-mode', 'js8-set']], ['settings/radio', ['set-read']], ['radio/gps', ['gps']], ['radio/sweep', ['sweep']], ['channels/channels', ['ch-write', 'ch-world-open']]]) {
+    location.hash = '#' + view; await later();
+    for (const id of ids) if (!seen($(id))) out.push(id + ' does not show');
+    for (const s of ['.picd-send', '#kbd-form', '#cw-form', '#ft8-enable', '#ft8-msgs', '#face', '#ptt:not(.on)']) for (const e of document.querySelectorAll(s)) if (seen(e)) out.push(view + ' offers a sending: ' + s);
+  }
+  if (!document.querySelector('#ch-table tbody tr')) { $('ch-read').click(); for (let i = 0; i < 80 && !document.querySelector('#ch-table tbody tr'); i++) await later(); }
+  if (![...document.querySelectorAll('#ch-table tbody tr:first-child input')].some(e => seen(e) && !e.disabled)) out.push('the channels take no change');
+  location.hash = '#operate/receive'; await later();
+  const row = r.menu.find(m => m.item === 4127), hz = r.state ? r.state.rx_hz : 0; row.value = 1;
+  $('up').click(); for (let i = 0; i < 10 && $('left-on').hidden; i++) await later();
+  if (!seen($('left-on')) || !/CW beacon/.test($('left-on-say').textContent)) out.push('nothing says that the CW beacon is on');
+  const b = $('left-on').getBoundingClientRect(), foot = document.querySelector('.dash-foot').getBoundingClientRect();
+  if (b.right > innerWidth + 1 || b.bottom > foot.top + 1) out.push('the line about the beacon stands on the bar');
+  $('left-on-off').click(); for (let i = 0; i < 10 && row.value; i++) await later();
+  if (row.value) out.push('Turn it off leaves the CW beacon on');
+  await later(); $('left-on-close').click(); await later();
+  if (seen($('left-on'))) out.push('the line about the beacon does not close');
   return out;
 })()`;
 

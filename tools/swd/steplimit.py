@@ -8,6 +8,7 @@ takes the next measured step's; a band not measured, V/UHF too, takes the highes
 """
 
 RAW_MARGIN_W, SHOWN_MARGIN_W, TIMES = 0.10, 1.0, 2.0
+TEST_W = 6.0                     # test_step: under swr_rule's SHORT_MOST_W with room for another day's reading
 STEPS = 25                       # measured; steps 26-30 take step 25's
 BANDS = (("160 m", 1800000, 2000000), ("80 m", 3500000, 4000000), ("40 m", 7000000, 7300000),
          ("20 m", 14000000, 14350000), ("17 m", 18068000, 18168000))
@@ -44,6 +45,12 @@ def limits(hz, step):
     raw, own = (max(_at(t[n], step) for n in names) for t in (RAW_W, OWNER_W))
     return (TIMES * raw + RAW_MARGIN_W, TIMES * own + SHOWN_MARGIN_W,
             name or "the highest of the bands measured, this one is not")
+
+
+def test_step(hz):
+    """The highest step a key-up may use before its SWR has been read: up to it the owner's meter read under TEST_W."""
+    names = [n for n, lo, hi in BANDS if lo <= hz <= hi] or [n for n, _lo, _hi in BANDS]
+    return max(s for s in range(1, STEPS + 1) if all(_at(OWNER_W[n], s) < TEST_W for n in names))
 
 
 def over(hz, step, peak_mw=None, scale=0, shown_w=None):

@@ -221,7 +221,7 @@ const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE, t::WSPR_STATE, t::SUB
 const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::IQ, t::PTT_STATE, t::PONG];
 
 /// The frame only stops something: a first byte 0 of `STOPS`, or a text's plain clear for one of its five targets.
-fn is_stop(ty: u8, p: &[u8]) -> bool {
+pub fn is_stop(ty: u8, p: &[u8]) -> bool {
     if ty == t::TEXT_SEND {
         return matches!(p, [1..=5, TEXT_CLEAR]);
     }
@@ -1701,6 +1701,11 @@ impl Hub {
             g.ask_rows((self.clock)());
         }
     }
+
+    /// `in_the_way` for Dashboard's page on this computer's own cable, which changes nothing then either: ERROR 7's detail.
+    /// Its hub is told `share(true)`, so that the rows are asked for.
+    #[allow(dead_code)] // the connector's
+    pub fn in_way(&self) -> Option<u8> { lock(&self.inner).in_the_way((self.clock)()) }
 
     /// How many programs are connected to rigctld: with one there, a paired device gets no control.
     pub fn programs(&self, n: usize) { lock(&self.inner).programs = n; }

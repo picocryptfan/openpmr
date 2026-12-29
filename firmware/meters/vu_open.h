@@ -36,7 +36,7 @@ _Static_assert(PMR171_VU_OPEN >= 0 && PMR171_VU_OPEN <= 7, "PMR171_VU_OPEN: 0 to
     X(VU_70_FM, VU70_CHIP_REV_LINE, 0.0f, "row 13", 0) \
     X(VU_70_FM, VU70_CHIP_LEAST_W, 3.0f, "row 13, worked out", 0) \
     X(VU_70_FM, VU70_HZ_CHIP, 432000000u, "row 42", 0) \
-    X(VU_70_FM, VU70_HOLD, 0u, "row 42", 0) \
+    X(VU_70_FM, VU70_HOLD, 0u, "row 46", 1) \
     X(VU_70_FM, VU70_EDGE_W, 0.0f, "row 42, level 0 at VU70_HZ_CHIP", 0) \
     X(VU_70_FM, VU70_EDGE_HZ, 0u, "row 42, the frequency of VU70_EDGE_W", 0) \
     X(VU_2M_SB, VU2M_REV_LINE, 0.0f, "row 14", 0) \
@@ -68,9 +68,9 @@ _Static_assert(PMR171_VU_OPEN >= 0 && PMR171_VU_OPEN <= 7, "PMR171_VU_OPEN: 0 to
  * row of narrow FM is under its least */
 #define VU_STRAYS(X) \
     X(VU_70_FM, VU70_FM_EDGE_DBM, VU70_EDGE_W, VU70_FM_STOCK_DBM, "row 42, at VU70_HZ_CHIP itself") \
-    X(VU_70_FM, VU70_FM_LOW_DBM, 4.85f, VU70_FM_STOCK_DBM, "row 42, above it, up to 440 MHz") \
+    X(VU_70_FM, VU70_FM_LOW_DBM, 3.50f, VU70_FM_STOCK_DBM, "row 42, 440.000") \
     X(VU_70_FM, VU70_FM_446_DBM, 3.95f, VU70_FM_STOCK_DBM, "row 3, 446.000") \
-    X(VU_70_FM, VU70_FM_449_DBM, VU70_CHIP_LEAST_W, VU70_FM_STOCK_DBM, "row 42, 449.990") \
+    X(VU_70_FM, VU70_FM_449_DBM, 2.92f, VU70_FM_STOCK_DBM, "row 45, 449.990") \
     X(VU_2M_SB, VU2M_SB_WEAK_DBM, 0.32f, VU2M_SB_STOCK_DBM, "the three key-ups asked after row 42, 146.520") \
     X(VU_2M_SB, VU2M_SB_1W_DBM, 1.18f, VU2M_SB_STOCK_DBM, "row 27, 146.520") \
     X(VU_2M_SB, VU2M_SB_3W_DBM, 2.99f, VU2M_SB_STOCK_DBM, "28 Dec 2026, 146.520") \

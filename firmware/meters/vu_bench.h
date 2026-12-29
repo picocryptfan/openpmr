@@ -58,24 +58,26 @@
 #define VU70_HZ_C     449990000u    /* 449.990 */
 #define VU70_HZ_END   450000000u
 /* vu-last-mends: narrow FM from the microphone keys by the BK4819's own FM from here up, by the IF path under it.  Its lowest level
- * gives 5.45 W at 430.010 (row 12), over the band's 5 W top, and 2.13 W at 446.000.  WORKED OUT, not read: by a straight line in log
- * watts between those two it gives 4.85 W here, and 5.97 W, under the 6 W stop, on a radio or a supply that gives 1.23 times the
- * watts (the stock's FM at 13.8 V over 12.0 V).  Level 0 read at 432 and 435 MHz moves this line or ends it */
+ * falls up the band (row 42, 28 Dec 2026, 12.0 V): 5.27 W at 432.010, 5.12 at 433.000, 4.763 at 435.000, 3.50 at 440.000.  435.000 is the
+ * lowest of them where 1.23 times the watts (the stock's FM at 13.8 V over 12.0 V) stays under the 6 W stop: 5.86 W; read there at 13.8 V,
+ * 5.36.  433.000 needs a higher limit first */
 #ifndef VU70_HZ_CHIP
-#define VU70_HZ_CHIP 432000000u
+#define VU70_HZ_CHIP 435000000u
 #endif
 /* The BK4819's own narrow FM (chip) there.  Reflected's counts a watt: not read, so refused (59); the least watts, worked out from it.
- * VU70_HOLD 1: txc_vu_next stays on a level under the least when the next would pass the band's 5 W top (by the line above, level 0 just
- * over 440 MHz gives a little under 3 W, and level 1 then up to 5.4).  Level 0 at 432.010, 433, 435 and 440 MHz (row 42) decides it */
+ * VU70_HOLD 1: txc_vu_next stays on a level under the least when the next would pass the band's 5 W top.  0, confirmed by row 46 (28 Dec 2026):
+ * at 442.000, about where level 0 falls under 3 W, level 1 gives 4.695 W (r46/r46_pa01_ramp.csv, one key-up), and 1.23 times that is under 6 W */
 /* the analyzer's watts at level 0 at VU70_HZ_CHIP itself: the least the radio can send there.  1.23 times it, a supply of 13.8 V, must stay
- * under the 6 W stop, or the build stops: with the edge moved, read it again */
+ * under the 6 W stop, or the build stops: with the edge moved, read it again.  Row 42 */
 #ifndef VU70_EDGE_W
-#define VU70_EDGE_W 0.0f
+#define VU70_EDGE_W 4.763f
 #endif
 /* and the frequency it was read at, in digits, with VU70_FM_EDGE_DBM: the build stops unless that is VU70_HZ_CHIP, so the edge doesn't move alone */
 #ifndef VU70_EDGE_HZ
-#define VU70_EDGE_HZ 0u
+#define VU70_EDGE_HZ 435000000u
 #endif
+/* These two are what bit 1 still waits on: row 13.  The least is 63 over the counts a watt, and a tenth more: 30 counts give 2.31 W.  Over 2.92 W
+ * (under 23.7 counts) level 0 and level 1 are both too little at 449.990: then VU70_FM_449_DBM is level 2's (-15.9 dBm, 5.02 W in vu_open.h) */
 #ifndef VU70_CHIP_REV_LINE
 #define VU70_CHIP_REV_LINE 0.0f
 #endif
@@ -137,13 +139,13 @@
 #define VU70_FM_446_DBM (-17.1f)     /* 2nd harmonic, level 1 */
 #endif
 #ifndef VU70_FM_EDGE_DBM
-#define VU70_FM_EDGE_DBM VU_NOT_READ
+#define VU70_FM_EDGE_DBM (-15.4f)     /* 2nd harmonic, 435.000, level 0; the sweep's file isn't named in the bench's message */
 #endif
 #ifndef VU70_FM_LOW_DBM
-#define VU70_FM_LOW_DBM VU_NOT_READ
+#define VU70_FM_LOW_DBM (-20.1f)     /* 2nd harmonic, 440.000, level 0; nor is this one's */
 #endif
 #ifndef VU70_FM_449_DBM
-#define VU70_FM_449_DBM VU_NOT_READ
+#define VU70_FM_449_DBM (-19.6f)     /* 2nd harmonic, 449.990, level 1, where a least of 1.5 to 2.92 W settles: r45/r45_pa01_ramp.csv */
 #endif
 #ifndef VU2M_SB_STOCK_DBM
 #define VU2M_SB_STOCK_DBM 4.8f     /* dial less twice the IF, 146.520 USB: the highest of 16 sweeps */

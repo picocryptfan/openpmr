@@ -99,6 +99,24 @@ done
 [ "$(grep -c '^ *X(VU_[A-Z0-9_]*, [A-Z0-9_]*_DBM, ' meters/vu_open.h)" = "$s" ] || no "vu_open.h lists another stray signal: put it here too"
 echo "vu waits: $n numbers and $s stray signals each stop their step alone, and so do $wrong wrong numbers"
 
+# bit 1 as the file stands: refused, for row 13's two alone (and the stray signal at 449.990, read at 2.92 W, as long as the least stands at 3).  With them
+# made up, and nothing else, it builds, and keys on what the bench has read; a least over 2.92 W stops at that stray signal again
+own1() { $cc -DPMR171_VU_OPEN=1 "$@" -c txcarrier/txcarrier.c -o "$dir/o" 2>"$dir/err"; }
+waits1() { sed -n 's/.*static assertion failed: "\([A-Z0-9_]*\).*/\1/p' "$dir/err" | sort -u | tr '\n' ' '; }
+if grep -q '^#define VU70_CHIP_REV_LINE 0\.0f$' meters/vu_bench.h; then
+    if own1; then no "bit 1 builds without row 13"; fi
+    [ "$(waits1)" = "VU70_CHIP_LEAST_W VU70_CHIP_REV_LINE VU70_FM_449_DBM " ] || no "bit 1 on the file's own numbers waits for $(waits1)"
+    if own1 -DVU70_CHIP_REV_LINE=30.0f; then no "bit 1 builds without the least watts"; fi
+    [ "$(waits1)" = "VU70_CHIP_LEAST_W VU70_FM_449_DBM " ] || no "bit 1 with row 13's counts alone waits for $(waits1)"
+fi
+for e in 40.4f:2.1f 30.0f:2.31f 23.8f:2.92f; do
+    # shellcheck disable=SC2046,SC2086
+    $cc -DPMR171_VU_OPEN=1 -DVU70_CHIP_REV_LINE=${e%:*} -DVU70_CHIP_LEAST_W=${e#*:} $(printf '%s\n' $src | sort -u) -o "$dir/own" -lm || no "bit 1 with a made-up row 13, $e: doesn't build"
+    timeout 300 "$dir/own" || no "bit 1 with a made-up row 13, $e"
+done
+if own1 -DVU70_CHIP_REV_LINE=23.0f -DVU70_CHIP_LEAST_W=3.01f; then no "bit 1 with a least over 449.990's watts builds"; fi
+[ "$(waits1)" = "VU70_FM_449_DBM " ] || no "bit 1 with a least over 449.990's watts: stopped by $(waits1)"
+
 for o in 1 2 4; do
     if $cc -DPMR171_VU_OPEN=$o -c txcarrier/txcarrier.c -o "$dir/o" 2>"$dir/err"; then
         # shellcheck disable=SC2046,SC2086

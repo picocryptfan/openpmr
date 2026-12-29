@@ -18,6 +18,7 @@
 #include <string.h>
 #include "txswitch.h"
 #include "eepromcal.h"
+#include "vu_open.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -56,6 +57,7 @@ static uint32_t fnv(uint32_t h, const txsw_op_t *o, unsigned n)
     return (h ^ n) * 16777619u;
 }
 
+#define V70 ((PMR171_VU_OPEN & (VU_70_FM | VU_70_SB)) != 0)
 static const uint32_t hzs[] = { 1900000u, 3600000u, 5350000u, 7100000u, 10120000u, 14200000u, 18100000u,
                                 21200000u, 24900000u, 28500000u, 50100000u, 145000000u, 435000000u };
 #define NHZ (sizeof hzs / sizeof hzs[0])
@@ -116,7 +118,8 @@ int main(int argc, char **argv)
                 cases++;
             }
     /* taken with firmware/txswitch as at main 30fd2657 (unchanged by this job) */
-    const uint32_t pinned = 0x9dfa5581u;   /* vu-exp2: exp 2 bit 4 low (0x0806e0f0-0x0806e0f6); keyup-exp-3 0x89796fb1
+    /* vu-70fm-open: with 70 cm's bit of the switch on, 435 MHz has its lists too (keyup_ops_recorded.h); the rest is as it was */
+    const uint32_t pinned = V70 ? 0x0f17e011u : 0x9dfa5581u;   /* vu-exp2: exp 2 bit 4 low (0x0806e0f0-0x0806e0f6); keyup-exp-3 0x89796fb1
                                               (exp 6 bit 12, 0x0805cc0c, 0x0805cc5c); keyup-exp-2 0x968fdac1 */
     printf("keyup ops: %u lists compared, %u cases hashed, %u DAC writes, hash 0x%08lx\n", compared, cases, dacs, (unsigned long)h);
     CHECK(compared == 2u * NHZ, "%u lists compared", compared);

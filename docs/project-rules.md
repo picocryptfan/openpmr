@@ -14,6 +14,7 @@ Rules of the project that only some tasks need, moved word for word from `CLAUDE
 - "Stock" means Guohetec's firmware, never UHSDR's (@picocryptfan, 8 Dec 2026). The stock may itself be broken (8 Dec 2026: "We also have to assume stock can potentially be broken. It's not known to be well built."): what we take from it is checked against measurement and guarded by our own protections. The tuner copies the stock in every behaviour and setting: "We do what stock did. For all tuner preferences and settings."
 - Meeting the stock is the bar for a release, not the end of the work (@picocryptfan, 28 Dec 2026: "just because it meets stock for release doesn't mean its not a priority to fix the emissions problem or any problem if possible"): what is still wrong then, stray signals first, stays a priority, mended in software where that can be done.
 - Unknown hardware is investigated (@picocryptfan, 8 Dec 2026: "If there is hardware or interactions we don't know anything about it must be investigated"): every chip, pin, bus or interaction not yet known goes on `docs/hardware-unknowns.md` with how it will be found out, and gets its job.
+- Linux first (@picocryptfan, 29 Dec 2026: "we are Linux first. So don't hold up Linux because of windows stuff"): what is ready and tested on Linux goes out for Linux. What is missing or untried on Windows is named, and follows.
 
 ## Each new version on GitHub
 

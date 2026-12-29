@@ -54,9 +54,9 @@ test('the strip says a side once, and steps as steps', () => {
 test('control that cannot send is called Listen and tune', () => {
   const app = read('app.js'), at = app.indexOf('if (access === O.Access.CONTROL) {\n      const sends = session.has(O.Cap.PTT);');
   assert.ok(at > 0);
-  const part = app.slice(at, app.indexOf('\n    }\n', at) + 7), run = (caps, inDash) => {
+  const part = app.slice(at, app.indexOf('\n    }\n', at) + 7), run = (caps, inDash, whole) => {
     const el = {}, $ = id => (el[id] = el[id] || {}), ui = new Proxy({}, { get: (_, id) => $(id) });
-    vm.runInNewContext(part, { access: 2, O: { Access: { CONTROL: 2 }, Cap: { PTT: 4 } }, session: { has: c => !!(caps & c) }, $, ui, inDash, LATER: 'later' });
+    vm.runInNewContext(part, { access: 2, O: { Access: { CONTROL: 2 }, Cap: { PTT: 4 } }, session: { has: c => !!(caps & c) }, $, ui, inDash, wholeDash: () => !!whole, LATER: 'later' });
     return el;
   };
   assert.equal(run(4, false)['dash-ctl'].textContent, 'You have control');
@@ -67,6 +67,10 @@ test('control that cannot send is called Listen and tune', () => {
     assert.match(el['access-text'].textContent, /can’t transmit/);
     assert.doesNotMatch(el['ptt-why'].textContent, /control/);
   }
+  const cable = run(0, true, true);   // there with the radio on the cable: all but what sends
+  assert.equal(cable['dash-ctl'].textContent, 'You have control');
+  assert.match(cable['access-text'].textContent, /everything here but what transmits/);
+  assert.equal(cable['ptt-why'].textContent, 'later');
 });
 
 test('a transmit mark is ink and dashed while quiet, and red only with its slot on the air', () => {

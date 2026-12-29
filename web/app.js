@@ -32,6 +32,7 @@
   // Inside Dashboard its connector has the radio (link.js, PageTransport): the page connects by itself, and again whenever
   // the radio, the line or the connector was gone. It can't send from there yet.
   const inDash = PageTransport.supported(), LATER = 'Transmit from here comes later.';
+  const wholeDash = () => inDash && !!(session && session.t.whole);   // on the cable: all but what sends
   if (inDash) document.documentElement.classList.add('in-dash');
   if (!inDash && !native && !SerialTransport.supported()) {
     ui['no-serial'].hidden = false;
@@ -161,6 +162,7 @@
       } else if (inDash) {
         transport = new PageTransport();
         transport.onWait = transport.onSay = say;
+        transport.onWhole = w => { document.documentElement.classList.toggle('dash-whole', w); $('sweep').hidden = !w; window.PmrNav.dash(w); };
         lastPort = transport.port;
         demo = null;
       } else if (native) {
@@ -195,6 +197,7 @@
       .on('hop', showSecure)
       .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
       .on('error', cwRefused)
+      .on('left', showLeft)
       .on('error', controlRefused)
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
       .on('held', ({ text }) => {   // cat-unkey-3: the page asks again by itself; Disconnect stops that
@@ -245,7 +248,7 @@
         if (stopNext && session) stopNext = !await session.stopOther().catch(() => false);
       }
       if (session) await session.close().catch(() => {});
-      const msg = ((e && e.message) || String(e)) + (useDemo || transport.far || (e && e.detail === O.WHY_CAT_KEYED) ? '' : ' Check that the radio runs our firmware with the open protocol.');
+      const msg = ((e && e.message) || String(e)) + (useDemo || transport.held || transport.far || (e && e.detail === O.WHY_CAT_KEYED) ? '' : ' Check that the radio runs our firmware with the open protocol.');
       if (opts.quiet) { quietWhy = msg; quietOver = !!(e && e.over); } else say(msg);
     }
   }
@@ -297,12 +300,13 @@
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   let quietOver = false; // it said that there is no point in trying again (a radio at home)
   window.pmrApp = { reconnect, session: () => session, why: () => quietWhy, connectTo: port => take(() => { R.free(); return connect(false, port); }),
-    far: () => !!(session && session.t.far), inDash: () => inDash };
+    far: () => !!(session && session.t.far), inDash: () => inDash, wholeDash };
   function closed(why) {
     txHub.lost();   // a stop sent and not confirmed: the ends the close brings don't confirm it
     for (const id of ['ptt', 'tune']) txHub.report(id, false);
     txHub.unkeyed();   // no more TX_STATE: Keyed elsewhere ends, and an end held for the radio to unkey goes through
-    const farWhy = session && session.t.far ? session.t.why : '';
+    const farWhy = session && (session.t.far || inDash) ? session.t.why : '';
+    showLeft(null);
     if (window.pmrHome) window.pmrHome.count(null);
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin asks for it again
     const again = why === 'lost' && !hush && !demo && R.findable(lastPort);   // app-replug: back by itself when the radio is back
@@ -381,6 +385,27 @@
     window.pmrHome.count(null);
     ui['access-text'].textContent = session.refusal(f.about_type, f).message;
   }
+  // Inside Dashboard on the cable: a change held back because something was left on that may send by itself. One line says
+  // which, with the key that turns it off; it goes when that is done, at its Close, or with the radio.
+  let left = null, leftTimer = 0;
+  function showLeft(l) {
+    clearTimeout(leftTimer); left = l;
+    $('left-on').hidden = !l;
+    if (!l) return;
+    $('left-on-say').textContent = l.text;
+    $('left-on-off').textContent = l.key || ''; $('left-on-off').hidden = !l.key;
+    if (!l.key) leftTimer = setTimeout(() => showLeft(null), 8000);
+  }
+  $('left-on-close').onclick = () => showLeft(null);
+  $('left-on-off').onclick = async () => {
+    const l = left, s = session;
+    if (!l || !s) return;
+    try {
+      if (l.stop) { if (!s.stopAny()) throw new Error('No stop went out: stop it at the radio.'); }
+      else await s.request(O.T.SET_VALUE, { item: l.item, value: 0 }, [O.T.SETTING]);
+      if (s === session) showLeft({ text: l.done });
+    } catch (e) { if (s === session) showLeft(Object.assign({}, l, { text: 'Not turned off: ' + (e.message || e) })); }
+  };
   // look-build-3: with control and nothing wrong, the note on control takes no room: "You have control" in the strip on
   // top opens it, with its keys. Any other access shows the note by itself, as before.
   // S.dock (strip.js) marks the page held.
@@ -399,10 +424,10 @@
       : 'Waiting for the radio to accept. Answer the prompt on the radio’s own screen.';
     if (access === O.Access.CONTROL) {
       const sends = session.has(O.Cap.PTT);   // a page that may only listen and tune says so, and nothing about control
-      $('dash-ctl').textContent = sends ? 'You have control' : 'Listen and tune';
+      $('dash-ctl').textContent = sends || wholeDash() ? 'You have control' : 'Listen and tune';
       ui['ptt-why'].textContent = inDash ? LATER : sends ? 'You have control.' : 'Listen and tune.';
       ui.giveback.hidden = false; ui.access.hidden = false;
-      ui['access-text'].textContent = sends ? 'You have control of the radio.' : 'You can listen and tune here. This page can’t transmit.';
+      ui['access-text'].textContent = sends ? 'You have control of the radio.' : wholeDash() ? 'You can change everything here but what transmits: that is started at the radio or in the OpenPMR app.' : 'You can listen and tune here. This page can’t transmit.';
     }
     if (access !== O.Access.CONTROL) { releasePtt(); cwStop(); }
     if (session && session.t.far) window.pmrHome.count({ access, reason, wait });
@@ -909,7 +934,7 @@
     if (k === 'tx_tone' || k === 'rx_tone') return toneText(c[k]);
     return C.dcs(c[k]);
   }
-  function field(el, k, i) { el.dataset.k = k; el.disabled = inDash || !full(); el.setAttribute('aria-label', HEAD[k] + ' of channel ' + i); return el; }
+  function field(el, k, i) { el.dataset.k = k; el.disabled = (inDash && !wholeDash()) || !full(); el.setAttribute('aria-label', HEAD[k] + ' of channel ' + i); return el; }
   function rowOf(c, changed) {
     const tr = document.createElement('tr'), i = c.index;
     tr.dataset.i = i;
@@ -962,7 +987,7 @@
     chRadio = { model: ack.model, variant: ack.variant };
     const chans = session.has(O.Cap.CHANNELS), mems = session.has(O.Cap.MEMORIES);
     ch.read.disabled = !chans && !mems;
-    chSay(chans ? inDash ? 'Read the channels to see them here. They are changed at the radio or in the OpenPMR app.' : 'Read the channels to see and edit them here. Writing to the radio needs control.'
+    chSay(chans ? inDash && !wholeDash() ? 'Read the channels to see them here. They are changed at the radio or in the OpenPMR app.' : 'Read the channels to see and edit them here. Writing to the radio needs control.'
       : mems ? 'This radio’s firmware has no channel messages (protocol 1.1, capability bit 9): you can read its memories and export them as CSV, nothing more.'
         : 'This radio’s firmware has neither channel nor memory messages, so there is nothing to read.');
   }
@@ -975,7 +1000,7 @@
       ch['bulk-k'].querySelector('option[value="power"]').textContent = C.bulkPowerLabel(chInfo, O.stepTop(state, false));
       chShow();
       const used = chWork.filter(C.inUse).length;
-      chSay(inDash ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. They are changed at the radio or in the OpenPMR app.' : full() ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. Edit in the table; Write changes sends only what changed.'
+      chSay(inDash && !wholeDash() ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. They are changed at the radio or in the OpenPMR app.' : full() ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. Edit in the table; Write changes sends only what changed.'
         : 'Read ' + chWork.length + ' memories, ' + used + ' in use. This radio’s firmware has no channel messages (protocol 1.1, capability bit 9), so this page can only export them as CSV.');
     } catch (e) { chSay('Could not read the channels: ' + e.message); }
     ch.read.disabled = !(session && session.connected);

@@ -35,6 +35,7 @@ void Pmr171Meters_PwrRestart(void);
 int Pmr171Meters_SwrLive(void);
 /* fix-134-1: the V/UHF watt factor is not known (meters_vu_uncal) */
 extern volatile uint32_t pmr171_meter_results;   /* forward and reflected results so far, one about every 50 ms */
+int Pmr171Meters_VuRested(uint32_t hz);   /* vu-70fm-rest: 1 when this radio's own rest is read on hz's V/UHF band */
 int Pmr171Meters_VuKnown(uint32_t hz);   /* vu-drive: 1 when both detectors' watts are measured at hz, above 60 MHz, on this board */
 int Pmr171Meters_VuUncal(void);
 int Pmr171Meters_VuRowOn(void);    /* vu-2m-mend: the power results are a V/UHF row's own watts */

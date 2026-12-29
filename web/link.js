@@ -64,6 +64,19 @@
     0xE6: "The computer at home is updating the radio's firmware. Wait until it is done.",
     0xE8: row('The CW beacon'), 0xE9: row('The APRS beacon'), 0xEA: row('The KISS TNC'), 0xEB: row('VOX'), 0xEC: row('PTT by USB RTS') };
 
+  // The same inside Dashboard on the cable, where the page may change everything but what sends: what was left on, in one
+  // line, and what turns it off: a row of the menu, or every stop there is. null: the refusal is about something else.
+  const ON = [[4127, 'The CW beacon is'], [16928, 'The APRS beacon is'], [16932, 'The KISS TNC is'], [16890, 'VOX is'], [16793, 'PTT by USB RTS is']];
+  const BY_ITSELF = ON.map(r => r[0]).concat(16822);   // and RS-232 CAT: from there these may be turned off, not on (page.rs near_rule)
+  function leftOn(f) {
+    if (!f || f.code !== O.Err.BUSY) return null;
+    const r = ON[f.detail - 0xE8];
+    if (r) return { text: r[1] + ' on and may transmit by itself, so nothing was changed.', key: 'Turn it off', item: r[0], done: r[1] + ' off. Make your change again.' };
+    if (f.detail === 0xE5) return { text: 'The radio is sending, or a send waits for its time, so nothing was changed.', key: 'Stop it', stop: true, done: 'Stop sent. Make your change again.' };
+    if (f.detail === 0xE4) return { text: 'Not known yet whether the radio is set to send by itself, so nothing was changed. Try again in a few seconds.' };
+    return f.detail === 0xE6 ? { text: 'The radio\'s firmware is being updated, so nothing was changed. Wait until it is done.' } : null;
+  }
+
   class Session extends Emitter {
     constructor(transport, opts) {
       super();
@@ -265,6 +278,9 @@
     }
     refusal(type, f) {
       const near = this.t.near;   // inside Dashboard, with the radio on this computer's cable
+      const left = this.t.whole && leftOn(f);
+      if (left) return Object.assign(new O.OprotoError(f.code, left.text), { detail: f.detail, why: left.text });
+      if (this.t.whole && f.code === O.Err.NOT_ON_LINK) return Object.assign(new O.OprotoError(f.code, NOT_HERE), { detail: f.detail, why: NOT_HERE });
       if (near && f.code === O.Err.NOT_ON_LINK) return Object.assign(new O.OprotoError(f.code, HERE), { detail: f.detail });
       if (near && f.code === O.Err.BUSY && AT_HOME[f.detail]) return Object.assign(new O.OprotoError(f.code, AT_HOME[f.detail].replace(/ at home/g, '')), { detail: f.detail });
       if (this.t.far && f.code === O.Err.NOT_ON_LINK) {   // the app at home said it, not the radio
@@ -291,6 +307,8 @@
       for (const fr of this.dec.feed(bytes, this.now())) {
         let f;
         try { f = O.decodePayload(fr.type, fr.payload); } catch (e) { continue; } // unknown or unreadable: ignored (§7)
+        const left = this.t.whole && fr.type === T.ERROR && leftOn(f);
+        if (left) this.emit('left', left);
         const a = this.aside.get(fr.seq);
         if (a && a.replies.includes(fr.type)) { a.resolve(f); if (fr.type === T.SETTING) this.emit('setting', f); }   // as a request's below
         else if (a && fr.type === T.ERROR && f.about_seq === fr.seq && f.about_type === a.type) { a.reject(this.refusal(a.type, f)); continue; }
@@ -414,11 +432,16 @@
     pttOff() { return this.keep.release(); }
     // Another program's stop: PTT off goes out even with no key-up held here, as VOX may be what it means to stop.
     // Over the line to a radio at home a stop is the one thing about sending that goes through (app/link/src/hub.rs remote_rule).
-    pttStop() { return this.pttOff() || (this.connected && (this.has(O.Cap.PTT) || !!this.t.far) && this.send(T.PTT, { on: 0 }) >= 0); }
+    pttStop() { return this.pttOff() || (this.connected && (this.has(O.Cap.PTT) || !!this.t.far || !!this.t.held) && this.send(T.PTT, { on: 0 }) >= 0); }
     // The stops any link may send for what this page didn't start: PTT off ends an APRS frame, VOX's TX and a tune; the
     // text clears end any link's text, the CW beacon and A-CALL's run (3 is RTTY too). Never a key-up. True when one went.
     stopAny() {
       let sent = !!this.pttStop();
+      if (this.connected && this.t && this.t.whole) {   // HELLO_ACK names no sending there, but every stop goes through
+        for (const [type, f] of [[T.FT8_SEND, { action: 0, parity: 0, hz: 0, text: '' }], [T.JS8_SEND, { action: 0, value: 0, text: '' }], [T.SSTV_SEND, { action: 0, mode: 0 }],
+          [T.WSPR_CTL, { action: 0, every: 0, hours: 0, dw: 0, tone: 0 }], ...[1, 2, 3, 4, 5].map(target => [T.TEXT_SEND, { target, flags: O.TS.CLEAR, text: '' }])]) sent = this.send(type, f) >= 0 || sent;
+        return sent;
+      }
       if (this.connected && this.has(O.Cap.TEXT_SEND)) for (const target of this.has2(O.Cap2.HELL) ? [1, 3, 4, 5] : [1, 3, 4]) sent = this.send(T.TEXT_SEND, { target, flags: O.TS.CLEAR, text: '' }) >= 0 || sent;
       return sent;
     }
@@ -594,13 +617,16 @@
   // there is a radio; onWait gets the reason meanwhile, onSay what the connector has to say. PING every 2 s (pttTick) is
   // answered by the connector, so silence means that it is gone, and a new one says at the next PING that it is new.
   const HERE = 'Not available inside Dashboard: here the radio can be listened to and tuned.';
+  const NOT_HERE = 'Not available inside Dashboard: what transmits is started at the radio or in the OpenPMR app.';
   const QUIET = 7000;
+  // whole: on this computer's cable, with a connector that lets the page change all that doesn't send ({"up"}'s "whole").
+  // Then it is no far end (far false); onWhole says it before the session opens.
   class PageTransport {
     static door() { return root.radioPage && typeof root.radioPage.send === 'function' ? root.radioPage : null; }
     static supported() { return !!PageTransport.door(); }
     constructor(door, doc, now) {
       this.door = door || PageTransport.door(); this.doc = doc || root.document; this.now = now || clockNow;
-      this.port = { page: true }; this.far = this.held = true; this.near = false; this.label = 'radio';
+      this.port = { page: true }; this.far = this.held = true; this.near = this.whole = false; this.label = 'radio';
     }
     get seen() { return !(this.doc && this.doc.hidden); }
     open() {
@@ -632,7 +658,14 @@
         if (this.onData) this.onData(b);
       } else if (!m) return;
       else if (m.say) { if (this.onSay) this.onSay(m.say); }
-      else if (m.up) { this.n = this.told = 0; if (!this.up) { this.up = true; this.near = !m.home; ok(); } }
+      else if (m.up) {
+        const whole = m.whole === true && !m.home;
+        this.n = this.told = 0;
+        if (this.up) { if (whole !== this.whole) this.lost(); return; }   // other rights: from the start again
+        this.up = true; this.near = !m.home; this.whole = whole; this.far = !whole;
+        if (this.onWhole) this.onWhole(whole);
+        ok();
+      }
       else if (m.up === false && this.up) this.lost(m.why);
       else if (m.up === false && m.why && this.onWait) this.onWait(m.why);
     }
@@ -707,7 +740,7 @@
 
   // The page's line: each of the two only while it is on (look-build-3); its state when off is in Settings.
   const secureLine = (c, h) => [c && c.on ? cryptLine(c) : '', h && h.on ? hopLine(h) : ''].filter(Boolean).join('. ');
-  const api = { Emitter, Session, SerialTransport, NativeTransport, PageTransport, dropsLine, dropsNews, cryptLine, hopLine, secureLine, AT_HOME };
+  const api = { Emitter, Session, SerialTransport, NativeTransport, PageTransport, dropsLine, dropsNews, cryptLine, hopLine, secureLine, AT_HOME, leftOn, BY_ITSELF };
   root.OprotoLink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

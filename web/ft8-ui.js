@@ -257,7 +257,8 @@
     $('ft8-mode').disabled = $('ft8-clock').disabled = !(on && control());
     $('ft8-band').disabled = !control();
     const send = canSend() && control();
-    ['ft8-station-set', 'ft8-enable'].concat([1, 2, 3, 4, 5, 6].map(i => 'ft8-now-' + i)).forEach(id => { $(id).disabled = !send; });
+    $('ft8-station-set').disabled = !(send || (on && control() && !!(window.pmrApp && window.pmrApp.wholeDash())));
+    ['ft8-enable'].concat([1, 2, 3, 4, 5, 6].map(i => 'ft8-now-' + i)).forEach(id => { $(id).disabled = !send; });
     draw();
   }
   function showState(f) {
@@ -334,11 +335,13 @@
       if (views.connected) views.connected(s);
       session = s; ft8 = null; state = s.state || null; meters = null;
       $('ft8').hidden = !s.has(O.Cap.FT8);
-      $('ft8-send').hidden = !s.has(O.Cap.FT8_TX); tx = null;
+      const own = !!(window.pmrApp && window.pmrApp.wholeDash());   // inside Dashboard on the cable: of the Send box, the own call and grid
+      $('ft8-send').hidden = !s.has(O.Cap.FT8_TX) && !own; tx = null;
+      if (own) { const d = document.querySelector('#ft8-send > .m-set'); d.open = true; d.querySelector('summary').textContent = 'My call and grid'; }
       sayTx('Not sending. Set the station, then each send is one tap.');
       $('ft8-station').textContent = 'Station not read yet: saving it reads it back.';
       $('ft8-state').textContent = '';
-      say(window.pmrApp && window.pmrApp.inDash() ? 'Decoding is started at the radio or in the OpenPMR app; what it hears shows here.' : 'Pick FT8 or FT4 to start decoding; that and the clock need control.');
+      say(window.pmrApp && window.pmrApp.inDash() && !window.pmrApp.wholeDash() ? 'Decoding is started at the radio or in the OpenPMR app; what it hears shows here.' : 'Pick FT8 or FT4 to start decoding; that and the clock need control.');
       s.on('ft8state', showState).on('ft8list', addList).on('access', ready).on('ft8tx', showTx)
         .on('ft8station', f => showStation(F.parseStation(f.station)))
         .on('state', st => { if (session === s) { state = st; drawLine(); } })

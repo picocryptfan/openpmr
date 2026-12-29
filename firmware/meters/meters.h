@@ -66,7 +66,23 @@ typedef struct {
  * known (docs/reports/vu-drive.md).  Watts are a straight line on the average count over the rest, or, where the bench has read more
  * points, straight lines between them (vu_bench.h).  The stop's watts are the larger of the two, so a table never lets the watt
  * limit act later than the line did. */
-#define METERS_VU_REST       60.0f   /* both detectors at rest, 56-64 */
+#define METERS_VU_REST       60.0f   /* both detectors at rest on the bench's radio, 56-64: every count below is over this one */
+/* vu-70fm-rest: another radio rests elsewhere, and counts it rests under METERS_VU_REST would hide as much reflected power.  So each
+ * radio's own rest is read in receive on the band, both detectors, and a keyed result is moved by the difference before anything
+ * is worked out from it: the cuts, the table and the watts all stand on the radio's own rest.  After an unkey, a band change or the
+ * start METERS_VU_REST_TAIL results say nothing (about 0.5 s); then the mean of METERS_VU_REST_RUN in a row is the rest, and so on as long as it
+ * receives.  No rest, and the key-up is refused (85), while the means of a run's two halves are more than METERS_VU_REST_SPREAD apart, the
+ * run's mean is outside METERS_VU_REST_LO to _HI, or one result is METERS_VU_REST_FAR outside them: a dead detector is no rest, and power
+ * from outside can't lift one far.  Means are judged, not results: one radio's results in receive go from 43 to 68 by noise alone
+ * (707 read, sd 4), and ten of those in a row are seldom within 8.  Nor is a rest taken more than METERS_VU_REST_OVER over the lowest read since the start: taken too high it
+ * hides a bad SWR, too low it shows one too soon.  Over a short unkey the last rest stays */
+#define METERS_VU_REST_LO    45.0f
+#define METERS_VU_REST_HI    68.0f
+#define METERS_VU_REST_SPREAD 8.0f    /* between the means of a run's halves */
+#define METERS_VU_REST_FAR   15.0f
+#define METERS_VU_REST_OVER  4.0f
+#define METERS_VU_REST_TAIL  10u
+#define METERS_VU_REST_RUN   20u     /* even */
 #define METERS_VU_REV_REST   66.0f   /* reflected at or under this is the rest and its noise: none */
 #define METERS_VU_SWR_MIN_W  0.5f    /* forward under this gives no SWR */
 #define METERS_VU_FAULT_W    1.0f    /* reflected from here up with forward under METERS_VU_SWR_MIN_W: a fault, the most */
@@ -292,6 +308,13 @@ typedef struct {
     bool keyed;                    /* meter-reads: meters_key's last state */
     float vu_rev[METERS_VU_REV_MEAN];   /* vu-join: the last keyed results' reflected counts, METERS_VU_REV_SURE at most */
     uint8_t vu_rev_n, vu_rev_at;
+    struct {                       /* vu-70fm-rest: [0] forward, [1] reflected */
+        float at[2], least[2];     /* the rest taken off; the lowest read since the start, 0 none */
+        float sum[2], half[2];     /* the run now, and its first half */
+        uint32_t band;             /* the row's lo_hz it was read on; 0 none */
+        uint8_t tail, run;
+        bool ok;
+    } vu_rest;
     bool vu_early;                 /* vu-join: this result holds a read from the row's settle_ms, set by the glue */
     uint8_t pwr_fail;              /* meter-reads: failed reads in the average's window */
     uint8_t adc1_hist;             /* meter-reads: the last 8 battery and NTC pairs, bit set: failed */
@@ -305,6 +328,8 @@ typedef struct {
 } meters_t;
 
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);
+/* vu-70fm-rest: the radio's own rest is read on v's band: until then a key-up there is refused */
+bool meters_vu_rested(const meters_t *m, const meters_vu_t *v);
 float meters_swr_gate_w(const meters_power_t *p);
 /* One battery and one NTC read; true when a new average is ready. meter-reads: a pair with a failed read
  * (METERS_READ_FAILED) is dropped; with METERS_ADC1_FAIL_RUN or more of the last 8 pairs failed, the battery (0)
