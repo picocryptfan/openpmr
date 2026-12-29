@@ -13,7 +13,7 @@
 // leaves Hold to transmit uncovered, and closes on Esc and on a tap outside, but not on Esc while keyed; keyed (Hold to
 // transmit's aria-pressed set by hand, nothing sent), the strip shows Forward and SWR in place of Signal. FT8 and JS8 are
 // given made-up stations first (layout-feed.js). At 1280x800 the words are measured against what they stand on, on every
-// page in all four colours, light and dark (CONTRAST). The demo radio's settings are read first, so their rows are in the
+// page in all four colours, light and dark (CONTRAST), and FT8's and JS8's lists keep the keyboard's focus (LISTKEYS). The demo radio's settings are read first, so their rows are in the
 // Settings view.
 // Failures in KNOWN are listed and allowed, each with the job that fixes it;
 // any other fails the run. dash-frame: with touch, a target under 44 px (TARGETS), once per view in light.
@@ -331,6 +331,21 @@ const MENU = step => `(() => {
     location.hash = '#operate/receive'; return later();
   }).then(() => out);
 })()`;
+// FT8 and JS8: a list drawn again keeps the keyboard's focus. Lost to the page, the next press of Space keys PTT (app.js).
+const LISTKEYS = `(() => {
+  const id = { 'digital/ft8': 'ft8-act', 'digital/js8': 'js8-heard' }[location.hash.slice(1)], l = id && document.getElementById(id), out = [];
+  if (!l) return out;
+  const rows = [...l.querySelectorAll('button')];
+  if (rows.length < 2) return ['a list without made-up stations'];
+  rows[1].focus(); rows[1].click();
+  if (!l.contains(document.activeElement)) out.push('a line picked by keyboard loses the focus: Space would key PTT');
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  if (id === 'ft8-act' && document.documentElement.dataset.held) {
+    const r = l.getBoundingClientRect(), n = [...l.querySelectorAll('.dec')].filter(d => { const q = d.getBoundingClientRect(); return q.top >= r.top - 1 && q.bottom <= r.bottom + 1; }).length;
+    if (n < 5) out.push('inside Dashboard the list shows ' + n + ' messages whole, under 5');
+  }
+  return out;
+})()`;
 // The group's tabs are the only way to some pages (menu.test.js counts on them), so wherever they are drawn they can be
 // clicked, at the top of the view and at every size; where they aren't, the bar below or the menu has every page of the group.
 const WAYS = `(() => {
@@ -442,6 +457,7 @@ const SHEET = (n, step) => `(() => {
       await wait(200);
       const ways = (await evaluate(WAYS)).value || ['tabs measure failed'];
       const early = phone && text === 16 ? (await evaluate(PHONE)).value || ['phone measure failed'] : [];
+      if (w === 1280 && theme === 'light') early.push(...((await evaluate(LISTKEYS)).value || ['list keys measure failed']));
       if (w === 1280 && h === 800) for (const c of ['blue', 'orange', 'grey', 'grey-orange']) for (const f of (await evaluate(CONTRAST(c))).value || ['contrast measure failed']) early.push(f);
       if (shots && !phone && held) await shot(`${prefix}-top-${w}-${h}-${theme}-${view.replace('/', '-')}.png`);
       await evaluate(`scrollTo(0, document.documentElement.scrollHeight); for (const e of document.querySelectorAll('.col, .side, .scope-col')) e.scrollTop = e.scrollHeight`);   // at the foot, far from where the strip sits

@@ -988,7 +988,9 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
 #ft8 .ft8-txrow .ft8-next { min-width: 0; min-height: 44px; padding-right: 2px; font: 600 1rem var(--semi); color: var(--ink2); } .ft8-next input { position: absolute; opacity: 0; width: 1px; min-height: 0; height: 1px; }
 .ft8-txrow input[maxlength] { min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: 600 0.9375rem var(--semi); } .ft8-txrow input[readonly] { cursor: pointer; } #ft8 .ft8-txrow input:not([readonly])[maxlength] { background: var(--sheet); color: var(--ink); }
 .ft8-txrow:has(.ft8-next input:checked) { background: var(--fill); } #ft8 .ft8-txrow:has(.ft8-next input:checked) :is(.ft8-next, input[readonly]) { color: var(--on-fill); }
-.ft8-txrow:focus-within { outline: 2px solid var(--ink); outline-offset: -2px; }
+.ft8-txrow:has(.ft8-next input:focus-visible, input[maxlength]:focus) { outline: 3px solid var(--ink); outline-offset: -3px; } .ft8-txrow:has(.ft8-next input:checked):has(.ft8-next input:focus-visible, input[maxlength]:focus) { outline: 2px solid var(--on-fill); outline-offset: -5px; } .ft8-txrow input:focus-visible { outline: none; }
+#ft8 :is(.dec, .ft8-now, .m-tabs button, .wf-key, canvas):focus-visible { outline: 3px solid currentColor; outline-offset: -4px; } #ft8 ol:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }   /* inside: a list and a row of keys cut off what is around them */
+#ft8 .m-side { scroll-padding-bottom: 4rem; }   /* Enable TX stands over its foot */
 .ft8-txrow .ft8-now { border: 0; border-left: 1px solid var(--rule); font-size: 0.9375rem; }
 #ft8 .ft8-ticks { gap: 0 var(--s3); } #ft8 .ft8-ticks .lab, #js8 .lab { font: 500 0.9375rem var(--semi); color: var(--ink); }
 .m-send { grid-template-columns: minmax(0, 1fr) auto; } .m-send > * { grid-column: 1 / -1; min-width: 0; } .m-send > #ft8-tx { grid-column: 1; align-self: center; } .m-send > .m-set { grid-column: 2; margin: 0; padding: 0; border: 0; } .m-send > .m-set[open] { grid-column: 1 / -1; }
@@ -1065,7 +1067,9 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   :root[data-held] #app #strip :is(.sheet-btns, .scr-sub, .scr-status, .tune) { gap: 8px; } :root[data-held] #app .view:not(:has(> #ft8, > #js8)) :is(button, select, summary, .button-like):not(.wf-key, .pn-group *, .pad *) { margin: 4px; }
   :root[data-held] #app .view :is(input, textarea) { scroll-margin-top: 4rem; }
   :root[data-held] #app #strip .sheet-btns { padding: 8px 0; } :root[data-held] #app #strip .sheet-btns button { border: 1px solid var(--rule); }
-  :root[data-held] #app .m-tray { row-gap: 8px; padding-block: 4px; }
+  :root[data-held] #app .m-tray { row-gap: 8px; padding-block: 0; }
+  /* FT8's tools in one row, so that the list shows five messages: the count without its tail, and a lower waterfall */
+  :root[data-held] #app #ft8-count { flex-basis: 4.5rem; } :root[data-held] #ft8-count > span { display: none; } :root[data-held]:not([data-strip=tall]) { --strip: 5.125rem; }
   /* everything on FT8 and JS8 without scrolling, and what is typed in the upper half, over the screen's own keyboard */
   :root[data-held] #app #ft8:not([hidden]) { grid-template-columns: minmax(0, 1fr) 42rem; } :root[data-held] #app .ft8-msgs { grid-template-columns: repeat(3, minmax(0, 1fr)); background: none; }
   :root[data-held] #ft8 .m-head { grid-column: 1; grid-row: 1; } :root[data-held] #ft8 .m-send > .m-set:not([open]) { grid-column: 2; grid-row: 1; border-top: 2px solid var(--ink); }
@@ -1077,7 +1081,8 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   :root[data-held] body:is([data-view="operate/receive"], [data-view="operate/panel"]):has(.view :is(textarea, input:not([type=checkbox], [type=radio], [type=range])):focus) main#app.shell { grid-template-rows: 0 auto 0 minmax(0, 1fr) 4.3125rem; }   /* the page takes the scope's room while you type */
   :root[data-held] body:has(.view :is(textarea, input:not([type=checkbox], [type=radio], [type=range])):focus) #app .scope-col { visibility: hidden; }
   :root[data-held] #js8 .m-send { order: -1; padding-top: 0; border-bottom: 1px solid var(--edge); }
-  :root[data-held] #app .col:has(:is(textarea, input):not([type=checkbox], [type=radio], [type=range]):focus) > .view { padding-bottom: 60vh; }
+  :root[data-held] #app .col:has(:is(textarea, input):not([type=checkbox], [type=radio], [type=range]):focus) > .view:not(:has(> #ft8, > #js8)) { padding-bottom: 60vh; }   /* those two have their fields in the upper half already */
+  :root[data-held] body:is([data-view="operate/cw"], [data-view="digital/keyboard"], [data-view="digital/pictures"]) #app .col:has(:is(textarea, input):not([type=checkbox], [type=radio], [type=range]):focus) > .view:not([hidden]) { flex: 0 0 calc(100% + 60vh); }   /* room to scroll under the page, not out of it */
 }
 /* Inside Dashboard (app.js, inDash): it connects by itself and can't send yet; the transmit key shows only as a Stop */
 .in-dash :is(#connect, #demo, #disconnect, #ptt:not(.on)) { display: none !important; }
@@ -1449,7 +1454,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   </section>
   <section class="ft8-wf wfs" aria-label="Audio waterfall, 0 to 3000 Hz; click sets RX, right-click or a long press sets TX">
     <div class="ft8-scale" aria-hidden="true"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
-    <div class="wf-in"><canvas id="ft8-wf"></canvas><div class="ft8-mk" id="ft8-mk-rx"><span>RX</span></div><div class="ft8-mk t" id="ft8-mk-tx"><span>TX</span></div></div>
+    <div class="wf-in"><canvas id="ft8-wf" tabindex="0" role="slider" aria-label="RX offset, left and right arrows" aria-valuemin="200" aria-valuemax="2900"></canvas><div class="ft8-mk" id="ft8-mk-rx"><span>RX</span></div><div class="ft8-mk t" id="ft8-mk-tx"><span>TX</span></div></div>
     <button type="button" class="wf-key" data-for="ft8-wf"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.5" d="M5 15l7-7 7 7"/></svg><span>Taller</span></button>
   </section>
   <div class="m-side">
@@ -1785,7 +1790,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
       <label>Latitude <input id="ch-rep-lat" inputmode="decimal" size="9"></label>
       <label>Longitude <input id="ch-rep-lon" inputmode="decimal" size="9"></label>
       <button type="button" id="ch-rep-gps">The radio's GPS position</button>
-      <label>Within km <input id="ch-rep-km" inputmode="numeric" size="5" value="50"></label>
+      <label>Within <span id="ch-rep-unit">km</span> <input id="ch-rep-km" inputmode="numeric" size="5" value="50"></label>
       <span id="ch-rep-bands">Bands
         <label><input type="checkbox" value="6 m"> 6 m</label> <label><input type="checkbox" value="2 m" checked> 2 m</label>
         <label><input type="checkbox" value="70 cm" checked> 70 cm</label> <label><input type="checkbox" value="HF"> HF</label>

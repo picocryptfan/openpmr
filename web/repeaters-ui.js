@@ -9,6 +9,14 @@
   let reps = null, fileName = '', fix = null;
   const ch = () => window.pmrChannels;
   const say = t => { if (ch()) ch().say(t); };
+  // "Within", in the unit of the program that holds the page. A number you typed stays the same distance when the unit
+  // changes; the 50 it starts with stays 50.
+  const L = window.PmrLists, within = $('ch-rep-km');
+  let typed = null;   // in km
+  within.addEventListener('input', () => { const v = within.value.trim(); typed = v === '' ? 0 : L.toKm(Number(v)); });
+  const withinKm = () => (typed === null ? L.toKm(Number(within.value)) : typed) || 0;
+  function drawUnit() { $('ch-rep-unit').textContent = L.unit(); if (typed) within.value = String(+L.fromKm(typed).toFixed(1)); }
+  L.onUnits(drawUnit); drawUnit();
 
   $('ch-rep-file').addEventListener('change', async () => {
     const file = $('ch-rep-file').files[0];
@@ -37,7 +45,7 @@
     const info = c.info();
     let p;
     try {
-      p = R.plan(reps, c.work(), { lat: num('ch-rep-lat'), lon: num('ch-rep-lon'), km: num('ch-rep-km') || 0, bands, nameMax: info ? info.name_len : 16 });
+      p = R.plan(reps, c.work(), { lat: num('ch-rep-lat'), lon: num('ch-rep-lon'), km: withinKm(), bands, nameMax: info ? info.name_len : 16 });
     } catch (e) { say(e.message); return; }
     const left = [p.far && p.far + ' too far', p.band && p.band + ' on other bands', p.off && p.off + ' off the air',
       p.full && p.full + ' with no free slot left', p.skipped.length && p.skipped.length + ' skipped (listed)'].filter(Boolean);

@@ -24,24 +24,62 @@
   }
   // The units of the program that holds this page (Dashboard's data-units, "mi ft nm"); by itself the page has km and m.
   const units = () => { const d = root.document; return (d && d.documentElement && d.documentElement.dataset && d.documentElement.dataset.units || '').split(/\s+/); };
+  const LAND = { km: [1, 'km', 'km/h'], mi: [0.621371, 'mi', 'mph'], nm: [0.539957, 'nm', 'kn'] };   // how many to a km, the distance, the speed
+  const land = () => { const u = units(); return LAND[['km', 'mi', 'nm'].find(w => u.includes(w)) || 'km']; };
   function far(km) {
-    const u = units(), [per, word] = u.includes('km') ? [1, 'km'] : u.includes('mi') ? [0.621371, 'mi'] : u.includes('nm') ? [0.539957, 'nm'] : [1, 'km'], n = km * per;
+    const [per, word] = land(), n = km * per;
     return (n < 10 && n % 1 ? n.toFixed(1) : String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ',')) + ' ' + word;
   }
   const high = m => (units().includes('ft') ? Math.round(m / 0.3048) + ' ft' : m + ' m');
+  const fast = kmh => { const [per, , word] = land(); return (kmh * per).toFixed(1) + ' ' + word; };
+  const kms = v => (land() === LAND.mi ? (v * LAND.mi[0]).toFixed(3) + ' mi/s' : v.toFixed(3) + ' km/s');   // a satellite's: no knots there
+  const unit = () => land()[1], toKm = n => n / land()[0], fromKm = km => km * land()[0];   // a distance typed in the unit shown
+  const onUnits = f => { if (root.MutationObserver) new root.MutationObserver(f).observe(root.document.documentElement, { attributes: true, attributeFilter: ['data-units'] }); };
   const kmText = w => (w ? far(Math.round(w.km)) : '');
   const degText = w => (w && w.deg !== null ? String(w.deg).padStart(3, '0') + '°' : '');
 
   // --- a list whose new lines come on top --------------------------------------------------------------------
   // Drawn again from the top, it stays at the top; scrolled down, the line under your eye stays where it was. While a
   // finger is on the list it isn't drawn: the line under the finger is still the one it went down on when it lifts.
+  const kidsOf = list => Array.from(list.children || []);
+  const focused = () => (root.document && root.document.activeElement) || null;
+  // Draws a list again without losing the focus in it: it goes back to the same line, or to the list when that line is
+  // gone. Lost to the page, the next press of Space would key PTT (app.js: Space on the page itself is Hold to transmit).
+  // Returns the line that has the keyboard's focus, if one does.
+  function keep(list, draw) {
+    const a = focused(), li = a && a !== list && list.contains && list.contains(a) ? kidsOf(list).find(c => c.contains(a)) : null, ring = !!li && a.matches(':focus-visible');
+    list.textContent = ''; draw(list);
+    let same = null;
+    if (li) {
+      same = li.dataset.k ? kidsOf(list).find(c => c.dataset.k === li.dataset.k) : null;
+      const b = same && same.querySelector('button');
+      if (b) b.focus({ preventScroll: true }); else { same = null; list.tabIndex = -1; list.focus({ preventScroll: true }); }
+    }
+    if (list.rove) list.rove();
+    return ring ? same : null;
+  }
+  // A list of lines is one stop of the Tab key: the arrows, Home and End go through its lines, and the radio's dial
+  // (the page's own arrows) stays where it is.
+  function rove(list) {
+    const all = () => Array.from(list.querySelectorAll ? list.querySelectorAll('button') : []);
+    list.rove = () => { const r = all(), a = focused(), one = r.find(b => b === a) || r.find(b => b.classList.contains('on')) || r[0]; r.forEach(b => { b.tabIndex = b === one ? 0 : -1; }); };
+    list.onkeydown = e => {
+      const step = { ArrowDown: 1, ArrowUp: -1, Home: -Infinity, End: Infinity }[e.key], r = all();
+      if (!step || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault(); e.stopPropagation();
+      if (r.length) { const i = r.indexOf(focused()); r[i < 0 ? 0 : Math.max(0, Math.min(r.length - 1, i + step))].focus(); list.rove(); }
+    };
+  }
+  // A held Enter presses a key that sends once, as a tap does.
+  const once = b => { b.onkeydown = e => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }; };
   function fill(list, draw) {
     if (list.finger) { list.waits = draw; return; }
-    const top = list.scrollTop || 0, kids = () => Array.from(list.children || []);
+    const top = list.scrollTop || 0, kids = () => kidsOf(list);
     const at = top > 4 ? kids().find(c => c.offsetTop + c.offsetHeight > top) : null, key = at && at.dataset.k, gap = at ? top - at.offsetTop : 0;
-    list.textContent = ''; draw(list);
+    const eye = keep(list, draw);
     const same = key && kids().find(c => c.dataset.k === key);
     list.scrollTop = same ? same.offsetTop + gap : 0;
+    if (eye) eye.scrollIntoView({ block: 'nearest' });   // the line the keyboard is on stays in view
   }
   function hold(list) {
     const lift = () => setTimeout(() => { list.finger = false; const d = list.waits; list.waits = null; if (d) fill(list, d); }, 0);   // after the click
@@ -74,7 +112,7 @@
     return { now, flip, show };
   }
 
-  const api = { centre, way, kmText, far, high, degText, fill, hold, wire, KEYS, SPEED };
+  const api = { centre, way, kmText, far, high, fast, kms, unit, toKm, fromKm, onUnits, degText, fill, keep, rove, once, hold, wire, KEYS, SPEED };
   if (typeof document !== 'undefined' && root.document === document && document.querySelectorAll) api.wired = wire(document, root);
   root.PmrLists = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

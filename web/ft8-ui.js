@@ -92,12 +92,12 @@
     b.dataset.text = text;
     b.title = (l.kind === 1 || l.kind === 2 ? 'Answer ' : 'Set DX to ') + (F.caller(l.text) || text);
     b.onclick = () => pick(l);
-    const li = el('li'); li.append(b); return li;
+    const li = el('li'); li.append(b); return li;   // its place in the list, dataset.k, is the caller's
   }
   const hms = t => t.replace(/[.]/g, ':').slice(0, 8);
   function keepFoot(list, fill) {   // a list at its foot stays there as lines come in
     const foot = list.scrollTop + list.clientHeight >= list.scrollHeight - 4;
-    list.textContent = ''; fill(list);
+    if (L()) L().keep(list, fill); else { list.textContent = ''; fill(list); }
     if (foot) list.scrollTop = list.scrollHeight;
   }
   const refill = (list, draw) => { if (L()) L().fill(list, draw); else { list.textContent = ''; draw(list); } };
@@ -122,7 +122,7 @@
       if (w && (!far || w.km > far.km)) far = w;
     }));
     const e = $('ft8-count'); e.textContent = '';
-    e.append(el('b', '', calls.size + (calls.size === 1 ? ' station' : ' stations')), ' in the last minute' + (far ? ', the furthest ' + L().kmText(far) : ''));
+    e.append(el('b', '', calls.size + (calls.size === 1 ? ' station' : ' stations')), el('span', '', ' in the last minute' + (far ? ', the furthest ' + L().kmText(far) : '')));
   }
   // The station picked and what went both ways, or what came at the RX offset and to you. Newest at the foot.
   function withDx(dx) {
@@ -144,10 +144,11 @@
       const all = by === 'dx' ? withDx(dx) : rxLog;
       if (!all.length) list.append(el('li', 'none', by === 'dx' ? 'Nothing between you yet.' : 'Nothing at this offset yet.'));
       for (const e of all) {
-        if (!e.sent) { list.append(row(e.line, e.time)); continue; }
+        const k = [e.slot, e.sent ? 'sent' : e.line.hz, e.sent ? e.text : e.line.text].join('/');
+        if (!e.sent) { const li = row(e.line, e.time); li.dataset.k = k; list.append(li); continue; }
         const b = el('button', 'dec sent'), li = el('li');
         b.append(el('span', '', e.time), el('span', '', 'sent'), el('span', '', ''), el('span', '', String(e.hz)), el('span', 'msg', e.text));
-        b.dataset.text = e.text; b.title = 'Sent by you at ' + e.hz + ' Hz'; li.append(b); list.append(li);
+        b.dataset.text = e.text; b.title = 'Sent by you at ' + e.hz + ' Hz'; li.append(b); li.dataset.k = k; list.append(li);
       }
     });
   }
@@ -171,7 +172,8 @@
     msgs.push(me ? 'CQ ' + me + (grid ? ' ' + grid : '') : '');
     msgs.forEach((m, i) => { $('ft8-tx-' + (i + 1)).value = m; });
   }
-  function setNext(n) { next = n; for (let i = 1; i <= 6; i++) $('ft8-next-' + i).checked = i === n; }
+  // Tab stops at the lit message and at its Now; the arrows light another
+  function setNext(n) { next = n; for (let i = 1; i <= 6; i++) { $('ft8-next-' + i).checked = i === n; $('ft8-now-' + i).tabIndex = i === n ? 0 : -1; } }
   function rowOf(text) { const t = (text || '').trim().toUpperCase(); for (let i = 1; i <= 6; i++) if (t && up('ft8-tx-' + i) === t) return i; return 0; }
   function setDx(l) {
     const call = F.caller(l.text), w = words(l.text), last = w[w.length - 1];
@@ -230,13 +232,20 @@
 
   // --- the waterfall: 0 to 3000 Hz of audio (fall.js) -------------------------------------------------------
   function marks() {
+    if ($('ft8-wf').setAttribute) { $('ft8-wf').setAttribute('aria-valuenow', String(rxHz)); $('ft8-wf').setAttribute('aria-valuetext', rxHz + ' Hz'); }
     $('ft8-mk-rx').style.left = (rxHz * 100 / WF_HZ).toFixed(1) + '%';
     $('ft8-mk-tx').style.left = (txHz() * 100 / WF_HZ).toFixed(1) + '%';
   }
   const wf = window.PmrFall ? window.PmrFall.audio('ft8-wf') : null;
   const hzAt = e => { const r = $('ft8-wf').getBoundingClientRect(); return clampHz((e.clientX - r.left) * WF_HZ / (r.width || 1)); };
   function setTx(hz) { $('ft8-hz').value = String(hz); drawRx(); marks(); say('TX offset ' + hz + ' Hz.'); }
-  $('ft8-wf').onclick = e => { if (longDone) { longDone = false; return; } rxHz = hzAt(e); side = 'hz'; drawRx(); marks(); say('RX offset ' + rxHz + ' Hz.'); };
+  function setRx(hz) { rxHz = hz; side = 'hz'; drawRx(); marks(); say('RX offset ' + rxHz + ' Hz.'); }
+  $('ft8-wf').onclick = e => { if (longDone) { longDone = false; return; } setRx(hzAt(e)); };
+  $('ft8-wf').onkeydown = e => {   // left and right move the RX offset, as a tap there sets it; the dial stays
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault(); e.stopPropagation(); setRx(clampHz(rxHz + step * (e.shiftKey ? 100 : 10)));
+  };
   $('ft8-wf').oncontextmenu = e => { e.preventDefault(); setTx(hzAt(e)); };
   $('ft8-wf').onpointerdown = e => { if (e.pointerType === 'mouse') return; const hz = hzAt(e); clearTimeout(longPress); longPress = setTimeout(() => { longDone = true; setTx(hz); }, 500); };
   $('ft8-wf').onpointerup = $('ft8-wf').onpointercancel = () => clearTimeout(longPress);
@@ -295,10 +304,13 @@
   }
   $('ft8-edit').onclick = () => {
     const on = $('ft8-edit').getAttribute('aria-pressed') !== 'true'; $('ft8-edit').setAttribute('aria-pressed', String(on));
-    for (let i = 1; i <= 6; i++) $('ft8-tx-' + i).readOnly = !on;
+    for (let i = 1; i <= 6; i++) { $('ft8-tx-' + i).readOnly = !on; $('ft8-tx-' + i).tabIndex = on ? 0 : -1; }
   };
   $('ft8-side-dx').onclick = () => { side = 'dx'; drawRx(); }; $('ft8-side-hz').onclick = () => { side = 'hz'; drawRx(); };
-  if (L()) L().hold($('ft8-act'));
+  if (L()) {
+    L().hold($('ft8-act')); L().rove($('ft8-act')); L().rove($('ft8-rx'));
+    for (const id of ['ft8-enable', 'ft8-now-1', 'ft8-now-2', 'ft8-now-3', 'ft8-now-4', 'ft8-now-5', 'ft8-now-6']) L().once($(id));
+  }
   if (window.MutationObserver) new MutationObserver(() => draw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-units'] });
   $('ft8-enable').onclick = enableTx;
   $('ft8-hz').onchange = () => { drawRx(); marks(); };
@@ -333,5 +345,6 @@
     },
     closed() { if (views.closed) views.closed(); session = null; window.pmrTxStop.report('ft8', false); ready(); say('Not connected. The lists stay until you clear them.'); },
   });
-  make(); draw();
+  for (let i = 1; i <= 6; i++) $('ft8-tx-' + i).tabIndex = -1;   // until Edit
+  setNext(next); make(); draw();
 })();
