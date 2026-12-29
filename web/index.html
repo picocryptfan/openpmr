@@ -1114,6 +1114,8 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   /* no transmit key, no side list: the strip and the page have the whole width; the key's column is there while it is a Stop */
   :root.in-dash[data-look] body main#app.shell { grid-template-columns: 0 minmax(0, 1fr) auto; }
   .in-dash #app .ptt-row:not(:has(#ptt.on)) { display: none; } .in-dash #app .ptt-row { width: 13rem; }
+  /* the web view there draws a list its own way, in its own colours: drawn here */
+  .in-dash #app select:not(:disabled) { appearance: none; padding-right: 1.75rem; color: var(--ink); background: linear-gradient(45deg, transparent 50%, var(--ink) 50%) right 16px center / 6px 6px no-repeat, linear-gradient(-45deg, transparent 50%, var(--ink) 50%) right 10px center / 6px 6px no-repeat, var(--field); }
   /* Channels: a list to read, its choices in one row */
   .in-dash #app #ch-tools:not([hidden]) { display: flex; flex-flow: row wrap; } .in-dash #app #ch-tools > label { display: inline-flex; flex: 0 0 auto; width: auto; margin: 0 var(--s3) 0 0; } .in-dash table.chans :is(th, td):first-child { display: none; }
   .in-dash #app table.chans :is(input, select):disabled { opacity: 1; padding: 0; border: 0; background: none; color: var(--ink); appearance: none; } .in-dash #app table.chans input[type=checkbox]:disabled { appearance: auto; }
