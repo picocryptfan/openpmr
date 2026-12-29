@@ -20,10 +20,20 @@
     return here.map(d => d.name).join(', ') + (here.length === 1 ? ' is' : ' are') + ' connected to this radio'
       + (tuning ? '. ' + tuning.name + ' has control: a change made on the radio itself, or Ask for control here, takes it back.' : ', listening.');
   }
+  // A connection was turned away a moment ago, since others held the places for it (app/link/src/remote.rs MAX_FAR, MAX_CONNS).
+  const FULL = { far: ' Connections from outside this home network, by no device of yours that is known here, hold all the places kept for such. Pairing at home still works, '
+      + 'but one of your devices that connects from away may be turned away: try it again in a minute.',
+    all: ' Connections by no device of yours that is known here hold all the places for new ones, so a new device may be turned away: try it again in a minute. '
+      + 'If this goes on, turn this off until you need it. The connections may come from your home network or from outside it.' };
+  const fullText = st => FULL[st.full] || '';
+  // In place of a code that could not work (app/link/src/near.rs address).
+  const NO_CARD = 'No new device can be added now: this computer has no plain Wi-Fi or cable connection to a home network. Connect it to your Wi-Fi, or plug in a network cable. '
+    + 'If it is connected already, it reaches the network through a virtual switch, a network bridge or a VPN alone, or its address isn\'t a home network\'s: pairing needs the Wi-Fi or cable connection itself.';
   function stateText(st) {
     if (st.trouble) return 'Could not start: ' + st.trouble;
     if (!st.on) return 'Off. No other device can reach the radio.';
-    return 'On, at ' + (st.address || "this computer's address") + ', port ' + st.port + '. Only the devices listed here get in.';
+    if (st.no_card) return 'On, port ' + st.port + '. The devices listed here still get in, and no new one can pair now.' + fullText(st);
+    return 'On, at ' + (st.address || "this computer's address") + ', port ' + st.port + '. Only the devices listed here get in.' + fullText(st);
   }
   // Why no device can tune now (app/link/src/hub.rs holds_off): a word, or the settings row in the way by its id. Nothing while
   // no device may tune anyway.
@@ -37,9 +47,10 @@
   }
   // A device that isn't near was refused (app/link/src/near.rs); the code itself is still good.
   const FAR = 'A device that is not on this home network asked to pair, and was refused. Both devices have to be on the same home network to pair. '
-    + "If it was yours, put it on this computer's Wi-Fi or cable network, with no VPN in between, and press Pair there again. If it is on it already, one of the two "
+    + "If it wasn't yours, nothing got in. If it was, put it on this computer's Wi-Fi or cable network, with no VPN in between, and press Pair there again. If it is on it already, one of the two "
     + 'may reach it through a virtual switch or a network bridge, as computers with virtual machines do: pairing needs a plain Wi-Fi or cable connection.';
   function codeText(st) {
+    if (st.on && st.no_card) return NO_CARD;
     if (st.code) return 'On the other device, type this code within ' + minutes(st.code_s) + ': ' + spaced(st.code) + '. It works once, with both devices on this home network.'
       + (st.code_far ? ' ' + FAR : '');
     return { used: 'Paired. The new device can listen; tick "May tune" to let it do more.',
@@ -101,7 +112,7 @@
     function show(st) {
       ui.on.checked = st.on;
       put(ui.text, stateText(st));
-      ui.make.disabled = !st.on || !!st.trouble;
+      ui.make.disabled = !st.on || !!st.trouble || (!!st.no_card && !st.code);
       ui.make.textContent = st.code ? 'Put the code away' : 'Add a device';
       ui.make.dataset.shown = st.code ? '1' : '';
       put(ui.code, codeText(st));
