@@ -797,8 +797,9 @@
   let stopLine = '', stopNote = '', stopNo = 0;
   const stopShown = () => [stopLine, stopNote].filter(Boolean).join(' ');
   function stopSay(line) { stopLine = line; ui['ptt-why'].textContent = stopShown(); }
-  const ownPtt = () => !!(session && session.keep.held);   // else PTT_STATE tells of another program's key-up, or Dashboard's
-  txHub.listen(showPttButton).source('ptt', () => { if (!ownPtt()) return !!(session && session.connected) && session.stopAny(); releasePtt(); return true; });
+  // false: PTT_STATE tells of a key-up that isn't this page's, but another program's or Dashboard's
+  function ownPtt() { return !session || !session.keep || session.keep.held; }
+  txHub.listen(showPttButton).source('ptt', () => { if (!ownPtt()) return session.connected && session.stopAny(); releasePtt(); return true; });
   txHub.link = () => session;   // stop-takes-back: a start still waiting in the session's queue counts, and the stop takes it back
   txHub.source('remote', () => !!(session && session.connected) && session.stopAny());   // what this page didn't start
   function oneStop() { stopLine = stopNote = ''; stopNo++; txHub.stop(); releasePtt(); }
@@ -842,7 +843,7 @@
     pttHeld = null;
     const own = ownPtt();
     if (session) session.pttOff();
-    if (own || !session) txHub.report('ptt', false);   // another's key-up ends when the radio says so
+    if (own) txHub.report('ptt', false);   // another's key-up ends when the radio says so
   }
   function showPtt(p) {
     txHub.report('ptt', !!p.on);

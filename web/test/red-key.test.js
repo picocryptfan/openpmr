@@ -8,7 +8,7 @@ const fs = require('node:fs'), path = require('node:path');
 const O = require('../oproto.js'), { Session } = require('../link.js'), { Hub } = require('../txstop.js');
 const src = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 const cut = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); assert.ok(a > 0 && b > a, 'not found: ' + from); return src.slice(a, b); };
-const code = [cut('  const ownPtt =', '\n  txHub.link'), cut("  txHub.source('remote'", '\n'), cut('  function oneStop()', '\n'), cut('  function stopFirst()', '\n'),
+const code = [cut('  function ownPtt()', '\n  txHub.link'), cut("  txHub.source('remote'", '\n'), cut('  function oneStop()', '\n'), cut('  function stopFirst()', '\n'),
   cut('  function pressPtt()', '  let pttHeld'), cut('  function releasePtt()', '  function showPtt('), cut('  function showPtt(', '  // Esc from any box')].join('\n');
 
 function page(road, caps) {
