@@ -287,7 +287,7 @@ class Radio:
         if word == "caps":                      # HELLO_ACK's two words, from the next session on
             self.caps, self.caps2 = map(int, rest.split())
         if word == "show":                      # a line about itself, for a test in another process (webview.py)
-            print(json.dumps({"hz": self.hz, "keyed": self.keyed, "row": self.row, "iq_no": self.iq_no, "made": self.made, "streams": {str(k): v[0] for k, v in self.streams.items()}}), flush=True)
+            print(json.dumps({"hz": self.hz, "keyed": self.keyed, "offs": self.offs, "row": self.row, "iq_no": self.iq_no, "made": self.made, "streams": {str(k): v[0] for k, v in self.streams.items()}}), flush=True)
         if word == "quiet":
             self.silent = rest == "1"
         if word == "pull":
