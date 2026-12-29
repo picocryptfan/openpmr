@@ -106,7 +106,7 @@ def main(first=FIRST, wait=WAIT, lab=False):
     told = {a: o for a, o in seen.items() if o}
     print(f"first contacts found: {len(doors)} of {len(first)}; answered: {len(seen)} of {len(doors) + len(others)}; told us our outside port: {len(told)}")
     print(f"IPv6 here: {six}")
-    if len(told) < 3:
+    if len(told) < 2:  # two different places are enough to tell
         print("RESULT: not known. Too few answered: this network may block the lookup. Try once more.")
         return 2
     same_ip, same_port = len({o[0] for o in told.values()}) == 1, len({o[1] for o in told.values()}) == 1
