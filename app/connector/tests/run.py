@@ -1580,6 +1580,7 @@ class Update:
             if not soon(lambda: no() or any(w.get("piece") == n for w in self.p.words(t0)), 5) or no():
                 return no() or "no answer to a piece"
         self.word({"write": sha}, finger)
+        self.c.say(type="page", press=self.p.press, down=False)     # and the finger is lifted
         soon(lambda: no() or any(w.get("update", {}).get("step") for w in self.p.words(t0)), 5)
         return no()
 
