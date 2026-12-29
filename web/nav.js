@@ -64,9 +64,9 @@
   // reaches no internet (spots). No tab, tile or key leads to them; an address of one opens Radio.
   const AWAY = ['operate/spots', 'operate/satellites', 'operate/panel', 'digital/wspr', 'digital/pictures', 'settings/radio',
     'radio/connection', 'radio/update', 'radio/gps', 'radio/sweep', 'radio/keys'];
-  // On this computer's cable ({"up"}'s "whole", dash() below) all but these: what sends, the update, the encryption keys,
-  // the internet, and the connection, which is Dashboard's.
-  const AWAY_NEAR = ['operate/spots', 'digital/wspr', 'radio/connection', 'radio/update', 'radio/keys'];
+  // On this computer's cable ({"up"}'s "whole", dash() below) all but these: the update, the encryption keys, which
+  // would pass Dashboard in plain text, and the connection, which is Dashboard's.
+  const AWAY_NEAR = ['radio/connection', 'radio/update', 'radio/keys'];
   let whole = false;
   const told = [];
   const inDash = () => !!root.radioPage && typeof root.radioPage.send === 'function';

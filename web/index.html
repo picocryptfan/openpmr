@@ -947,7 +947,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   #app #dash #dash-utc { display: none; } #app .dash-top > span { padding: 0 var(--s2); } .dash-state > * { font-size: 1.0625rem; }
   .bar a { flex-direction: column; gap: 1px; font-size: 0.8125rem; } .m-notes { display: block; } #app .js8-quick { grid-template-columns: repeat(3, minmax(0, 1fr)); } .js8-say { grid-template-columns: minmax(0, 1fr) 6rem; } .js8-say textarea { grid-column: 1 / -1; order: -1; }
 }
-#dash-ctl { align-self: stretch; margin: 0; padding: 0 var(--s3); min-height: 44px; border: solid var(--rule); border-width: 0 1px; background: none; color: var(--ink); font: 600 0.9375rem var(--semi); white-space: nowrap; } #dash-ctl[aria-expanded=true] { background: var(--fill); color: var(--on-fill); } body:not(.held) #dash-ctl { display: none; }
+:is(#dash-ctl, #tx-lock) { align-self: stretch; margin: 0; padding: 0 var(--s3); min-height: 44px; border: solid var(--rule); border-width: 0 1px; background: none; color: var(--ink); font: 600 0.9375rem var(--semi); white-space: nowrap; } #dash-ctl[aria-expanded=true] { background: var(--fill); color: var(--on-fill); } body:not(.held) #dash-ctl { display: none; }
 :root[data-held] #ft8 #ft8-tx { min-height: 2.6em; }   /* room for its two lines: the keys over it stand still as a send starts */
 /* look-build-4: inside another program, Dashboard (tools/radio-connector/design.md, "Pages of your own"). Its colours come
    first and ours fill in what it doesn't give; keys are 52 px high and 8 px apart but in the pads; nothing of ours is red
@@ -967,7 +967,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   :root[data-held] #app .scope-col .scope { grid-template-rows: minmax(0, 1fr) 3.25rem minmax(0, 2fr); } :root[data-held] .tape { height: 3.25rem; }
   :root[data-held] #app :is(button, select, summary, .button-like, nav a, .dash-foot a):not(.dec, .hrow, .pn-group *, .pad *, .wf-marks *) { min-height: 52px; }
   :root[data-held] #app :is(.dash-foot, .dash-tabs, .subtabs, .m-tabs, .m-tray, .ft8-acts, .ft8-msgs, .js8-quick, .js8-go, .cp-tabs, .cp-row, .row, .sheet-btns, .menu-grid, .nav-list, .pn-ring, .tune, .scr-sub) { gap: 8px; }
-  :root[data-held] #app .dash-foot { padding: 8px; } :root[data-held] #app .dash-foot :is(a, #dash-menu, #dash-ctl) { border: 1px solid var(--rule); } :root[data-held] #app .dash-foot #dash-ctl { flex: 0 1 auto; }
+  :root[data-held] #app .dash-foot { padding: 8px; } :root[data-held] #app .dash-foot :is(a, #dash-menu, #dash-ctl, #tx-lock) { border: 1px solid var(--rule); } :root[data-held] #app .dash-foot #dash-ctl { flex: 0 1 auto; }
   :root[data-held] #app #strip { min-height: 6rem; } :root[data-held] #app #strip .scr-sub { flex-direction: row; align-items: center; }
   :root[data-held] #app #strip :is(.sheet-btns, .scr-sub, .scr-status, .tune) { gap: 8px; } :root[data-held] #app .view:not(:has(> #ft8, > #js8)) :is(button, select, summary, .button-like):not(.wf-key, .pn-group *, .pad *) { margin: 4px; }
   :root[data-held] #app .view :is(input, textarea) { scroll-margin-top: 4rem; }
@@ -1004,15 +1004,15 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 @media (min-width: 40.0625rem) and (max-width: 48rem) and (orientation: landscape) { #app #strip .unit { display: none; } }
 @media (min-width: 40.0625rem) and (max-width: 44rem) and (orientation: landscape) { body[data-view] #app #strip > .slot { display: none !important; } }
 @media (min-width: 40.0625rem) and (max-width: 52rem) and (orientation: portrait) { #app #strip #smeter, body[data-view] #app #strip #smeter { order: 2; } #app #strip .tune { display: none; } }
-/* Inside Dashboard (app.js, inDash): it connects by itself and can't send yet; the transmit key shows only as a Stop.
+/* Inside Dashboard (app.js, inDash): it connects by itself. From away it can't send, and the transmit key shows only as a Stop.
    What the connector or the web view refuses there isn't drawn (nav.js AWAY has the pages): decoding from here,
-   everything that sends or writes, files in and out, dark or light. On this computer's cable (.dash-whole) only what
-   sends and the front panel's keys stay away: the second list is for listening and tuning alone. */
-.in-dash :is(#connect, #demo, #disconnect, #ptt:not(.on)) { display: none !important; }
+   everything that sends or writes, files in and out, dark or light. On this computer's cable (.dash-whole) all
+   of it is there: the lists with :not(.dash-whole) are for listening and tuning alone. */
+.in-dash :is(#connect, #demo, #disconnect), :root.in-dash:not(.dash-whole) #ptt:not(.on) { display: none !important; }
 :root:not(.in-dash) #sb-rx, .in-dash body:not([data-view="operate/receive"]) #sb-rx { display: none !important; } .dash-only { display: none; } .in-dash p.dash-only { display: block; }
-.in-dash :is(.no-dash, .side, .menu-foot, #face, .scr-status, #look-held,
-  #txt-rline, #txt-macros, #kbd-form, #kbd > p, #nbems > :not(h2, #nbems-partial, #nbems-got), #olivia-form, #olivia > p, #hell-tx, #cw-form, #cw > p, #cw-side,
-  .picd-send, #pn-turn, #js8-ask, #gh-access, body[data-view="operate/receive"] #nav-tabs) { display: none !important; }
+.in-dash :is(.side, .menu-foot, #face, .scr-status, #look-held, #gh-access, body[data-view="operate/receive"] #nav-tabs) { display: none !important; }
+:root.in-dash:not(.dash-whole) :is(.no-dash, #txt-rline, #txt-macros, #kbd-form, #kbd > p, #nbems > :not(h2, #nbems-partial, #nbems-got), #olivia-form, #olivia > p, #hell-tx, #cw-form, #cw > p, #cw-side,
+  .picd-send, #pn-turn, #js8-ask) { display: none !important; }
 .in-dash :is(p:has(> #sat-fetch), #sat-fetched) { display: none !important; }
 .in-dash label:has(> #look-theme) { display: none !important; }
 /* .saves: what saves or opens a file. There it works on the cable, in a Dashboard that says so (.dash-files, app.js onWhole);
@@ -1020,13 +1020,13 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 :root.in-dash:not(.dash-files) .saves, :root:not(.dash-whole) .no-files, .dash-files .no-files { display: none !important; }
 :root.in-dash:not(.dash-whole) :is(#rx-pre-lab, #dsp, #scan, #ft8-clock, #js8-rline, #olivia-ctl, #ch-write, #ch-world-open, #ch-tools > .ch-gap, #ch-tools > .ch-gap ~ *) { display: none !important; }
 :root.in-dash:not(.dash-whole) label:has(> :is(#rx-rfg, #ft8-mode)) { display: none !important; }
-.dash-whole p.dash-only, .dash-whole #ft8-send > :not(.m-set), .dash-whole #ft8-send .m-set > div > :not(.ft8-pair:has(#ft8-call), #ft8-station) { display: none !important; }
+.dash-whole p.dash-only { display: none !important; }
 #left-on { position: fixed; left: 0; right: 0; bottom: 4.3125rem; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) var(--s3); background: var(--fill); color: var(--on-fill); font: 600 1rem/1.3 var(--semi); }
 #left-on[hidden] { display: none; } #left-on-say { flex: 1 1 16rem; } #left-on button { background: var(--on-fill); color: var(--fill); border-color: var(--on-fill); }
 @media (min-width: 40.0625rem) {
-  /* no transmit key, no side list: the strip and the page have the whole width; the key's column is there while it is a Stop */
+  /* no side list: the strip and the page have the whole width; from away the transmit key's column is there while it is a Stop */
   :root.in-dash[data-look] body main#app.shell { grid-template-columns: 0 minmax(0, 1fr) auto; }
-  .in-dash #app .ptt-row:not(:has(#ptt.on)) { display: none; } .in-dash #app .ptt-row { width: 13rem; }
+  :root.in-dash:not(.dash-whole) #app .ptt-row:not(:has(#ptt.on)) { display: none; } .in-dash #app .ptt-row { width: 13rem; }
   /* the web view there draws a list its own way, in its own colours: drawn here */
   .in-dash #app select:not(:disabled) { appearance: none; padding-right: 1.75rem; color: var(--ink); background: linear-gradient(45deg, transparent 50%, var(--ink) 50%) right 16px center / 6px 6px no-repeat, linear-gradient(-45deg, transparent 50%, var(--ink) 50%) right 10px center / 6px 6px no-repeat, var(--field); }
   /* Channels: a list to read, its choices in one row */
@@ -1045,7 +1045,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   .in-dash #app #sb-power:disabled { opacity: 1; color: var(--ink); }   /* a reading here, not a key */
   .in-dash #app :is(.txt-pane, .cp-pane) { border: 0; border-radius: 0; background: none; } .in-dash #app #strip #smeter { max-width: none; } :root[data-held]:not(.dash-whole) #app #strip .scr-sub:not(.split) > span { display: none; }   /* which VFO is no choice here; a split is said */
   :root.in-dash[data-look] #app #ft8:not([hidden]) { grid-template-columns: minmax(0, 1.5fr) minmax(18rem, 1fr); } .in-dash #app .m-tabs button:disabled { display: none; }   /* no Send box beside the list */
-  .in-dash #app #txt { grid-template-rows: auto auto auto minmax(0, 1fr) auto auto; } .in-dash #app .txt-state { padding: 0 var(--s3); } .in-dash #app #kbd-clear { align-self: flex-start; } .in-dash #app .cwd-main { grid-template-columns: minmax(0, 1fr); }
+  :root.in-dash:not(.dash-whole) #app #txt { grid-template-rows: auto auto auto minmax(0, 1fr) auto auto; } .in-dash #app .txt-state { padding: 0 var(--s3); } .in-dash #app #kbd-clear { align-self: flex-start; } :root.in-dash:not(.dash-whole) #app .cwd-main { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
 </head>
@@ -1055,6 +1055,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   <div class="dash-top frame">
     <span class="dash-name">OpenPMR <small id="dash-link" aria-hidden="true"></small></span>
     <button type="button" id="dash-ctl" aria-controls="ctl" aria-expanded="false" title="Give control back">You have control</button>
+    <button type="button" id="tx-lock" aria-pressed="false" title="On, the radio does not transmit at all" hidden>TX lock off</button>
     <span class="dash-state"><span id="dash-bat"></span><b id="dash-local"></b><b id="dash-utc"></b></span>
   </div>
   <div id="left-on" role="status" aria-live="polite" hidden><span id="left-on-say"></span><button type="button" id="left-on-off"></button><button type="button" id="left-on-close">Close</button></div>

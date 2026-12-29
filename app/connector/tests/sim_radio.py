@@ -23,6 +23,7 @@ AUDIO, IQ, FT8_LIST = 0x70, 0xDC, 0x90
 MENU_READ, MENU_ITEM, MENU_END = 0x80, 0x81, 0x82
 CHAN_INFO_GET, CHAN_INFO, CHAN_READ, CHAN, CHAN_END, CHAN_SET = 0x63, 0x64, 0x65, 0x66, 0x67, 0x6C
 PTT, PTT_STATE, SPECTRUM, TEXT, SET_GET, SETTING, SET_VALUE = 0x30, 0x31, 0x40, 0x50, 0x83, 0x84, 0x86
+KEY = 0x32
 # How long a key-up outlives its last repeat, and a session its last frame, in seconds: OPROTO_PTT_TIMEOUT_MS
 # (firmware/oproto/oproto.h) and RTSRULE_IDLE_MS (firmware/rtsrule/rtsrule.h). run.py's "rules" holds them against those files.
 LAPSE, SILENT = 1.0, 5.0
@@ -68,6 +69,7 @@ class Radio:
         self.pace = 0.0                         # seconds it takes over each frame before it answers
         self.mute = set()                       # the kinds of frame that it never answers
         self.lapse = LAPSE                      # longer than the firmware's: to see what a program does by itself
+        self.sends, self.run = False, None      # whether a start keys it (FT8, JS8, a picture, a text, WSPR, the tuner), and which runs
         self.deaf = False                       # a key held down on the radio itself: no link's PTT off ends it
         self.off_first = 0                      # why it ended a link's key-up by itself: no PTT on counts until a PTT off (need_off in firmware/opctl)
         # its receive sound: what it hears, over and over; the frame it is at, the frames made, when the last one was
@@ -121,7 +123,7 @@ class Radio:
         """The session is over, and with it a key-up over the link; a hand on the radio's own key keeps it down."""
         if not self.hand:
             self.key(False, 5, by=by)
-        self.open, self.control, self.streams, self.off_first = False, 0, {}, 0
+        self.open, self.control, self.streams, self.off_first, self.run = False, 0, {}, 0, None
 
     def key(self, on, why=0, seq=None, by="asked"):
         if on != self.keyed:
@@ -181,6 +183,19 @@ class Radio:
             return self.say(CHAN_END, struct.pack("<H", min(first + n, len(self.chans))), seq)
         if kind == SET_GET and struct.unpack("<H", p)[0] in ROWS:
             return self.setting(struct.unpack("<H", p)[0], seq)
+        if self.sends and kind in (0x96, 0x9E, 0xB1, 0xDA, 0xD7, 0x51) and p:
+            if not p[0] or kind == 0x51 and p[1:] == b"\2" or kind == 0x9E and p[0] == 4:
+                if self.run == kind and p[0] != 4:
+                    self.run = None
+                    self.key(False, seq=seq)
+            elif self.control != 2:
+                self.say(ERROR, bytes([4, kind, seq, 0]), seq)
+            elif not self.keyed:
+                self.run = kind
+                self.key(True, seq=seq)
+            return None
+        if kind == PTT and self.run:
+            return self.say(PTT_STATE, bytes([1, 0, 0]), seq)       # a run has its own stop
         if kind == PTT and not p[0]:
             self.off_first = 0
             if not self.keyed:
@@ -249,7 +264,7 @@ class Radio:
             if self.open and not self.keyed and self.streams.get(7, (0, 0))[0]:
                 self.iq_no += 1
                 self.say(IQ, struct.pack("<HBBI8x", self.iq_no & 0xFFFF, 1, 0, self.hz) + WAVE)
-        if self.keyed and not self.hand and now - self.last_ptt >= self.lapse:
+        if self.keyed and not self.hand and not self.run and now - self.last_ptt >= self.lapse:
             self.key(False, 3, by="repeats")    # the radio ends a held key by itself
         if self.open and now - self.heard >= SILENT:
             self.drop("silence")

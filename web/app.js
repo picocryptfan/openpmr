@@ -31,8 +31,8 @@
   const R = window.PmrRelink; // the radio found again after it changes program (relink.js)
   // Inside Dashboard its connector has the radio (link.js, PageTransport): the page connects by itself, and again whenever
   // the radio, the line or the connector was gone. It can't send from there yet.
-  const inDash = PageTransport.supported(), LATER = 'Transmit from here comes later.';
-  const wholeDash = () => inDash && !!(session && session.t.whole);   // on the cable: all but what sends
+  const inDash = PageTransport.supported(), LATER = 'This page can’t transmit from here.', TX_LOCK = 16553;
+  const wholeDash = () => inDash && !!(session && session.t.whole);   // on the cable: all but the encryption keys and the update
   if (inDash) document.documentElement.classList.add('in-dash');
   if (!inDash && !native && !SerialTransport.supported()) {
     ui['no-serial'].hidden = false;
@@ -189,7 +189,7 @@
       .on('txstate', f => { showTxState(f); txHub.keyed(); })
       .on('spectrum', f => { spectrum = f; drawSpectrum(f); })
       .on('access', showAccess)
-      .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); powerByIs(f); rxShow(f); })
+      .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); powerByIs(f); rxShow(f); lockIs(f); })
       .on('ptt', showPtt)
       .on('starts', e => txHub.changed(e))
       .on('drops', showDrops)
@@ -325,7 +325,7 @@
     chLink(null);
     ui.access.hidden = ui.operator.hidden = true;
     cwStop();
-    session = null; demo = null; modeRow = null; rowAt = -1; wanted = null;   // a dropped link drops its pending setting too, so it isn't sent to the next session
+    session = null; demo = null; modeRow = null; lockIs(null); rowAt = -1; wanted = null;   // a dropped link drops its pending setting too, so it isn't sent to the next session
     enableControls();
     if (inDash) { say((farWhy || 'The radio is gone.') + ' This page connects by itself when it is back.'); setTimeout(inDashOn, 300); return; }
     if (!hush) say(why && why.startsWith('home: ') ? why.slice(6) : why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again, farWhy));
@@ -412,7 +412,27 @@
   function openNote(on) { document.body.classList.toggle('ctl-open', on); $('dash-ctl').setAttribute('aria-expanded', String(on)); }
   $('dash-ctl').onclick = () => openNote(!document.body.classList.contains('ctl-open'));
   // Inside another program there is no strip on top: the key that opens the note is in the bar below
-  if (window.PmrLook && window.PmrLook.page) window.PmrLook.page.told(() => { const foot = document.querySelector('.dash-foot'), k = $('dash-ctl'); if (window.PmrLook.page.held() && foot && k.parentNode !== foot) foot.append(k); });
+  if (window.PmrLook && window.PmrLook.page) window.PmrLook.page.told(() => { const foot = document.querySelector('.dash-foot'), k = $('dash-ctl'); if (window.PmrLook.page.held() && foot && k.parentNode !== foot) foot.append(k, $('tx-lock')); });
+  // The radio's own TX lock, on every page: what it says, and a key that turns it. Shown where this page may transmit.
+  let locked = null;
+  function lockIs(f) {
+    if (f && f.item !== TX_LOCK) return;
+    locked = f ? !!f.value : null;
+    const k = $('tx-lock');
+    k.hidden = locked === null || !session || !session.has(O.Cap.PTT);
+    k.textContent = locked ? 'TX lock on' : 'TX lock off';
+    k.setAttribute('aria-pressed', String(!!locked));
+    k.disabled = !control();
+  }
+  function askLock() {
+    const s = session;
+    if (!s || !s.connected || !s.has(O.Cap.PTT)) return lockIs(null);
+    s.request(O.T.SET_GET, { item: TX_LOCK }, [O.T.SETTING]).then(f => { if (s === session) lockIs(f); }).catch(() => { if (s === session) lockIs(null); });
+  }
+  $('tx-lock').onclick = () => {
+    const s = session;
+    if (s && locked !== null) s.request(O.T.SET_VALUE, { item: TX_LOCK, value: locked ? 0 : 1 }, [O.T.SETTING]).then(f => { if (s === session) lockIs(f); }).catch(e => say('TX lock was not changed: ' + (e.message || e)));
+  };
   function showAccess({ access, reason, wait }) {
     ui.access.hidden = access === O.Access.CONTROL;
     ui.ask.hidden = access !== O.Access.LISTEN;
@@ -425,11 +445,12 @@
     if (access === O.Access.CONTROL) {
       const sends = session.has(O.Cap.PTT);   // a page that may only listen and tune says so, and nothing about control
       $('dash-ctl').textContent = sends || wholeDash() ? 'You have control' : 'Listen and tune';
-      ui['ptt-why'].textContent = inDash ? LATER : sends ? 'You have control.' : 'Listen and tune.';
+      ui['ptt-why'].textContent = inDash && !sends ? LATER : sends ? 'You have control.' : 'Listen and tune.';
       ui.giveback.hidden = false; ui.access.hidden = false;
-      ui['access-text'].textContent = sends ? 'You have control of the radio.' : wholeDash() ? 'You can change everything here but what transmits: that is started at the radio or in the OpenPMR app.' : 'You can listen and tune here. This page can’t transmit.';
+      ui['access-text'].textContent = sends ? 'You have control of the radio.' : 'You can listen and tune here. This page can’t transmit.';
     }
     if (access !== O.Access.CONTROL) { releasePtt(); cwStop(); }
+    askLock();
     if (session && session.t.far) window.pmrHome.count({ access, reason, wait });
     showOperator();
     enableControls();

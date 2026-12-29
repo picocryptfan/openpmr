@@ -201,7 +201,7 @@
     $('set-restore').value = '';
     if (!file) return;
     try { plan = settings.plan(S.readBackup(await file.text(), session.radio)); } catch (e) { say(e.message); return; }
-    const kept = whole() ? S.forDash(plan, window.OprotoLink.BY_ITSELF, window.OprotoLink.HOLDS_TX) : '';
+    const kept = '';
     const list = $('set-plan-list');
     list.textContent = '';
     $('set-plan-tx').checked = false;   // ticked for the last file, not for this one

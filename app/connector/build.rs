@@ -1,9 +1,8 @@
-//! What the program takes from the repository as it is built: the settings rows it knows (web/settings-table.js, made from the
-//! firmware's own table) and the commit, which --version says and pack.sh compares.
-use std::{env, fs, path::Path, process::Command};
+//! What the program takes from the repository as it is built: the commit, which --version says and pack.sh compares.
+use std::process::Command;
 
 /// What the program is made of. pack.sh has the same list.
-const MADE_OF: [&str; 7] = ["app/connector/src", "app/connector/build.rs", "app/connector/Cargo.toml", "app/link", "app/Cargo.toml", "app/Cargo.lock", "web/settings-table.js"];
+const MADE_OF: [&str; 6] = ["app/connector/src", "app/connector/build.rs", "app/connector/Cargo.toml", "app/link", "app/Cargo.toml", "app/Cargo.lock"];
 
 fn git(words: &[&str]) -> Option<String> {
     let o = Command::new("git").args(["-C", "../.."]).args(words).output().ok().filter(|o| o.status.success())?;
@@ -14,21 +13,6 @@ fn main() {
     for f in MADE_OF {
         println!("cargo:rerun-if-changed=../../{f}");
     }
-    // a row: [id, group, kind, ...; kind 5 runs something
-    let table = fs::read_to_string("../../web/settings-table.js").expect("web/settings-table.js");
-    let (mut all, mut actions) = (Vec::new(), Vec::new());
-    let mut lines = table.lines().skip_while(|l| l.trim() != "rows: [").skip(1);
-    for l in lines.by_ref().take_while(|l| l.trim() != "],") {
-        let n: Vec<u16> = l.trim().trim_start_matches('[').splitn(4, ',').take(3).map(|n| n.parse().expect("a row's numbers")).collect();
-        all.push(n[0]);
-        if n[2] == 5 {
-            actions.push(n[0]);
-        }
-    }
-    assert!(all.len() > 200 && !actions.is_empty() && lines.next().is_some(), "the rows of web/settings-table.js");
-    let to = Path::new(&env::var("OUT_DIR").unwrap()).join("rows.rs");
-    fs::write(to, format!("pub const ALL: &[u16] = &{all:?};\npub const ACTIONS: &[u16] = &{actions:?};\n")).unwrap();
-
     if let Some(log) = git(&["rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"]) {
         println!("cargo:rerun-if-changed={log}"); // each commit and checkout
     }

@@ -618,7 +618,7 @@
   // there is a radio; onWait gets the reason meanwhile, onSay what the connector has to say. PING every 2 s (pttTick) is
   // answered by the connector, so silence means that it is gone, and a new one says at the next PING that it is new.
   const HERE = 'Not available inside Dashboard: here the radio can be listened to and tuned.';
-  const NOT_HERE = 'Not available inside Dashboard: what transmits is started at the radio or in the OpenPMR app.';
+  const NOT_HERE = 'Not available inside Dashboard: the encryption keys and the firmware are changed in the OpenPMR app.';
   const QUIET = 7000;
   // whole: on this computer's cable, with a connector that lets the page change all that doesn't send ({"up"}'s "whole").
   // Then it is no far end (far false); onWhole says it before the session opens.
