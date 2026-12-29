@@ -49,7 +49,7 @@ struct Model {
     sends: &'static [[u32; 2]],
 }
 const MODELS: &[Model] = &[Model {
-    id: 1,
+    id: 6, // FW_MODEL_PMR171 (firmware/fwwriter/fwwriter.h)
     name: "PMR-171",
     maker: "Guohe",
     hears: &[[100_000, 2_000_000_000]],
