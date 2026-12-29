@@ -195,7 +195,7 @@ class Way:
         c = collections.Counter(o[1] for o in self.told.values() if o[0] == a)
         port, n = c.most_common(1)[0]
         rest = sorted(p for p in c if p != port)
-        return a, [port] + (rest if len(rest) < 8 else rest[:3] + rest[-4:]), n >= 2 and n >= 0.75 * len(self.told)
+        return a, [port] + (rest if len(rest) < 8 else rest[:3] + rest[-4:]), n >= 2 and n >= 0.75 * sum(c.values())  # one that names another address has no say in this
 
 
 def ways_out(say=print):

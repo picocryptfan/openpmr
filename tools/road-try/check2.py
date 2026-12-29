@@ -1,10 +1,10 @@
-"""try2.py (or CHECK=try3.py) by itself: its keys against published examples and openssl, the text's rules, forced faults and hangs, and rubbish.
+"""try3.py (or CHECK=try2.py) by itself: its keys against published examples and openssl, the text's rules, forced faults and hangs, and rubbish.
 Sends nothing. Run: python3 check2.py
 """
 import base64, contextlib, hashlib, importlib.util, io, os, random, socket, subprocess, sys, tempfile, time
 
 sys.dont_write_bytecode = True
-sp = importlib.util.spec_from_file_location("t", os.path.join(os.path.dirname(os.path.abspath(__file__)), os.environ.get("CHECK", "try2.py")))
+sp = importlib.util.spec_from_file_location("t", os.path.join(os.path.dirname(os.path.abspath(__file__)), os.environ.get("CHECK", "try3.py")))
 t = importlib.util.module_from_spec(sp)
 sp.loader.exec_module(t)
 bad = 0

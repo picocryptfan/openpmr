@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""try2.py with a line that is held for long and comes back when the far end's address changes. For the sealed lab only.
+"""try3.py with a line that is held for long and comes back when the far end's address changes. For the sealed lab only.
 Started by lab2.sh with TRY=this file; settings come from the environment:
   TRY2   the program it is built on          LONG   seconds the line is held
   KEEP   seconds between two words on a line  LOST   seconds without an answer that count as broken
@@ -121,6 +121,7 @@ class Long(t.Run):
     def again(self, p, sock, a, begin):
         away, since, look = self.role == "away", self.now(), self.look
         asked = left = None
+        self.tellers = getattr(self, "tellers", None) or list(p.way.told)[:6]  # few computers say what they see: those that did are asked again
         nexthello, polled, rounds = 0, -9, 0
         while True:
             now = self.listen()
@@ -154,7 +155,7 @@ class Long(t.Run):
                 if now - since > ALONE and (asked is None or now - asked > 2 and len(w.told) < 2):
                     asked, w.told = now, {}
                     look.token.clear()
-                    for x in look.near(look.mine, 8):
+                    for x in dict.fromkeys(look.near(look.mine, 8) + self.tellers):
                         look.get(x, look.mine, now)
                 if asked is not None and (len(w.told) >= 4 or len(w.told) >= 2 and now - asked > 1):
                     left, rounds = now, rounds + 1

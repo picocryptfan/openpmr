@@ -1,16 +1,16 @@
 #!/bin/bash
-# try2.py in a sealed network: two homes, their routers, a VPN machine and a made-up lookup network, inside a user
+# try3.py (or try2.py: TRY=) in a sealed network: two homes, their routers, a VPN machine and a made-up lookup network, inside a user
 # namespace of its own. No way out, nothing left behind; a packet to anywhere else is dropped and counted ("strays").
 #   lab2.sh all OUTDIR [ROW...]   every row, 3 at a time or JOBS=n (each in a namespace of its own); one line a row
 #   one row: unshare -rnmpf --mount-proc --kill-child bash lab2.sh row OUTDIR ROW
 # A row has its process numbers to itself as well, so its lookup network ends with it (before 29 Dec it stayed, 45 MB a row).
-# TRY=FILE runs another program in try2.py's place, ROWS=FILE other rows, LIMIT=seconds lets a run take longer than 180 s.
+# TRY=FILE runs another program in try3.py's place, ROWS=FILE other rows, LIMIT=seconds lets a run take longer than 180 s.
 # The routers are Linux's own ("linux"), or lab2_net.py's where a habit is wanted that Linux hasn't ("nat ALLOC FILTER LIMIT BUSY").
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
 #    row | home router | away router | extras | what the run must say
 rows() { cat "${ROWS:-$here/lab2_rows.txt}"; }
-try=${TRY:-$here/try2.py} limit=${LIMIT:-180}; export TRY2="$here/try2.py"
+try=${TRY:-$here/try3.py} limit=${LIMIT:-180}; export TRY2="$here/try3.py"
 
 if [ "$1" = all ]; then
   out=$2; shift 2
