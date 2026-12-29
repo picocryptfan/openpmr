@@ -279,14 +279,17 @@
     $('js8-text').value = kind === 'checkin' ? '#CHECKIN S:GOOD L:' + myGrid + ' N:' : kind === 'sitrep' ? '#SITREP S:GREEN L:' + myGrid + ' N:' : '#POSREP L:' + myGrid;
     say('Check the line' + (kind === 'pos' ? '' : ', its status and the note after N:') + ', then Send.' + (to ? '' : ' To is empty: it goes to everyone who hears it.'));
   }
-  $('js8-send').onclick = () => {
+  const steady = id => (window.PmrLists && window.PmrLists.steady ? window.PmrLists.steady($(id), sayTx) : () => true);   // a key that has just moved sends nothing
+  const still = { send: steady('js8-send'), hb: steady('js8-hb'), cq: steady('js8-cq') };
+  $('js8-send').onclick = e => {
+    if (!still.send(e)) return;
     const to = up('js8-to'), text = ($('js8-text').value || '').trim().toUpperCase();
     if (!text) { sayTx('No message to send.'); return; }
     return sendLine((to && !text.startsWith(to + ' ') ? to + ' ' : '') + text, '');
   };
   $('js8-wipe').onclick = () => { $('js8-text').value = ''; };
-  $('js8-hb').onclick = () => start(J.Js8Send.HB, '', 'Heartbeat from the next slot.');
-  $('js8-cq').onclick = () => start(J.Js8Send.CQ, '', 'CQ from the next slot.');
+  $('js8-hb').onclick = e => { if (still.hb(e)) start(J.Js8Send.HB, '', 'Heartbeat from the next slot.'); };
+  $('js8-cq').onclick = e => { if (still.cq(e)) start(J.Js8Send.CQ, '', 'CQ from the next slot.'); };
   $('js8-snrq').onclick = () => fill('snr');
   $('js8-checkin').onclick = () => fill('checkin');
   $('js8-sitrep').onclick = () => fill('sitrep');

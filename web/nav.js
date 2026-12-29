@@ -210,6 +210,6 @@
   // Inside another program (Dashboard) the screen's own keyboard covers the lower half: a text field goes to the upper half once touched
   if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('focusin', e => {
     const f = e.target;
-    if (document.documentElement.dataset.held && f.matches && f.matches('textarea, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=button])') && f.closest('.view') && f.getBoundingClientRect().bottom > innerHeight / 2) f.scrollIntoView({ block: 'start' });
+    if (document.documentElement.dataset.held && f.matches && f.matches('textarea, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=button], [readonly])') && f.closest('.view') && f.getBoundingClientRect().bottom > innerHeight / 2) f.scrollIntoView({ block: 'start' });
   });
 })(typeof window !== 'undefined' ? window : globalThis);

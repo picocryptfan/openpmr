@@ -117,3 +117,29 @@ test('every key of the bars has its picture, and the rules beside the pages\' ol
   for (const t of N.PHONE_TABS) assert.ok(N.PICS[N.PHONE_PICS[t.name]], t.name);
   assert.match(html, /^#rxctl \.lab, #rxa \.lab \{ display: grid;/m); assert.match(html, /^\.wspr-now \{/m);
 });
+
+test('a key that sends takes no tap for half a second after it moved', () => {
+  let now = 0, top = 100, down = null, told = [];
+  const key = { getClientRects: () => [1], getBoundingClientRect: () => ({ left: 10, top }), addEventListener: (n, f) => { if (n === 'pointerdown') down = f; } };
+  const ok = L.steady(key, t => told.push(t), () => now), tap = () => { down(); return ok({ detail: 1 }); };
+  now = 1000; assert.equal(tap(), true);
+  top = 148; assert.equal(tap(), false); assert.deepEqual(told, [L.MOVED]);   // moved under the finger, not yet seen by the timer
+  now += L.STILL - 1; assert.equal(tap(), false);
+  assert.equal(ok({ detail: 0 }), true); assert.equal(ok(), true);   // Enter or Space on the key itself
+  now += 1; assert.equal(tap(), true);
+  down(); top = 60; assert.equal(ok({ detail: 1 }), true);   // moved by the press itself: the finger was on it
+});
+
+test('every key of FT8 and JS8 that sends asks first whether it has just moved', () => {
+  const read = f => require('node:fs').readFileSync(require('node:path').join(__dirname, '..', f), 'utf8'), ft8 = read('ft8-ui.js'), js8 = read('js8-ui.js');
+  assert.match(ft8, /onclick = e => \{ if \(still\(e\)\) now\(i\); \}/); assert.match(ft8, /if \(enableStill\(e\)\) enableTx\(\)/);
+  assert.match(js8, /if \(!still\.send\(e\)\) return;/); assert.match(js8, /if \(still\.hb\(e\)\) start/); assert.match(js8, /if \(still\.cq\(e\)\) start/);
+  assert.match(read('nav.js'), /\[type=button\], \[readonly\]\)/, 'words picked, not typed in, do not scroll the page');
+  assert.match(read('index.html'), /:root\[data-held\] #ft8 #ft8-tx \{ min-height: 2\.6em; \}/);
+});
+
+test('FT8: the six messages stand two a row only where the longest shows whole, so 2, 3, 4 and 5 never look alike', () => {
+  const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  assert.match(read('ft8-ui.js'), /setProperty\('--msg', String\(Math\.max\(\.\.\.msgs\.map\(m => m\.length\)\)\)\)/);
+  assert.match(html, /<ol class="ft8-msgs" id="ft8-msgs">/); assert.match(html, /^#app \.ft8-msgs \{ grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, max\(50% - 1px, var\(--msg, 18\)/m);
+});

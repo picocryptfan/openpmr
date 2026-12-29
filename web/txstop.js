@@ -37,7 +37,7 @@
       this.held = new Set(); this.radioKeyed = false;   // TAIL ends that wait for the radio to unkey
       this.link = null;   // () => the page's session (link.js), for the starts not known to have ended
       this.early = new Set();   // stops sent for a start the radio had not answered: not on yet, still to be confirmed
-      this.timer = opts && 'timer' in opts ? opts.timer : typeof setTimeout === 'function' ? setTimeout : null;
+      this.timer = opts && 'timer' in opts ? opts.timer : typeof setTimeout === 'function' ? (fn, ms) => setTimeout(fn, ms) : null;   // called as the page's own: a browser refuses it as the hub's
     }
     // a sender hands over its stop once: fn() ends its send (sends the radio's stop, clears its queue)
     source(id, fn) { if (!(id in NAMES) || NO_STOP.has(id)) throw new Error('no such source: ' + id); this.stops.set(id, fn); return this; }
@@ -215,6 +215,8 @@
   function keys(doc, button, act) {
     const buttons = new WeakSet([button]);   // a panel key redrawn away goes with its button
     doc.addEventListener('keydown', e => {
+      // a held Enter, with Ctrl or without, presses a key, or sends a form's line, once: else JS8's CQ or a CW preset goes out again and again
+      if (e.repeat && e.key === 'Enter' && e.target && (e.target.tagName === 'BUTTON' || e.target.tagName === 'INPUT')) { e.preventDefault(); e.stopPropagation(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Escape') { act.stop(); return; }
       if (buttons.has(e.target) && (e.key === ' ' || e.key === 'Enter')) {
@@ -235,7 +237,18 @@
     return !has('role') && !has('tabindex');
   }
 
-  const api = { Hub, NAMES, NO_STOP, QUIET_MS, CONFIRM_MS, keys, spaceKeys };
+  // A key that had the focus and went (its list drawn again, or the key switched off, even for a moment) drops the focus
+  // on the page, where Space keys PTT: that press was meant for the key. One you left yourself is still there and on.
+  // Asked at each Space on the page; true once for each key that went.
+  function lostKey(doc) {
+    let last = null, off = false;   // off: it was switched off when the focus left it
+    doc.addEventListener('focusin', e => { last = e.target; off = false; }, true);
+    doc.addEventListener('focusout', () => { off = !!last && !!last.disabled; }, true);
+    doc.addEventListener('pointerdown', () => { last = null; }, true);
+    return () => { const e = last; last = null; return !!e && (off || e.isConnected === false || !!e.disabled); };
+  }
+
+  const api = { Hub, NAMES, NO_STOP, QUIET_MS, CONFIRM_MS, keys, spaceKeys, lostKey, LOST: 'The key you were on has gone, so Space did nothing. Press Space again to transmit.' };
   root.PmrTxStop = api;
   if (typeof window !== 'undefined' && !window.pmrTxStop) window.pmrTxStop = new Hub();
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

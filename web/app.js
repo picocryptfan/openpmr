@@ -826,6 +826,7 @@
   }
   // Esc from any box; Space or Enter on #ptt or the panel's PTT key only ever stops what sends, and never keys
   const pttKeys = PmrTxStop.keys(document, ui.ptt, { stop: oneStop, stopFirst });
+  const keyWent = PmrTxStop.lostKey(document);
   // #ptt and the front panel's PTT key (settings-ui.js, by window.pmrPtt.bind) on the one path: the main button only; a
   // press while another send is on is its stop; else the pointer is held and pressPtt asks, refused as it refuses.
   function bindPtt(b) {
@@ -855,7 +856,7 @@
     const tag = e.target.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     const k = e.key;
-    if (k === ' ') { if (!PmrTxStop.spaceKeys(e.target)) return; e.preventDefault(); if (!e.repeat) pressPtt(); return; }
+    if (k === ' ') { if (!PmrTxStop.spaceKeys(e.target)) return; e.preventDefault(); if (e.repeat) return; if (keyWent()) stopSay(PmrTxStop.LOST); else pressPtt(); return; }
     if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); tune(k === 'ArrowUp' ? 1 : -1); return; }
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       e.preventDefault();

@@ -235,3 +235,14 @@ test('Esc, the one Stop and the section\'s own Stop end a tune, on a radio that 
   old.document.fire('keydown', { key: 'Escape' });
   assert.deepEqual(old.sent, []);
 });
+
+test('a tune the radio does not answer is stopped after 2 s in a browser too: setTimeout is the page\'s, never the control\'s', () => {
+  const real = globalThis.setTimeout, set = [], sent = [];
+  globalThis.setTimeout = function (fn, ms) { 'use strict'; if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation'); set.push([fn, ms]); };
+  try {
+    const s = { connected: true, access: O.Access.CONTROL, has2: () => true, send: (t, f) => { sent.push(f.action); return 1; } };
+    const c = new U.Control(s, { hub: new Hub({ timer: null }), say() {} });
+    assert.equal(c.press(), true); assert.deepEqual(set.map(x => x[1]), [U.ANSWER_MS]);
+    set[0][0](); assert.deepEqual(sent, [1, 0], 'the start, then the stop');
+  } finally { globalThis.setTimeout = real; }
+});

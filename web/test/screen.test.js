@@ -162,8 +162,7 @@ test('the page: the screen\'s parts in the strip, each status button for its she
   assert.match(strip, /id="dial" class="scr" role="spinbutton" tabindex="0"/);
   assert.ok(html.indexOf('<script src="screen.js">') > html.indexOf('<script src="strip.js">') && html.indexOf('<script src="screen.js">') < html.indexOf('<script src="app.js">'));
   assert.match(html, /\n\.scr \{ display: none; \}/);   // a phone: none of it
-  assert.match(html, /grid-template-areas: "dash dash dash" "side strip col" "side scope col";/);   // landscape: the screen in the middle
-  assert.match(html, /\.scope-col \.scope \{ flex: 1 1 0; min-height: 0; display: grid; grid-template-rows: minmax\(0, 2fr\) minmax\(0, 3fr\);/);
+  assert.match(html, /#app \.scope-col \.scope \{ grid-template-rows: minmax\(0, 1fr\) 3rem minmax\(0, 2fr\); \}/);   // spectrum, tape, waterfall
   assert.match(html, /#strip\.tx \.sm-rx \{ display: none; \}\s+#strip\.tx \.sm-tx \{ display: flex; \}/);   // keyed: Forward and SWR in the S-meter's place
   assert.match(html, /and \(pointer: coarse\) \{\s+\.scr-status button, \.scr-sub button \{ min-height: 44px; \}/);
 });

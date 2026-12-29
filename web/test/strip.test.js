@@ -108,8 +108,6 @@ test('the page: the strip holds the dial, step, mode, filter, power and meters, 
   const dash = html.slice(html.indexOf('<header id="dash"'), html.indexOf('</header>', html.indexOf('<header id="dash"')));
   for (const id of ['ptt', 'ptt-why']) assert.ok(dash.includes('id="' + id + '"') && !strip.includes('id="' + id + '"'), id + ' in the bar');
   assert.ok(dash.indexOf('class="ptt-row"') > dash.indexOf('id="dash-utc"'), 'transmit at the bar\'s right end');
-  assert.match(html, /grid-template-areas: "dash dash dash" "side strip col" "side scope col";/);   // landscape: the bar on top, the screen (the strip, the scope under it) in the middle (dash-screen)
-  assert.match(html, /\(orientation: portrait\) \{[^]*?grid-template-areas: "dash dash" "strip strip" "scope scope" "side col";/);
   assert.ok(!html.includes('radio-mode') && !html.includes('Decoder mode'));
   const shell = html.indexOf('<main class="shell">');
   assert.ok(shell < html.indexOf('<header id="dash"') && html.indexOf('<header id="dash"') < html.indexOf('<section id="strip"'), 'the bar first');
@@ -118,9 +116,7 @@ test('the page: the strip holds the dial, step, mode, filter, power and meters, 
   const ctl = html.slice(html.indexOf('<div id="ctl">'), html.indexOf('<p id="status"'));
   assert.ok(ctl.includes('id="access"') && ctl.includes('id="operator"'));
   assert.match(html, /#strip \{ grid-area: strip;/);
-  assert.match(html, /grid-template-areas: "strip strip strip" "side col scope";/);   // a laptop: one row across the top
-  assert.match(html, /grid-template-areas: "strip strip" "side scope" "side col";/);   // 40-64rem: still across the top
-  assert.match(html, /@media \(max-width: 40rem\) \{[^]*?grid-template-areas: "side" "scope" "col" "strip" "ptt";/);   // a phone: above the bar, Hold to transmit under it
+  assert.match(html, /grid-template-areas: "strip strip strip" "side col scope";/);   // each size's places are measured by tools/layout-check.js
   assert.ok(!/body\.held #strip/.test(html), 'the strip does not move with control');
   assert.match(html, /body\.held #ctl \{ display: flex; flex-wrap: wrap;/);   // the notices wrap (nav-polish: never cut off)
   assert.doesNotMatch(html, /body\.held #ctl \.notice p \{[^}]*(white-space: nowrap|text-overflow: ellipsis)/);
@@ -140,13 +136,12 @@ test('the page: each sheet holds its controls, has its button, and opens above t
   }
   assert.match(html, /@media \(max-width: 40rem\) \{[^]*?#strip \.sheet \{ display: none; position: absolute; left: 0; right: 0; bottom: 100%;/);
   assert.match(html, /#strip \.sheet\.open \{ display: flex; \}/);
-  assert.match(html, /#strip \.sheet-head, #strip \.sheet-hint, #strip \.sheet-btns \{ display: none; \}/);   // a laptop: the controls in the row
 });
 
 test('the page: while keyed the strip shows Forward and SWR in place of Signal, with a red edge', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   for (const [cls, id] of [['sig', 'm-sig'], ['fwd', 'm-fwd'], ['swr', 'm-swr']]) assert.match(html, new RegExp('<div class="m ' + cls + '"><span>[^<]+</span><b id="' + id + '">'));
-  assert.match(html, /#strip\.tx \{ box-shadow: inset 0 -3px 0 var\(--tx\); \}/);
+  assert.match(html, /\n#strip\.tx \{ box-shadow: inset 0 -6px 0 var\(--alarm\) !important; \}/);
   assert.match(html, /#strip\.tx \.m\.sig \{ display: none; \}/);
   assert.match(html, /@media \(max-width: 40rem\) \{[^]*?\.strip-meters \.m\.more, \.strip-meters \.m\.fwd, \.strip-meters meter \{ display: none; \}\n  #strip\.tx \.m\.fwd \{ display: flex; \}/);
 });
