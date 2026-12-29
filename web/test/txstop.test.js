@@ -367,3 +367,41 @@ test('a transport that throws in the one stop skips none of the stops after it',
     assert.deepEqual([r.failed, r.cannot], [[], []], bad);
   }
 });
+
+test('a held Enter presses any key once, and sends a form once; a text box keeps its own', () => {
+  const T = require('../txstop.js'); let down = null;
+  T.keys({ addEventListener: (n, f) => { if (n === 'keydown') down = f; } }, {}, { stop() {}, stopFirst() {} });
+  const press = (tagName, repeat, key) => { let used = 0; down({ key: key || 'Enter', repeat, target: { tagName }, preventDefault() { used++; }, stopPropagation() {} }); return used; };
+  assert.deepEqual([press('BUTTON', false), press('BUTTON', true), press('INPUT', false), press('INPUT', true)], [0, 1, 0, 1]);
+  assert.deepEqual([press('TEXTAREA', true), press('BUTTON', true, 'ArrowUp')], [0, 0]);
+});
+
+test('the stop sets its 3 s look the way a browser allows: setTimeout is the page\'s, never the hub\'s', () => {
+  const T = require('../txstop.js'), real = globalThis.setTimeout, set = [];
+  globalThis.setTimeout = function (fn, ms) { 'use strict'; if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation'); set.push(ms); };
+  try {
+    const hub = new T.Hub(); hub.source('ft8', () => true); hub.report('ft8', true);
+    assert.deepEqual(hub.stop().sent, ['ft8']); assert.deepEqual(set, [T.CONFIRM_MS]);
+  } finally { globalThis.setTimeout = real; }
+});
+
+test('a held Enter with Ctrl, Alt or the like presses a key once too, and Esc with them is still not the stop', () => {
+  const T = require('../txstop.js'); let down = null, stops = 0;
+  T.keys({ addEventListener: (n, f) => { if (n === 'keydown') down = f; } }, {}, { stop() { stops++; }, stopFirst() {} });
+  const press = (mod, repeat, key) => { let used = 0; down({ key, repeat, [mod]: true, target: { tagName: 'BUTTON' }, preventDefault() { used++; }, stopPropagation() {} }); return used; };
+  for (const m of ['ctrlKey', 'metaKey', 'altKey', 'shiftKey']) assert.deepEqual([press(m, false, 'Enter'), press(m, true, 'Enter')], [0, 1], m);
+  press('ctrlKey', false, 'Escape'); assert.equal(stops, 0);
+});
+
+test('Space meant for a key that has just gone keys nothing, once', () => {
+  const T = require('../txstop.js'), on = {}, went = T.lostKey({ addEventListener: (n, f) => { on[n] = f; } });
+  assert.equal(went(), false, 'nothing had the focus');
+  const key = { isConnected: true, disabled: false };
+  on.focusin({ target: key }); on.focusout({}); assert.equal(went(), false, 'the key is still there: you left it yourself');
+  on.focusin({ target: key }); key.disabled = true; on.focusout({}); key.disabled = false; assert.equal(went(), true, 'switched off and on again');
+  on.focusin({ target: key }); on.focusout({}); key.isConnected = false; assert.equal(went(), true, 'its list was drawn again'); assert.equal(went(), false, 'the next press is meant');
+  key.isConnected = key.disabled = true; on.focusin({ target: key }); on.focusout({}); assert.equal(went(), true, 'switched off');
+  on.focusin({ target: key }); on.pointerdown({}); assert.equal(went(), false, 'a tap on the page since');
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
+  assert.match(app, /if \(keyWent\(\)\) stopSay\(PmrTxStop\.LOST\); else pressPtt\(\);/);
+});

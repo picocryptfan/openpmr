@@ -107,7 +107,7 @@
     constructor(session, o) {
       this.s = session; this.hub = o.hub; this.say = o.say; this.asked = null; this.tuning = false; this.mine = false;
       this.start = -1;   // the last start's sequence: a late refusal carries it too
-      this.timer = 'timer' in o ? o.timer : setTimeout;
+      this.timer = 'timer' in o ? o.timer : (fn, ms) => setTimeout(fn, ms);   // called as the page's own: a browser refuses it as this object's
     }
     can() { const O = root.Oproto || require('./oproto.js'); return this.s.connected && this.s.has2(O.Cap2.TUNE); }
     busy() { return this.tuning || !!this.asked; }

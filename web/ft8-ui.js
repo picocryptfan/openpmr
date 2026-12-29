@@ -171,6 +171,7 @@
     const msgs = dx && me ? [to + (grid ? ' ' + grid : ''), to + ' ' + r, to + ' R' + r, to + ' RR73', to + ' 73'] : ['', '', '', '', ''];
     msgs.push(me ? 'CQ ' + me + (grid ? ' ' + grid : '') : '');
     msgs.forEach((m, i) => { $('ft8-tx-' + (i + 1)).value = m; });
+    const box = $('ft8-msgs'); if (box && box.style && box.style.setProperty) box.style.setProperty('--msg', String(Math.max(...msgs.map(m => m.length))));   // one a row when two would cut them
   }
   // Tab stops at the lit message and at its Now; the arrows light another
   function setNext(n) { next = n; for (let i = 1; i <= 6; i++) { $('ft8-next-' + i).checked = i === n; $('ft8-now-' + i).tabIndex = i === n ? 0 : -1; } }
@@ -298,8 +299,10 @@
     make(); drawRx();
   }
   $('ft8-gen').onclick = () => { dxSnr = dxLine && F.caller(dxLine.text) === up('ft8-dx') ? dxLine.snr : null; make(); side = 'dx'; drawRx(); };
+  const steady = id => (L() && L().steady ? L().steady($(id), sayTx) : () => true);   // a key that has just moved sends nothing
   for (let i = 1; i <= 6; i++) {
-    $('ft8-now-' + i).onclick = () => now(i); $('ft8-next-' + i).onchange = () => setNext(i);
+    const still = steady('ft8-now-' + i);
+    $('ft8-now-' + i).onclick = e => { if (still(e)) now(i); }; $('ft8-next-' + i).onchange = () => setNext(i);
     $('ft8-tx-' + i).onclick = () => { if ($('ft8-tx-' + i).readOnly) setNext(i); };   // the words are the key; Edit opens them for typing
   }
   $('ft8-edit').onclick = () => {
@@ -312,7 +315,8 @@
     for (const id of ['ft8-enable', 'ft8-now-1', 'ft8-now-2', 'ft8-now-3', 'ft8-now-4', 'ft8-now-5', 'ft8-now-6']) L().once($(id));
   }
   if (window.MutationObserver) new MutationObserver(() => draw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-units'] });
-  $('ft8-enable').onclick = enableTx;
+  const enableStill = steady('ft8-enable');
+  $('ft8-enable').onclick = e => { if (enableStill(e)) enableTx(); };
   $('ft8-hz').onchange = () => { drawRx(); marks(); };
   $('ft8-log').onclick = () => {   // the log's form, filled from the DX; it opens in the Log view
     const dx = up('ft8-dx'), st = state || (session && session.state);
@@ -334,7 +338,7 @@
       sayTx('Not sending. Set the station, then each send is one tap.');
       $('ft8-station').textContent = 'Station not read yet: saving it reads it back.';
       $('ft8-state').textContent = '';
-      say('Pick FT8 or FT4 to start decoding; that and the clock need control.');
+      say(window.pmrApp && window.pmrApp.inDash() ? 'Decoding is started at the radio or in the OpenPMR app; what it hears shows here.' : 'Pick FT8 or FT4 to start decoding; that and the clock need control.');
       s.on('ft8state', showState).on('ft8list', addList).on('access', ready).on('ft8tx', showTx)
         .on('ft8station', f => showStation(F.parseStation(f.station)))
         .on('state', st => { if (session === s) { state = st; drawLine(); } })

@@ -76,7 +76,7 @@ test('pages take the area under the bar; the dashboards, the front panel and the
   for (const a of ['operate/panel', 'digital/decoders']) assert.equal(N.isPage(a), false, a);
   for (const a of ['settings/radio', 'channels/channels', 'log/log', 'radio/connection', 'operate/spots', 'operate/satellites', 'radio/sweep']) assert.equal(N.isPage(a), true, a);
   assert.equal(N.isPage('nope/x'), false);
-  assert.match(html, /@media \(min-width: 40\.0625rem\) \{\n  #dash \{ position: relative; z-index: 7; \}[^]*?body\[data-page="on"\] #strip, body\[data-page="on"\] \.scope-col \{ display: none; \}/);
+  // where a page and the frame's parts stand is measured, not read: tools/layout-check.js
   assert.match(html, /<button type="button" id="dash-menu" aria-controls="menu" aria-expanded="false" aria-haspopup="dialog"/);
   assert.match(html, /<div id="menu" class="menu-pop" role="dialog" aria-label="Menu" hidden>[^]*?<\/div>\n<\/header>/);
   assert.ok(html.indexOf('<script src="menu.js">') > html.indexOf('<script src="nav.js">'), 'menu.js after nav.js');

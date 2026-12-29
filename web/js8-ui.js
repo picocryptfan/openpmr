@@ -279,14 +279,17 @@
     $('js8-text').value = kind === 'checkin' ? '#CHECKIN S:GOOD L:' + myGrid + ' N:' : kind === 'sitrep' ? '#SITREP S:GREEN L:' + myGrid + ' N:' : '#POSREP L:' + myGrid;
     say('Check the line' + (kind === 'pos' ? '' : ', its status and the note after N:') + ', then Send.' + (to ? '' : ' To is empty: it goes to everyone who hears it.'));
   }
-  $('js8-send').onclick = () => {
+  const steady = id => (window.PmrLists && window.PmrLists.steady ? window.PmrLists.steady($(id), sayTx) : () => true);   // a key that has just moved sends nothing
+  const still = { send: steady('js8-send'), hb: steady('js8-hb'), cq: steady('js8-cq') };
+  $('js8-send').onclick = e => {
+    if (!still.send(e)) return;
     const to = up('js8-to'), text = ($('js8-text').value || '').trim().toUpperCase();
     if (!text) { sayTx('No message to send.'); return; }
     return sendLine((to && !text.startsWith(to + ' ') ? to + ' ' : '') + text, '');
   };
   $('js8-wipe').onclick = () => { $('js8-text').value = ''; };
-  $('js8-hb').onclick = () => start(J.Js8Send.HB, '', 'Heartbeat from the next slot.');
-  $('js8-cq').onclick = () => start(J.Js8Send.CQ, '', 'CQ from the next slot.');
+  $('js8-hb').onclick = e => { if (still.hb(e)) start(J.Js8Send.HB, '', 'Heartbeat from the next slot.'); };
+  $('js8-cq').onclick = e => { if (still.cq(e)) start(J.Js8Send.CQ, '', 'CQ from the next slot.'); };
   $('js8-snrq').onclick = () => fill('snr');
   $('js8-checkin').onclick = () => fill('checkin');
   $('js8-sitrep').onclick = () => fill('sitrep');
@@ -363,7 +366,7 @@
       $('js8').hidden = !s.has(O.Cap.JS8);
       $('js8-state').textContent = '';
       autoKnown = null; autoBox(false); if (s.js8tx) showAuto(s.js8tx); sayTx('Not sending.'); // AUTO as the radio last reported
-      say('Pick a speed and Set to start decoding; that needs control. The lists fill as the radio decodes.');
+      say(window.pmrApp && window.pmrApp.inDash() ? 'Decoding is started at the radio or in the OpenPMR app; what it hears shows here.' : 'Pick a speed and Set to start decoding; that needs control. The lists fill as the radio decodes.');
       s.on('js8list', addList).on('js8msg', addMsg).on('js8ctl', showCtl).on('js8tx', showTx)
         .on('js8table', addTable).on('access', enable)
         .on('ft8state', f => { if (session === s) clockOff = f.utc_ms - F.dayMs(Date.now()); })
