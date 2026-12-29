@@ -9,6 +9,7 @@
 // list for paired devices (hub::remote_rule), and over the line the computer at home holds it to the same one.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod firmware;
 mod page;
 
 use openpmr_link::{hub, remote, rigctld, road, serial, sound};
@@ -80,6 +81,9 @@ enum Ev {
     /// A frame for our own page's client at the hub (page.rs).
     Page(u32, Frame),
     Lost(u32),
+    /// The radio's firmware is being written (firmware.rs): how far it is, and how it ended.
+    Step(openpmr_link::update::Step),
+    Wrote(openpmr_link::update::End),
 }
 
 /// Lines for Dashboard, written by a thread of their own. When it reads too slowly, streams are dropped, nothing else.
@@ -285,6 +289,7 @@ struct Con {
     line: String,
     seq: u8,
     page: page::Page,
+    firm: firmware::Firm,
 }
 
 fn at() -> f64 { (SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as f64) / 1000.0 }
@@ -311,7 +316,7 @@ impl Con {
         Con {
             out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, why: String::new(), done: None,
             want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, sound_no: None, sound_again: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None, off_first: false,
-            ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0, page: page::Page::default(),
+            ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0, page: page::Page::default(), firm: firmware::Firm::default(),
         }
     }
     fn tell(&self, v: Value) { self.out.put(false, &v) }
@@ -401,6 +406,9 @@ impl Con {
     fn open(&mut self) {
         self.gen += 1;
         self.try_at = None;
+        if self.firm_first() {
+            return;
+        }
         let (gen, set, tx, listen) = (self.gen, self.set.clone(), self.tx.clone(), self.listen);
         std::thread::spawn(move || {
             let up = match open(&set) {
@@ -596,6 +604,9 @@ impl Con {
                 u.ack = p.to_vec();
                 u.control = p[10] == CONTROL;
                 self.try_at = None;
+                if openpmr_link::update::Radio::read(p).map_or(false, |r| r.updater()) {
+                    return self.firm_waits();
+                }
                 if self.may_send() {
                     self.ask_control(); // before all else: the radio answers in turn, so a press that comes on its first state finds it
                 }
@@ -1073,6 +1084,22 @@ impl Con {
             self.say_state();
         }
         self.page_flush(false);
+        self.firm_tick();
+    }
+
+    /// A firmware that is being written is finished, though whoever asked for it is gone. Nothing else goes on.
+    fn run_out(&mut self, rx: &Receiver<Ev>) {
+        self.firm_leave();
+        let end = Instant::now() + firmware::ALONE;
+        while self.flashing() && Instant::now() < end {
+            match rx.recv_timeout(Duration::from_millis(20)) {
+                Ok(Ev::Say(m)) if m.get("type").and_then(Value::as_str) == Some("ping") => self.say(&m),
+                Ok(Ev::Step(s)) => self.firm_step(s),
+                Ok(Ev::Wrote(_)) => return self.tell(json!({"type": "busy", "on": false})),
+                _ => {}
+            }
+            self.firm_tick();
+        }
     }
 
     fn run(&mut self, rx: &Receiver<Ev>) -> i32 {
@@ -1091,6 +1118,8 @@ impl Con {
                 Ok(Ev::Down(g, f)) if g == self.gen => self.down(f),
                 Ok(Ev::Frame(g, f)) if g == self.gen => self.frame(f),
                 Ok(Ev::Page(g, f)) if g == self.gen => self.page_own(&f),
+                Ok(Ev::Step(s)) => self.firm_step(s),
+                Ok(Ev::Wrote(e)) => self.firm_over(e),
                 Ok(Ev::Lost(g)) if g == self.gen && self.up.is_some() => {
                     let f = self.up.as_ref().and_then(|u| u.road.end.lock().unwrap().clone());
                     self.down(f.unwrap_or_else(|| later(road::BROKE)));
@@ -1102,6 +1131,7 @@ impl Con {
                 break; // on purpose: Dashboard starts it again when a person wants it
             }
         }
+        self.run_out(rx);
         if let Some(u) = self.up.take() {
             let hub: Arc<Hub> = u.road.hub; // its close unkeys, says BYE and lets the port go
             let (tx, rx) = channel();
@@ -1128,7 +1158,8 @@ fn hello() -> Vec<u8> {
 }
 
 /// SIGTERM, SIGINT and SIGHUP come as `Ev::End`. Call it before any thread starts: they are held back in all of them. If
-/// the loop hangs, the program ends all the same 4 s later, and the radio's own rule ends what it sends.
+/// the loop hangs, the program ends all the same 4 s later, and the radio's own rule ends what it sends. A firmware that is
+/// being written is finished first, `firmware::ALONE` at the longest; how long the system waits is the system's.
 #[cfg(target_os = "linux")]
 fn ends(tx: Sender<Ev>) {
     let mut set: libc::sigset_t = unsafe { std::mem::zeroed() };
@@ -1147,6 +1178,11 @@ fn ends(tx: Sender<Ev>) {
         if unsafe { libc::sigwait(&set, &mut s) } == 0 {
             let _ = tx.send(Ev::End(s));
             std::thread::sleep(Duration::from_secs(4));
+            let end = Instant::now() + firmware::ALONE;
+            while firmware::FLASHING.load(std::sync::atomic::Ordering::Relaxed) && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            std::thread::sleep(Duration::from_secs(1)); // the loop's own way out
             unsafe { libc::_exit(128 + s) }
         }
     });

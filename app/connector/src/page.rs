@@ -150,6 +150,10 @@ impl Page {
         }
         yes
     }
+    /// A finger is there, or was a moment ago: for what one touch starts once.
+    pub fn touched_now(&self) -> bool { self.touched.map_or(false, |a| a.elapsed() < FINGER) }
+    /// A page is there, or was.
+    pub fn spoke(&self) -> bool { self.seen }
     /// The streams it wants now.
     pub fn wishes(&self) -> Vec<(u8, u8, u16)> {
         if !self.open || self.away || self.hidden {
@@ -161,7 +165,7 @@ impl Page {
     pub fn moved(&mut self) -> bool { self.moved.take().map_or(false, |a| a.elapsed() < ANSWER) }
 }
 
-fn unbase64(s: &str) -> Option<Vec<u8>> {
+pub fn unbase64(s: &str) -> Option<Vec<u8>> {
     let (mut out, mut v, mut bits) = (Vec::with_capacity(s.len() * 3 / 4), 0u32, 0);
     for c in s.trim_end_matches('=').bytes() {
         let six = match c {
@@ -282,6 +286,9 @@ impl Con {
             }
             Some(Value::Object(o)) => {
                 self.page.seen = true;
+                if self.firm_said(o) {
+                    return;
+                }
                 if let Some(n) = o.get("got").and_then(Value::as_u64) {
                     self.page.got = n;
                     return;
@@ -317,13 +324,16 @@ impl Con {
         if !self.page.seen {
             return;
         }
-        let v = if self.page.open {
+        let mut v = if self.page.open {
             json!({"up": true, "home": self.set.home, "whole": self.whole()})
         } else if self.now().is_some() {
             json!({"up": false, "why": ""}) // it may open at once
         } else {
             json!({"up": false, "why": if self.why.is_empty() { "The radio is being looked for." } else { &self.why }})
         };
+        if self.firm_can() {
+            v["writes"] = true.into(); // the radio's firmware, over this cable (firmware.rs)
+        }
         self.page_flush(true);
         self.tell(json!({"type": "page", "data": v}));
     }

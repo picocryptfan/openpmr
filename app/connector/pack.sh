@@ -20,7 +20,7 @@ if [ "${OPENPMR_CHANGED:-}" != yes ]; then
     '') echo "pack.sh: $program doesn't say which commit it was built from: build it again" >&2; exit 1 ;;
     *changes) echo "pack.sh: $program was built with changes that were in no commit: build it again" >&2; exit 1 ;;
   esac
-  git -C "$top" diff --quiet "$built" HEAD -- app/connector/src app/connector/build.rs app/connector/Cargo.toml app/link app/Cargo.toml app/Cargo.lock web/settings-table.js || {
+  git -C "$top" diff --quiet "$built" HEAD -- app/connector/src app/connector/build.rs app/connector/Cargo.toml app/link app/Cargo.toml app/Cargo.lock web/settings-table.js web/stockimage.js || {
     echo "pack.sh: $program is of $built, and the sources have changed since: build it again" >&2; exit 1; }
 fi
 mkdir -p "$to"
