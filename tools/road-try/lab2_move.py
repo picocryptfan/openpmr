@@ -7,9 +7,11 @@ Started by lab2.sh with TRY=this file; settings come from the environment:
   EARLY  seconds taken off the 5 s that the far end waits before it opens its ports
   OPENS  1: the far end closes every line after 8 s, says nothing for 20 to 40 s and calls again with new ports, as an app that is opened
   NODES  computers asked in one question of the home end
+The two ends agree while a line stands on the 8 computers they will meet at after it (here through a file, MEET, in the lab's own
+/run). Without that they sometimes chose different ones, and the home end never found the note (29 Dec, 3 of 12 runs).
   PACE   packets a second in the search      OPEN   ports the far end opens
 """
-import importlib.util, os, random, sys, time
+import importlib.util, json, os, random, sys, time
 
 E = os.environ
 sys.dont_write_bytecode = True
@@ -21,6 +23,7 @@ LONG, KEEP, LOST, ALONE, POLL, EARLY = (num(k, d) for k, d in
                                         (("LONG", 600), ("KEEP", 0.2), ("LOST", 2), ("ALONE", 1), ("POLL", 3), ("EARLY", 0)))
 t.PACE, t.OPEN, t.HOLD = num("PACE", 50), int(num("OPEN", 256)), 3
 OPENS, NODES = E.get("OPENS"), int(num("NODES", 3))
+MEET = E.get("MEET", "/run/meet")
 t.STOP = 172 + LONG + 60
 
 
@@ -40,10 +43,34 @@ class Long(t.Run):
 
     def ask(self, now):
         look = self.look
-        row = look.near(look.theirs, 8)
+        row = self.meetat
         for i in range(min(NODES, len(row))):
             look.get(row[(look.turn + i) % len(row)], look.theirs, now)
         look.turn += NODES
+
+    def write(self, what):
+        if not hasattr(self, "meetat") or self.role == "home":
+            return super().write(what)
+        self.wrote = max(self.wrote + 1, int(time.time()))  # here late() sends it, so that every computer gets the same one
+        self.blob = t.seal(self.box, what.ljust(512, b"\0"))
+        if not what:
+            self.late()
+
+    def late(self):
+        """the same note, also to those that answered after it was left"""
+        self.look.leave(self.seed, self.blob, self.wrote)
+        self.look.token.clear()
+
+    def agree(self, home):
+        if home:
+            near = self.look.near(self.look.theirs, 16)
+            tell = [a for a in near if any(a in w.told for w in self.look.ways)][:4]  # few say what they see: 4 of the 8 do
+            self.meetat = (tell + [a for a in near if a not in tell])[:8]
+            open(MEET + ".new", "w").write(json.dumps(self.meetat))
+            os.replace(MEET + ".new", MEET)
+        else:
+            self.meetat = [tuple(a) for a in json.load(open(MEET))]
+            self.look.near = lambda place, n: [a for a in self.meetat if a in self.look.alive]
 
     def report(self):
         up = [p for p in self.pairs if p.line]
@@ -72,6 +99,8 @@ class Long(t.Run):
         sock, a = p.line[:2]
         p.heard = sock, a, begin
         self.tell("HOLDING")
+        if not away:
+            self.agree(True)
         due, first, stood = begin, None, begin
         while True:
             now = self.listen()
@@ -121,7 +150,8 @@ class Long(t.Run):
     def again(self, p, sock, a, begin):
         away, since, look = self.role == "away", self.now(), self.look
         asked = left = None
-        self.tellers = getattr(self, "tellers", None) or list(p.way.told)[:6]  # few computers say what they see: those that did are asked again
+        if away:
+            self.agree(False)
         nexthello, polled, rounds = 0, -9, 0
         while True:
             now = self.listen()
@@ -155,20 +185,23 @@ class Long(t.Run):
                 if now - since > ALONE and (asked is None or now - asked > 2 and len(w.told) < 2):
                     asked, w.told = now, {}
                     look.token.clear()
-                    for x in dict.fromkeys(look.near(look.mine, 8) + self.tellers):
+                    for x in self.meetat:
                         look.get(x, look.mine, now)
-                if asked is not None and (len(w.told) >= 4 or len(w.told) >= 2 and now - asked > 1):
+                if asked is not None and len(w.told) >= 2 and (len(look.token) >= 6 or now - asked > 1):
                     left, rounds = now, rounds + 1
                     look.held.clear()
                     self.leave(now)
+                    self.late()
                     self.tell("NOTE")
+                    left = self.now()  # signing took a moment
                     q = t.Pair(p.name, w, (a[0], [a[1]], True), now)
                     q.start = now - EARLY
                     self.pairs = [q]
             else:
-                if not look.held and now - self.note_at > 2:
-                    self.leave(now)
-                if self.step(self.pairs[0], now) and not self.pairs[0].line:  # the search is over: once more from the start
+                if look.token and now - left > 0.7:
+                    self.late()
+                none = not look.held and now - left > 3
+                if (self.step(self.pairs[0], now) or none) and not self.pairs[0].line:  # nobody keeps it, or the search is over: once more
                     self.drop([s for s, _ in self.pairs[0].many], sock)
                     self.pairs[0].many, asked, left = [], None, None
 
