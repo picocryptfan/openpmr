@@ -156,8 +156,7 @@ float   vub_iq(const vub_band_t *b, uint16_t iq, const float i[2], const float q
  * vu-bench-11: on 2 m by the BK4819's own FM (path 0) two bits mean something, each by itself or both, with a gain of 0 or
  * VUB_CHIP_GAIN and iq2 0:
  *   LONG   as above.
- *   W15    Watt protection ends the key-up over 15 W, not over 6.  The detector reads up to twice too high at first, so there, as in a
- *          release, a result of its first VU2M_SETTLE ms counts only where it is over with TXPR_EARLY_HIGH taken off.
+ *   W15    Watt protection ends the key-up over 15 W, not over 6, by its mean: every result counts whole, from the first on.
  * Anything else refuses the key-up. */
 typedef struct { uint32_t run, iq2; } vub_more_t;
 #define VUB_RUN_RULE  0x01u
