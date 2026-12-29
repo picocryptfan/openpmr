@@ -19,7 +19,10 @@ The code and the formats are the app's own, so each opens the other's files.
 - **Channel edits not written** when the connection is lost are cleared inside Dashboard, as before; a line now says how many.
 
 ## Tests
-TESTS
+- Left open by the job before, on `f83992733`: `webview.py` 27 right, 0 failed (the channels are cleared after a new connector; the pictures' rate is right on a quieter computer); the web tests that read the changed files 804 passed, 0 failed.
+- On `910b609aa`: `dash-files.test.js` (new) and `dash-page.test.js` 14 passed, 0 failed. Eight broken copies of the guards, each noticed: a restore or a write of channels that goes on after a refusal, `held` missing, VOX let by, the order lost, a key and a field without the class, a finger row missing.
+- On `910b609aa`, waiting for their turn on the shared computer when this was written: `webview.py` with real downloads and file fields in a real web view (new), all the web tests that read the changed files, `run.py` (the simulated radio has channels and a menu now) and the layout check at Dashboard's sizes. Until they are in, the way in and out of a real file is **not proved**. `~/.cache/tmp/page-files/second.log` has the results.
+- Not run: the layout with the "newer Dashboard" line showing.
 
 ## Next
 1. **Keep channel edits over a reconnection to the same radio:** the page can't tell. HELLO_ACK has the model and the board, no number of the unit, and our firmware's USB serial number is the same in every radio (`usbd_desc.c`, `USBD_SERIALNUMBER_STRING_FS`). Missing: a number made from the chip's own id, in HELLO_ACK or in the USB serial number. That is a change of the firmware and the protocol.
