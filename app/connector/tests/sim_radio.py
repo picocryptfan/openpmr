@@ -27,7 +27,7 @@ PTT, PTT_STATE, SPECTRUM, TEXT, SET_GET, SETTING, SET_VALUE = 0x30, 0x31, 0x40, 
 LAPSE, SILENT = 1.0, 5.0
 CAPS = 1 | 2 | 4 | 8 | 16 | 1 << 8 | 1 << 10    # state, meters, PTT, spectrum, text, sound, settings
 # Volume, FM squelch, and the rows that let the radio send by itself: CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS
-ROWS = {4154: [15, 0, 30], 16688: [3, 0, 20], 4127: [0, 0, 1], 16928: [0, 0, 60], 16932: [0, 0, 1], 16890: [0, 0, 1], 16793: [0, 0, 1]}
+ROWS = {4154: [15, 0, 30], 16688: [3, 0, 20], 4127: [0, 0, 1], 16928: [0, 0, 60], 16932: [0, 0, 1], 16890: [0, 0, 1], 16793: [0, 0, 1], 16822: [0, 0, 7], 4145: [1, 0, 14]}
 
 
 TONES = (600, 900, 1200, 1500, 1800)

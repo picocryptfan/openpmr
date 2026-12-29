@@ -38,15 +38,19 @@ const READS: &[u8] = &[
 const CHANGES: &[u8] = &[
     t::STATE_SET, 0x62, 0x6C, 0x6B, 0x91, 0x93, 0x95, 0x9D, 0xA3, 0xA6, 0xAF, t::SCAN_CTL, 0xAB, 0xAC, t::SAT_CTL, t::RESTART,
 ];
-/// SET_STEP, SET_VALUE, SET_TEXT: any row but those that make the radio send by itself.
+/// SET_STEP, SET_VALUE, SET_TEXT: any row but those that make the radio send by itself, and RS-232 CAT, whose program may key
+/// it. Those may be turned off, no more.
 const ROWS: &[u8] = &[t::SET_STEP, t::SET_VALUE, 0x89];
+const RS232_CAT: u16 = 16822;
 /// HELLO_ACK's bits for what stays shut on the cable: PTT, text to send, keys, FT8 and JS8 to send, crypt keys, the update (its
 /// two bits); and in the second word the tuner's start and the beacon.
 const SHUT: u32 = 1 << 2 | 1 << 5 | 1 << 11 | 1 << 14 | 1 << 18 | 1 << 19 | 1 << 28 | 1 << 31;
 const SHUT2: u32 = 1 << 3 | 1 << 6;
 
 /// What the page may send on the cable: None refuses, Some(true) reads or stops something, Some(false) changes something. The
-/// types are named one by one: one that isn't is refused until somebody has asked what it can start. Shut here for now, each
+/// types are named one by one: one that isn't is refused until somebody has asked the firmware what it can start. No change
+/// starts a sending by itself, but most free one that was left on: a beacon waits for FM, for a call sign, for a quiet
+/// channel, a schedule for the clock. So a change goes on only while nothing is left on (`Hub::in_way`, in `page_frame`). Shut here for now, each
 /// for its own reason (docs/reports/page-full.md): what starts a sending, KEY among it, since a key of the radio's reaches
 /// every menu; the encryption keys, which would pass Dashboard in plain text; the firmware's update and FLASH_READ.
 fn near_rule(ty: u8, p: &[u8]) -> Option<bool> {
@@ -57,7 +61,10 @@ fn near_rule(ty: u8, p: &[u8]) -> Option<bool> {
         _ if !p.is_empty() && is_stop(ty, p) => Some(true),
         _ if READS.contains(&ty) => Some(true),
         _ if CHANGES.contains(&ty) => Some(false),
-        _ if ROWS.contains(&ty) => (p.len() > 2 && !STARTS_TX.contains(&u16le(p, 0))).then_some(false),
+        _ if ROWS.contains(&ty) && p.len() > 2 => match u16le(p, 0) {
+            row if STARTS_TX.contains(&row) || row == RS232_CAT => (ty == t::SET_VALUE && p[2..] == [0; 4]).then_some(true),
+            _ => Some(false),
+        },
         _ => None,
     }
 }
@@ -157,6 +164,12 @@ impl Con {
     }
     /// On this computer's own cable, and not held to listening: the page has the rights of the app's window there.
     fn whole(&self) -> bool { !self.listen && !self.set.home }
+    /// The hub asks the radio what is left on that sends by itself, from the session's start, for the page's changes.
+    pub fn page_minds(&self) {
+        if let Some(u) = self.up.as_ref().filter(|_| self.whole()) {
+            u.road.hub.share(true);
+        }
+    }
     fn page_client(&mut self) {
         let Some(u) = self.up.as_ref().filter(|_| self.whole() && self.page.own.is_none()) else { return };
         let (dec, tx, gen) = (Mutex::new(Decoder::default()), self.tx.clone(), self.gen);
@@ -322,6 +335,9 @@ impl Con {
                 if near_rule(f.ty, p) == Some(false) {
                     if sending {
                         return self.page_no(f.ty, f.seq, ERR_BUSY, why::SENDING);
+                    }
+                    if let Some(no) = self.up.as_ref().and_then(|u| u.road.hub.in_way()) {
+                        return self.page_no(f.ty, f.seq, ERR_BUSY, no);
                     }
                     self.page.change = Some(f.seq);
                     self.page.moved = Some(Instant::now());

@@ -1278,10 +1278,68 @@ def page_whole(a):
         r.ok(c.ask(type="tune", hz=7_074_000, mode="USB")["type"] == "done", "and Dashboard still tunes")
 
 
+def page_minds(a):
+    """A change of the page's can free a sending that was left on: a beacon waits for FM, a schedule for the clock. With one
+    on, no change reaches the radio, whatever its kind, and the page may turn the row off."""
+    with Row("our page changes nothing while the radio may send by itself", a, home=False) as r:
+        r.radio.caps = r.radio.caps2 = 0xFFFFFFFF
+        c = r.talk()
+        c.radio()
+        p = Page(c)
+        r.ok(bool(p.open()), "it is connected")
+        tunes(r, p, 7_075_000, 1)
+        kinds = sorted(WHOLE - READ - {0x85, 0x86, 0x89})
+        def tries():
+            """Every change there is, and what of it came to the radio; the ERROR details the page got."""
+            mark, t0 = len(r.radio.log), time.monotonic()
+            for k in kinds:
+                p.send(k, b"\5" + S.pack("<I", 7_076_000) + b"\4" if k == R.STATE_SET else b"\1" * 6)
+            p.send(R.SET_VALUE, S.pack("<Hi", 4145, 4))              # the row Mode, to FM
+            p.send(0x85, S.pack("<Hb", 4145, 1))
+            p.send(0x89, S.pack("<H", 16909) + b"N0CALL")            # the call sign
+            p.ask(R.STATE_GET)
+            return {k for _, k, _ in list(r.radio.log)[mark:]} & (WHOLE - READ), [b[3] for _, k, _, b in p.frames(t0) if k == R.ERROR and b[0] == 7]
+        n = len(kinds) + 3
+        came, _ = tries()
+        r.ok(came == WHOLE - READ, f"nothing left on: every change goes on, not {sorted(WHOLE - READ - came)}")
+        for i, item in enumerate(STARTS):
+            R.ROWS[item][0] = 1
+            r.radio.setting(item)                                   # as the radio pushes a row changed at its front panel
+            time.sleep(0.2)
+            came, no = tries()
+            r.ok(not came and no == [0xE8 + i] * n, f"the row {item} is on: nothing goes on, and the page hears why ({sorted(came)}, {len(no)} of {n})")
+            got = p.ask(R.SET_VALUE, S.pack("<Hi", item, 0))
+            r.ok(got and got[0] == R.SETTING and R.ROWS[item][0] == 0, "the page turns it off")
+            time.sleep(0.2)
+        # FT8_TX, JS8_TX with the automatic replies alone, WSPR_STATE: run, then what else they carry
+        for kind, on, off in ((0x97, b"\1" + bytes(30), bytes(31)), (0x9F, b"\0\0\0\0\2" + bytes(26), bytes(31)), (0xDB, b"\1" + bytes(30), bytes(31))):
+            r.radio.say(kind, on)
+            time.sleep(0.2)
+            came, no = tries()
+            r.ok(not came and no == [0xE5] * n, f"message {kind:#04x} says that one is armed: nothing goes on ({sorted(came)}, {len(no)} of {n})")
+            r.radio.say(kind, off)
+            time.sleep(0.2)
+        got = p.ask(R.SET_VALUE, S.pack("<Hi", 16822, 3))
+        r.ok(got and got[0] == R.ERROR and got[1][0] == 15 and not R.ROWS[16822][0], "RS-232 CAT, whose program may key the radio, is not turned on")
+        tunes(r, p, 7_075_000, 1)
+        # a new session, a row turned on while nobody looked
+        c.p.kill()
+        c.p.wait()
+        R.ROWS[16928][0] = 10
+        c = r.talk()
+        c.radio()
+        p = Page(c)
+        r.ok(bool(p.open()), "a new connector")
+        came, no = tries()
+        r.ok(not came and set(no) <= {0xE4, 0xE9}, f"knows of the row before the page's first change ({sorted(came)}, {sorted(set(no))})")
+        R.ROWS[16928][0] = 0
+
+
 # hub.rs, STARTS_TX, by hand: CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS
 STARTS = (4127, 16928, 16932, 16890, 16793)
 # What the page may send on the cable, written down here a second time on purpose: reads, then changes that send nothing
-WHOLE = {0x20, 0x80, 0x83, 0x87, 0x60, 0x63, 0x65, 0x68, 0x90, 0x9A, 0x9C, 0xA7, 0xAA, 0x53} | {
+READ = {0x20, 0x80, 0x83, 0x87, 0x60, 0x63, 0x65, 0x68, 0x90, 0x9A, 0x9C, 0xA7, 0xAA, 0x53}
+WHOLE = READ | {
     0x22, 0x62, 0x6C, 0x6B, 0x91, 0x93, 0x95, 0x9D, 0xA3, 0xA6, 0xAF, 0xD8, 0xAB, 0xAC, 0xAD, 0xD2, 0x85, 0x86, 0x89}
 
 
@@ -1319,7 +1377,7 @@ def page_rules(a):
             log = list(r.radio.log)[mark:]
             bad = [(k, b[:6]) for _, k, b in log if k not in may or (k == R.STATE_SET and (len(b) < 2 or b[0] & 0x32)) or (k == R.SET_VALUE and b[:2] not in (S.pack("<H", 4154), S.pack("<H", 16688)))]
             if whole:
-                rows = [S.pack("<H", i) for i in STARTS]
+                rows = [S.pack("<H", i) for i in STARTS + (16822,)]
                 bad = [(k, b[:6]) for _, k, b in log if k not in may | WHOLE or (k in (0x85, 0x86, 0x89) and b[:2] in rows)]
                 bad = [x for x in bad if not (x[0] == 0x51 and x[1] in [bytes([n, 2]) for n in range(1, 6)])]     # a text's stop
             bad = [x for x in bad if not (x[0] == R.PTT and x[1] == b"\0")]
@@ -1334,7 +1392,7 @@ def page_rules(a):
                 r.ok(soon(lambda: not r.radio.keyed) and soon(lambda: c.state().get("ended") == "stop"), "and the page's Stop ends it")
 
 
-CASES = [page, page_whole, page_rules, line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]
+CASES = [page, page_whole, page_minds, page_rules, line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]
 if __name__ == "__main__":
     q = argparse.ArgumentParser()
     q.add_argument("connector")

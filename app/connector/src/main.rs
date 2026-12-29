@@ -488,6 +488,7 @@ impl Con {
         }
         self.up = Some(Up { road, client, opener, ack: Vec::new(), now: None, control: false, asked: None, streams: HashMap::new(), told: false });
         self.off_first = false; // a new session
+        self.page_minds();
         self.send(t::HELLO, &hello());
         self.try_at = Some(Instant::now() + ANSWER); // silence: see tick
     }

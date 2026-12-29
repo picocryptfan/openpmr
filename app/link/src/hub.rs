@@ -1702,6 +1702,11 @@ impl Hub {
         }
     }
 
+    /// `in_the_way` for Dashboard's page on this computer's own cable, which changes nothing then either: ERROR 7's detail.
+    /// Its hub is told `share(true)`, so that the rows are asked for.
+    #[allow(dead_code)] // the connector's
+    pub fn in_way(&self) -> Option<u8> { lock(&self.inner).in_the_way((self.clock)()) }
+
     /// How many programs are connected to rigctld: with one there, a paired device gets no control.
     pub fn programs(&self, n: usize) { lock(&self.inner).programs = n; }
 
