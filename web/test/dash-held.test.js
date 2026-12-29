@@ -67,10 +67,10 @@ test('control that cannot send is called Listen and tune', () => {
     assert.match(el['access-text'].textContent, /can’t transmit/);
     assert.doesNotMatch(el['ptt-why'].textContent, /control/);
   }
-  const cable = run(0, true, true);   // there with the radio on the cable: all but what sends
+  const cable = run(4, true, true);   // there with the radio on the cable: as in the app's own window
   assert.equal(cable['dash-ctl'].textContent, 'You have control');
-  assert.match(cable['access-text'].textContent, /everything here but what transmits/);
-  assert.equal(cable['ptt-why'].textContent, 'later');
+  assert.equal(cable['access-text'].textContent, 'You have control of the radio.');
+  assert.equal(cable['ptt-why'].textContent, 'You have control.');
 });
 
 test('a transmit mark is ink and dashed while quiet, and red only with its slot on the air', () => {
@@ -80,4 +80,28 @@ test('a transmit mark is ink and dashed while quiet, and red only with its slot 
   assert.match(rule('.js8-mk span'), /color: var\(--ink\)/);
   assert.match(html, /:root:has\(#ft8-slot\.tx\) \.ft8-mk\.t, :root:has\(#js8-slot\.tx\) \.js8-mk \{ border-color: var\(--tx\); border-style: solid; \}/);
   assert.match(html, /:root\[data-held\] :is\(\.ft8-mk, \.js8-mk, \.slot\) \{ --tx: var\(--ink\); --alarm: var\(--ink\); \}/);
+});
+
+test('TX lock has its key on every page that may transmit, and says what the radio says', async () => {
+  const app = read('app.js'), from = app.indexOf('  let locked = null;'), part = app.slice(from, app.indexOf('  function showAccess(', from));
+  assert.ok(from > 0);
+  const k = { setAttribute(n, v) { this[n] = v; } }, asked = [], said = [];
+  let caps = 4, item = { item: 16553, value: 1 };
+  const session = { connected: true, has: c => !!(caps & c), request: (type, f) => { asked.push([type, f]); return item ? Promise.resolve(item) : Promise.reject(new Error('no')); } };
+  const api = vm.runInNewContext('(() => {' + part + ' return { askLock, lockIs }; })()', { TX_LOCK: 16553, session, $: () => k, control: () => true, say: t => said.push(t), O: { Cap: { PTT: 4 }, T: { SET_GET: 1, SET_VALUE: 2, SETTING: 3 } } });
+  const rest = () => new Promise(r => setImmediate(r));
+  api.askLock(); await rest();
+  assert.deepEqual([k.hidden, k.textContent, k['aria-pressed'], asked[0][0]], [false, 'TX lock on', 'true', 1]);
+  item = { item: 16553, value: 0 };
+  k.onclick(); await rest();
+  assert.equal(asked[1][0], 2); assert.equal(asked[1][1].value, 0);
+  assert.deepEqual([k.textContent, k['aria-pressed']], ['TX lock off', 'false']);
+  api.lockIs({ item: 5, value: 1 });
+  assert.equal(k.textContent, 'TX lock off', 'another row is not the lock');
+  item = null;
+  k.onclick(); await rest();
+  assert.match(said[0], /was not changed/); assert.equal(k.textContent, 'TX lock off');
+  caps = 0;
+  api.askLock();
+  assert.equal(k.hidden, true, 'a page that cannot transmit has no such key');
 });

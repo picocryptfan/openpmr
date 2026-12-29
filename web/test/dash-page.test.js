@@ -144,7 +144,7 @@ test('a change held back by something left on says what it is and what turns it 
   await s.close();
 });
 
-test('what a page on the cable shows: all but what sends, the update, keys, spots and the connection', () => {
+test('what a page on the cable shows: all but the update, the encryption keys and the connection', () => {
   const had = global.radioPage;
   global.radioPage = { send() {} };
   try {
@@ -156,7 +156,7 @@ test('what a page on the cable shows: all but what sends, the update, keys, spot
     N.onDash(() => told++);
     N.dash(true); N.dash(true);
     assert.equal(told, 1);
-    assert.deepEqual(gone(), ['digital/wspr', 'operate/spots', 'radio/connection', 'radio/keys', 'radio/update']);
+    assert.deepEqual(gone(), ['radio/connection', 'radio/keys', 'radio/update']);
     assert.ok(bar().includes('settings/radio') && bar().includes('digital/pictures'));
     N.dash(false);
     assert.equal(gone().length, 11);
