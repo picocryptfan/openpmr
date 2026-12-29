@@ -59,7 +59,10 @@ Lacks: **R** a rule in `page.rs`; **R+** let on now, only the page's keys still 
 - Before anything keys: an independent review, a broken copy of every guard, a death of each part at each step on the simulated radio, then the owner at the radio.
 
 ## Tests
-- On `9f355bf7b`: the connector 2 passed, the link 218 passed, 0 failed. `run.py` and the broken copies are running.
+- On `9f355bf7b`: the connector 2 passed, the link 218 passed, 0 failed. `run.py`, all cases without `--net` and `--check`: 277 right, 0 failed; `page_whole` is new, and `page_rules` tries every type on the cable against a list of its own.
+- Broken copies of the rule, each built and run, and each noticed: the five rows let by, an unknown type let by, no word to Dashboard after a change of the page's, changes while the radio sends.
+- `webview.py`, the page as it is with this connector: 18 right, 0 failed.
+- Not run: `check.py`, `--net`, web tests and the layout check (nothing in `web/` changed). Not tried: Dashboard, a radio.
 
 ## Next
 1. **The page, 2.1:** `{"up"}` carries `"whole": true` on the cable. In `link.js` `PageTransport` sets `far` false for it (now always true) and keeps `held`; `nav.js` `AWAY` and `kept` (drawn at load in `nav.js` and `menu.js`) and the `.in-dash` lists in `index.html` go by it, drawn again when it changes; the text `HERE` too. What sends stays hidden. Then web tests, `webview.py`, the layout check at Dashboard's sizes.
