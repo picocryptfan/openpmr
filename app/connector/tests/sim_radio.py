@@ -20,6 +20,7 @@ import tty
 HELLO, ACK, BYE, PING, PONG, ERROR, CONTROL, ACCESS = 1, 2, 3, 4, 5, 6, 0x10, 0x11
 STATE_GET, STATE, STATE_SET, METERS, SUBSCRIBE, SUBSCRIBED = 0x20, 0x21, 0x22, 0x23, 0x24, 0x25
 AUDIO, IQ, FT8_LIST = 0x70, 0xDC, 0x90
+MENU_READ, MENU_ITEM, MENU_END = 0x80, 0x81, 0x82
 PTT, PTT_STATE, SPECTRUM, TEXT, SET_GET, SETTING, SET_VALUE = 0x30, 0x31, 0x40, 0x50, 0x83, 0x84, 0x86
 # How long a key-up outlives its last repeat, and a session its last frame, in seconds: OPROTO_PTT_TIMEOUT_MS
 # (firmware/oproto/oproto.h) and RTSRULE_IDLE_MS (firmware/rtsrule/rtsrule.h). run.py's "rules" holds them against those files.
@@ -156,6 +157,11 @@ class Radio:
             if stream == 5:
                 rate, points = 50 if rate else 0, 0
             return self.say(SUBSCRIBED, struct.pack("<BBH", stream, rate, points if stream == 3 else 0), seq)
+        if kind == MENU_READ and len(p) == 4:           # one item a frame, then the end
+            first, n = struct.unpack("<HH", p)
+            for i in range(first, first + min(n, 50)):
+                self.say(MENU_ITEM, struct.pack("<H", i) + b"row", seq)
+            return self.say(MENU_END, struct.pack("<H", first + n), seq)
         if kind == SET_GET and struct.unpack("<H", p)[0] in ROWS:
             return self.setting(struct.unpack("<H", p)[0], seq)
         if kind == PTT and not p[0]:

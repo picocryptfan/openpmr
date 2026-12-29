@@ -221,7 +221,7 @@ const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE, t::WSPR_STATE, t::SUB
 const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::IQ, t::PTT_STATE, t::PONG];
 
 /// The frame only stops something: a first byte 0 of `STOPS`, or a text's plain clear for one of its five targets.
-fn is_stop(ty: u8, p: &[u8]) -> bool {
+pub fn is_stop(ty: u8, p: &[u8]) -> bool {
     if ty == t::TEXT_SEND {
         return matches!(p, [1..=5, TEXT_CLEAR]);
     }

@@ -1244,6 +1244,47 @@ def page(a):
                 r.ok(soon(lambda: any(w.get("up") is False and w["why"] == CABLE_GONE for w in p.words(t0)), 6), "the cable is pulled: the page hears it")
 
 
+def page_whole(a):
+    """On the cable the page may what the app's own window may, but send: it has a client of its own at the hub."""
+    with Row("what our page may do on the cable", a, home=False) as r:
+        r.radio.caps = r.radio.caps2 = 0xFFFFFFFF
+        c = r.talk()
+        c.radio()
+        p = Page(c)
+        ack = p.open()
+        r.ok(ack and ack[10] == 2 and any(w.get("whole") for w in p.words()), "it is connected, with control, and told that it has the whole radio")
+        one, two = S.unpack_from("<I", ack, 6)[0], S.unpack_from("<I", ack, 12 + ack[11])[0]
+        r.ok(not one & 0x900C4824 and one & 0x43F30400 == 0x43F30400 and not two & 0x48 and two & 0x200, f"nothing that sends, no keys and no update are offered ({one:#x}, {two:#x})")
+        seq = p.send(R.MENU_READ, S.pack("<HH", 4096, 3))
+        r.ok(soon(lambda: [k for _, k, q, _ in p.frames() if q == seq] == [R.MENU_ITEM] * 3 + [R.MENU_END]), "an answer of several frames comes whole, under the page's own number")
+        was = R.ROWS[4154][0]
+        got = p.ask(R.SET_VALUE, S.pack("<Hi", 4154, 7 if was != 7 else 8))
+        r.ok(got and got[0] == R.SETTING and soon(lambda: c.state()["controls"]["volume"] == R.ROWS[4154][0] != was), "a setting changes, and Dashboard's Radio page shows it")
+        tunes(r, p, 14_074_000, 1)
+        r.ok(soon(lambda: c.state()["hz"] == 14_074_000 and c.state().get("moved_by") == "dashboard"), "a move of the page's is told as Dashboard's, not as the radio's knob")
+        r.ok(p.want((6, 1, 0)) and soon(lambda: any(k == R.SUBSCRIBE and b[0] == 6 for _, k, b in r.radio.log)), "it may ask for the radio's GPS")
+        for item in STARTS:
+            got = p.ask(R.SET_VALUE, S.pack("<Hi", item, 1))
+            r.ok(got and got[0] == R.ERROR and got[1][0] == 15, f"the row {item}, which makes the radio send by itself, is refused")
+        yes = c.ask(type="send", press=1, on=True)
+        r.ok(yes["type"] == "done" and r.radio.keyed, "Hold to talk is Dashboard's")
+        got = p.ask(R.SET_VALUE, S.pack("<Hi", 4154, was)), p.ask(R.MENU_READ, S.pack("<HH", 4096, 1))
+        r.ok(got[0] and got[0][0] == R.ERROR and got[0][1][0] == 7 and got[1] and got[1][0] == R.MENU_ITEM, "while it sends the page reads, and changes nothing")
+        c.ask(type="send", press=1, on=False)
+        r.ok(soon(lambda: not r.radio.keyed), "it ends at the lift")
+        at = time.monotonic()
+        p.send(R.BYE)
+        r.ok(p.open() and not any(k in (R.HELLO, R.BYE) for t, k, _ in r.radio.log if t > at), "the page leaves and comes back without ending the radio's session")
+        r.ok(c.ask(type="tune", hz=7_074_000, mode="USB")["type"] == "done", "and Dashboard still tunes")
+
+
+# hub.rs, STARTS_TX, by hand: CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS
+STARTS = (4127, 16928, 16932, 16890, 16793)
+# What the page may send on the cable, written down here a second time on purpose: reads, then changes that send nothing
+WHOLE = {0x20, 0x80, 0x83, 0x87, 0x60, 0x63, 0x65, 0x68, 0x90, 0x9A, 0x9C, 0xA7, 0xAA, 0x53} | {
+    0x22, 0x62, 0x6C, 0x6B, 0x91, 0x93, 0x95, 0x9D, 0xA3, 0xA6, 0xAF, 0xD8, 0xAB, 0xAC, 0xAD, 0xD2, 0x85, 0x86, 0x89}
+
+
 def page_rules(a):
     """Nothing the page sends can start a sending or an update: every kind of frame, with every first byte that means
     something, and what the radio then heard. It is asked at the radio, so a hole anywhere on the way shows."""
@@ -1251,6 +1292,7 @@ def page_rules(a):
     for words, home in (((), False), (("--listen-only",), False), ((), True)):
         with Row("what our page may not send, " + ("over the line" if home else "on the cable" + " ".join(("",) + words)), a, home=home) as r:
             r.radio.caps2 = 1 << 9
+            whole = not home and not words
             c = r.paired() if home else r.talk(words=words)
             c.radio()
             p = Page(c)
@@ -1266,7 +1308,7 @@ def page_rules(a):
                     continue
                 for body in (b"", b"\1", b"\2", b"\1\0", bytes([1, 1]) + b"CQ", bytes([4, 1]), bytes([1] * 6), bytes([1] * 12)):
                     p.send(kind, body)
-            for item in (4127, 16928, 16932, 16890, 16793, 16553, 16874, 17057, 16822, 17201):     # hub.rs: STARTS_TX, HOLDS_TX, LETS_IN
+            for item in STARTS + (16553, 16874, 17057, 16822, 17201):     # and HOLDS_TX, LETS_IN
                 p.send(R.SET_VALUE, S.pack("<Hi", item, 1))
                 p.send(0x85, S.pack("<Hb", item, 1))
             p.send(R.STATE_SET, S.pack("<BI", 2, 7_100_000))            # the transmit frequency, the watts
@@ -1276,9 +1318,14 @@ def page_rules(a):
             time.sleep(0.5)
             log = list(r.radio.log)[mark:]
             bad = [(k, b[:6]) for _, k, b in log if k not in may or (k == R.STATE_SET and (len(b) < 2 or b[0] & 0x32)) or (k == R.SET_VALUE and b[:2] not in (S.pack("<H", 4154), S.pack("<H", 16688)))]
+            if whole:
+                rows = [S.pack("<H", i) for i in STARTS]
+                bad = [(k, b[:6]) for _, k, b in log if k not in may | WHOLE or (k in (0x85, 0x86, 0x89) and b[:2] in rows)]
+                bad = [x for x in bad if not (x[0] == 0x51 and x[1] in [bytes([n, 2]) for n in range(1, 6)])]     # a text's stop
             bad = [x for x in bad if not (x[0] == R.PTT and x[1] == b"\0")]
             r.ok(not bad and not r.radio.keyed and not r.radio.offs, f"none reached the radio but the list for paired devices ({len(log)} frames came, not allowed: {sorted({k for k, _ in bad})})")
-            if not home and not words:
+            if whole:
+                tunes(r, p, 7_075_000, 1)
                 yes = c.ask(type="send", press=1, on=True)
                 r.ok(yes["type"] == "done" and r.radio.keyed, "Dashboard's own Hold to talk still sends")
                 a_ = p.ask(R.STATE_SET, S.pack("<BI", 1, 7_080_000))
@@ -1287,7 +1334,7 @@ def page_rules(a):
                 r.ok(soon(lambda: not r.radio.keyed) and soon(lambda: c.state().get("ended") == "stop"), "and the page's Stop ends it")
 
 
-CASES = [page, page_rules, line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]
+CASES = [page, page_whole, page_rules, line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]
 if __name__ == "__main__":
     q = argparse.ArgumentParser()
     q.add_argument("connector")
