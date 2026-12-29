@@ -329,7 +329,7 @@ impl Write for End2 {
 
 fn fast() -> Times {
     let m = Duration::from_millis;
-    Times { answer: m(60), ack: m(60), confirm: m(200), back: m(1500), alone: m(3000), alone_gone: m(200) }
+    Times { answer: m(60), ack: m(60), confirm: m(200), back: m(1500), alone: m(3000), alone_gone: m(200), quiet: m(0) }
 }
 /// One start of the writer at that radio. `there`: the port can be opened; `at`: called with each step.
 fn write(r: &Arc<Mutex<Fake>>, d: &Path, fresh: Option<(Job, Vec<u8>)>, flags: &Flags, known: &[Known], there: impl Fn() -> bool, at: impl FnMut(Step)) -> End {

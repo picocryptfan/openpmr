@@ -342,11 +342,13 @@ pub struct Times {
     /// With nobody there any more: at the longest, and with the radio gone.
     pub alone: Duration,
     pub alone_gone: Duration,
+    /// How long the radio may be out of reach before that is said: it is for a moment at each restart.
+    pub quiet: Duration,
 }
 impl Default for Times {
     fn default() -> Times {
         let s = Duration::from_secs;
-        Times { answer: s(4), ack: s(3), confirm: s(45), back: s(120), alone: s(600), alone_gone: s(60) }
+        Times { answer: s(4), ack: s(3), confirm: s(45), back: s(120), alone: s(600), alone_gone: s(60), quiet: s(5) }
     }
 }
 
@@ -487,8 +489,12 @@ impl Writer<'_> {
                     if !self.begun() && start.elapsed() > self.times.answer * 2 {
                         return End::Refused(format!("{why} Nothing was written."));
                     }
-                    gone.get_or_insert_with(Instant::now);
-                    (self.say)(if self.job.ended { Step::Restart } else { Step::Gone(why) });
+                    let out = gone.get_or_insert_with(Instant::now).elapsed();
+                    if self.job.ended {
+                        (self.say)(Step::Restart);
+                    } else if !self.fresh || out >= self.times.quiet {
+                        (self.say)(Step::Gone(why));
+                    }
                     std::thread::sleep(Duration::from_millis(300));
                     continue;
                 }

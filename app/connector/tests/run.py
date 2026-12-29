@@ -1635,7 +1635,7 @@ def firm_writes(a):
             r.ok(max(u.f.erased) == 1, f"no sector was erased twice: {list(u.f.erased)}")
             steps = [w["update"].get("step") or w["update"]["end"] for w in u.p.words(t0) if "update" in w]
             order = [s for i, s in enumerate(steps) if not i or steps[i - 1] != s]
-            r.ok([s for s in order if s in ("confirm", "write", "done")] == ["confirm", "write", "done"] and "refused" not in order, f"the page heard: {', '.join(order)}")
+            r.ok([s for s in order if s in ("confirm", "write", "done")] == ["confirm", "write", "done"] and not {"refused", "gone"} & set(order), f"the page heard: {', '.join(order)}")
             with u.c.cond:
                 busy = [m for t, m in u.c.got if m["type"] == "busy" and t > t0]
             r.ok(any(b["on"] and not b["interrupt"] and b.get("part") for b in busy) and busy[-1]["on"] is False, "Dashboard heard that it must not be cut off, how far it is, and its end")
@@ -1751,7 +1751,7 @@ def firm_deaths(a):
         t0 = time.monotonic()
         u.cut(lambda: u.do(r.radio.pull))
         m = u.c.wait(lambda m: m["type"] == "busy" and m["on"] and "waits for the rest" in m["why"], 12, t0)
-        r.ok(bool(m) and m["interrupt"] and "Leave the radio on" in m["why"], f"it says so: {m and m['why']}")
+        r.ok(bool(m) and m["interrupt"] and "The radio's cable is out" in m["why"] and "Leave the radio on" in m["why"], f"it says so: {m and m['why']}")
         u.do(lambda: r.radio.pull(False))
         r.ok(u.over() == "The radio runs new-2." and u.whole() and max(u.f.erased) == 1, "the cable in again: it carries on by itself, from where it was")
     with row("the cable comes out, and Dashboard goes") as r:
