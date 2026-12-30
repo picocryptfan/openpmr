@@ -229,4 +229,21 @@
     const f = e.target;
     if (document.documentElement.dataset.held && f.matches && f.matches('textarea, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=button], [readonly])') && f.closest('.view') && f.getBoundingClientRect().bottom > innerHeight / 2) f.scrollIntoView({ block: 'start' });
   });
+  // There the page goes back as soon as the field loses the focus, and a key pressed beside it would be let go somewhere else.
+  // So a press on a key leaves the focus where it is, and the click it makes takes it away first, as the press did before:
+  // the field's own change still comes ahead of what the key does. With a finger these come after the touch, in the same order.
+  function keepField(doc, win) {
+    let kept = null;
+    const field = () => { const a = doc.activeElement; return a && a.matches && a.matches('textarea, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=button])') && a.closest('.view') ? a : null; };
+    doc.addEventListener('mousedown', e => {
+      kept = null;
+      const on = e.target && e.target.closest && e.target.closest('button, a, label, summary, input[type=checkbox], input[type=radio], input[type=button]');
+      if (!doc.documentElement.dataset.held || e.button !== 0 || !on || !field()) return;
+      if (on.matches('label') && on.contains(field())) return;
+      kept = field();
+      e.preventDefault();
+    }, true);
+    win.addEventListener('click', () => { const f = kept; kept = null; if (f && doc.activeElement === f) f.blur(); }, true);
+  }
+  if (typeof document !== 'undefined' && document.addEventListener && typeof window !== 'undefined') keepField(document, window);
 })(typeof window !== 'undefined' ? window : globalThis);

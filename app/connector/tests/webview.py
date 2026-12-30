@@ -23,7 +23,7 @@ os.environ.update(WEBKIT_DISABLE_COMPOSITING_MODE="1", WEBKIT_DISABLE_DMABUF_REN
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
-from gi.repository import Gio, GLib, Gtk, WebKit2  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import sim_radio  # noqa: E402
@@ -180,10 +180,27 @@ def until(code, wait=10):
 
 
 def tap(what):
-    """A touch on a key that asks for one: Dashboard counts it, and says so with the page's next message."""
-    global press
-    press += 1
+    """A touch on a key that asks for one: Dashboard counts it and says so, down and up."""
+    finger(True)
+    finger(False)
     js(f"document.getElementById('{what}').click(); return 1")
+
+
+def mouse(what, on):
+    """The mouse's own button, down or up, in the middle of that key as it is drawn now; or up where it went down: on is a place."""
+    at = js(f"const r = document.getElementById('{what}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]")
+    x, y = at if on is True else on
+    if on is True:
+        move = Gdk.Event.new(Gdk.EventType.MOTION_NOTIFY)
+        move.motion.window, move.motion.x, move.motion.y, move.motion.time = view.get_window(), x, y, int(time.monotonic() * 1000) & 0xFFFFFFFF
+        move.set_device(Gdk.Display.get_default().get_default_seat().get_pointer())
+        view.event(move)
+    e = Gdk.Event.new(Gdk.EventType.BUTTON_PRESS if on is True else Gdk.EventType.BUTTON_RELEASE)
+    e.button.window, e.button.x, e.button.y, e.button.button, e.button.time = view.get_window(), x, y, 1, int(time.monotonic() * 1000) & 0xFFFFFFFF
+    e.button.state = 0 if on is True else Gdk.ModifierType.BUTTON1_MASK
+    e.set_device(Gdk.Display.get_default().get_default_seat().get_pointer())
+    view.event(e)
+    return at
 
 
 def finger(on):
@@ -348,6 +365,20 @@ turn(1)
 ok(until(UP, 25), "a radio that takes CW text: the page is back")
 js("location.hash = 'digital/cw'; return 1")
 ok(until("!document.getElementById('cw-send').disabled", 10), "Send can be tapped")
+# words typed, and Send pressed with the mouse while the field is in use: the page holds still under it
+js("const f = document.getElementById('cw-text'); f.focus(); f.value = 'EE'; return 1")
+turn(0.5)
+TOP = "return Math.round(document.getElementById('cw-send').getBoundingClientRect().top)"
+used, was = js("return document.getElementById('cw-text').matches(':focus')"), js(TOP)
+at = mouse("cw-send", True)
+turn(0.3)
+held = js(TOP)
+mouse("cw-send", at)
+turn(0.5)
+ok(used is True and held == was and until("document.getElementById('cw-text').value === ''", 3) and bool(radio.said), f"the first press on Send beside a field in use sends: the key at {was}, {held} while pressed, {js(TOP)} after, {radio.said}")
+ok(js("return document.activeElement.id !== 'cw-text'") is True, "and the field is let go")
+turn(2)
+radio.order("unsaid")
 beat = GLib.timeout_add(1000, lambda: say(type="ping") or True)     # as Dashboard does while the radio sends
 LONG = "PARIS PARIS PARIS PARIS PARIS PARIS PARIS PARIS"
 
