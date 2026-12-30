@@ -381,16 +381,21 @@ for w in (win, view):            # the window is in use, as Dashboard's is: else
     e.focus_change.window, e.focus_change.in_ = w.get_window(), 1
     w.event(e)
 view.grab_focus()
+TOP = "return Math.round(document.getElementById('cw-send').getBoundingClientRect().top)"
+view.set_size_request(1280, 601)          # there the field lies in the lower half, and the page goes up under the finger
+win.resize(1280, 601)
+turn(0.8)
+rest = js(TOP)
 js("const f = document.getElementById('cw-text'); f.focus(); f.value = 'EE'; return 1")
 turn(0.5)
-TOP = "return Math.round(document.getElementById('cw-send').getBoundingClientRect().top)"
 used, was = js("return document.getElementById('cw-text').matches(':focus')"), js(TOP)
 at = mouse("cw-send", True)
 turn(0.3)
 held = js(TOP)
 mouse("cw-send", at)
 turn(0.5)
-ok(used is True and held == was and until("document.getElementById('cw-text').value === ''", 3) and bool(radio.said), f"the first press on Send beside a field in use sends: the key at {was}, {held} while pressed, {js(TOP)} after, {radio.said}")
+ok(used is True and was < rest - 50, f"a field in use in the lower half goes up, and the key with it: from {rest} to {was}")
+ok(held == was and until("document.getElementById('cw-text').value === ''", 3) and bool(radio.said), f"the first press on Send beside a field in use sends: the key at {was}, {held} while pressed, {js(TOP)} after, {radio.said}")
 ok(js("return document.activeElement.id !== 'cw-text'") is True, "and the field is let go")
 turn(2)
 n = radio.asks
