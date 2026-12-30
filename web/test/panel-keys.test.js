@@ -105,11 +105,10 @@ test('DSP held turns the DSP off, and held again back to what it was; NR when it
 });
 
 // ---- the point (uikeys.c entry_key: one point an entry)
-test('the point goes in at the cursor of the frequency box, once', () => {
-  assert.deepEqual(Scr.typePoint('14', 2, 2), { value: '14.', at: 3 });
-  assert.deepEqual(Scr.typePoint('14074', 2, 2), { value: '14.074', at: 3 });
-  assert.deepEqual(Scr.typePoint('14.074.000', 0, 10), { value: '.', at: 1 }, 'the box is all picked when it opens: it is typed over');
-  assert.equal(Scr.typePoint('14.07', 5, 5), null);
+test('the point goes to the number pad, once', () => {
+  assert.equal(require('../facekeys.js').press('14', '.'), '14.');
+  assert.equal(require('../facekeys.js').press('14.07', '.'), '14.07');
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8'), /'\.': \{ press: \(\) => \(window\.pmrKeys\.type\('\.'\)/);
 });
 
 // ---- the page

@@ -43,14 +43,14 @@ test('no key reaches the page behind an open question: Space would key PTT there
   const own = a.key('Enter', a.els['ask-no']); assert.deepEqual([own.stopped, own.prevented], [true, false], 'the button keeps its own press');
   assert.equal(a.key('Enter', a.els['ask-no'], { repeat: true }).prevented, true, 'a key still held answers nothing');
   a.cancel(); await p;
-  const menu = read('menu.js'); assert.match(menu, /if \(e\.defaultPrevented \|\|/, 'and Escape doesn\'t also leave the view');
+  const menu = read('facekeys-ui.js'); assert.match(menu, /if \(e\.defaultPrevented \|\|/, 'and Escape doesn\'t also leave the view');
 });
 
 test('the page has the dialog, and ask.js loads before every script that asks', () => {
   const html = read('index.html'), at = f => html.indexOf('<script src="' + f + '"></script>');
   assert.match(html, /<dialog id="question" role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-words">/);
   for (const id of ['question', 'ask-title', 'ask-words', 'ask-yes', 'ask-no']) assert.equal(html.split('id="' + id + '"').length, 2, id);
-  for (const f of ['app.js', 'menu.js', 'settings-ui.js', 'wspr-ui.js', 'update-ui.js', 'stick-ui.js']) assert.ok(at('ask.js') > 0 && at('ask.js') < at(f), f);
+  for (const f of ['app.js', 'facekeys-ui.js', 'settings-ui.js', 'wspr-ui.js', 'update-ui.js', 'stick-ui.js']) assert.ok(at('ask.js') > 0 && at('ask.js') < at(f), f);
 });
 
 // In the desktop app these three don't wait or don't show: every question goes through pmrAsk

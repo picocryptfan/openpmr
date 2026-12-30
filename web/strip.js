@@ -4,10 +4,8 @@
  * (O.MODES: LSB, USB, CW, CW-R, AM, FM, DIG-L, DIG-U), so the sideband is shown beside the list from STATE, and picking
  * the other sideband sends STATE_SET's mode, as the old Mode list did: that keeps CW-R, DIG-L and DIG-U, which the
  * row has no entries for. With no row from the radio (an older radio, or no answer) the list shows the row STATE's
- * mode stands for. The strip holds the dial, step, mode, filter, power, meters and Hold to transmit (nav-strip, docs/
- * app-nav-design.md § 3): one row across the top on a laptop, three rows above the bottom bar on a phone, in place
- * whether control is held or not; the two control notices fold into one line while it is. On a phone the step, Mode
- * and Sideband, Filter and Power sit in sheets that open above the strip. While keyed the strip shows it (#strip.tx). */
+ * mode stands for. The controls themselves stand in #fk-store, and the keys' sheets (facekeys-ui.js) borrow them. While
+ * keyed the strip shows it (#strip.tx). */
 (function (root) {
   'use strict';
   const O = root.Oproto || (typeof require === 'function' ? require('./oproto.js') : null);
@@ -62,28 +60,13 @@
     if (USB_FIRST.includes(row) && (side === 'LSB' || side === 'USB')) k[row] = side;
     return k;
   }
-  // app-mode-demo: why the Mode list can't be picked yet, shown beside it; empty while control is held (the owner,
-  // 22 Dec 2026: "when selecting the mode nothing changes": the list is shut until connected and given control).
-  function modeWhy(v) {
-    if (!v || !v.connected) return 'Connect the radio, or Try the demo, to pick a mode.';
-    if (v.access === O.Access.CONTROL) return '';
-    if (v.access === O.Access.WAITING) return 'Waiting for the radio to accept: then pick a mode.';
-    return 'Listen only: Ask for control to pick a mode.';
-  }
   // The notices fold while control is held (body.held); they come back as they were when it isn't.
   function dock(rootEl, held) {
     rootEl.classList.toggle('held', !!held);
     return !!held;
   }
 
-  // nav-strip: the phone's sheets. A sheet's button opens it, and the same button, Esc or a tap outside closes it.
-  // Esc while keyed leaves the sheet open: Esc stops transmitting first (docs/app-nav-design.md § 3, Keyboard), and the
-  // page's own Esc key does that. A tap on Hold to transmit leaves it open too, so Power can change while keyed.
-  const SHEETS = ['freq', 'mode', 'filter', 'power'];
-  const toggled = (open, name) => (open === name ? null : SHEETS.includes(name) ? name : open);
-  const onEsc = (open, keyed) => (keyed ? open : null);
-  const tapCloses = (open, inSheet, onButton, onPtt) => !!open && !inSheet && !onButton && !onPtt;
-  // The phone's buttons: what each sheet holds, or its name when it holds nothing yet.
+  // The words for the mode, the filter and the power, or their names while nothing is known.
   function labels(v) {
     const mode = [v.mode, v.sideband === v.mode ? '' : v.sideband].filter(Boolean).join(' ');   // the rows LSB and USB say their side already
     return { mode: mode || 'Mode', filter: v.filter || 'Filter', power: v.power ? (v.watts ? v.power + ' W' : 'Step ' + v.power) : 'Power' };   // a radio that has steps: never a W that isn't one
@@ -93,48 +76,13 @@
     stripEl.classList.toggle('tx', !!on);
     return !!on;
   }
-  const picked = s => (s && s.selectedIndex >= 0 && s.options[s.selectedIndex] ? s.options[s.selectedIndex].text : '');
-  // The buttons follow the controls: called whenever the page enables them, and on each change in the strip.
-  function refresh(doc) {
-    const g = id => doc.getElementById(id), sb = g('sideband'), pl = g('power-label');
-    if (!g('sb-mode')) return null;
-    const l = labels({ mode: picked(g('mode')), sideband: sb && sb.value ? picked(sb) : '', filter: picked(g('filter')),
-      power: g('power').value, watts: !pl || /W/.test(pl.textContent) });
-    for (const [n, name] of [['mode', 'Mode'], ['filter', 'Filter'], ['power', 'Power']]) {
-      const b = g('sb-' + n);
-      b.textContent = l[n];
-      b.setAttribute('aria-label', name + ': ' + l[n]);
-      b.disabled = g(n).disabled;
-    }
-    return l;
-  }
   function wire(doc) {
-    const strip = doc.getElementById('strip'), ptt = doc.getElementById('ptt'), freq = doc.getElementById('freq');
-    if (!strip || !ptt || !doc.getElementById('sb-mode')) return null;
-    const sheet = n => doc.getElementById('sheet-' + n), btn = n => doc.getElementById('sb-' + n);
-    let open = null;
-    function show(name) {
-      open = name;
-      for (const n of SHEETS) {
-        sheet(n).classList.toggle('open', n === open);
-        const b = btn(n); if (b) b.setAttribute('aria-expanded', String(n === open));
-      }
-      return open;
-    }
-    for (const n of SHEETS) { const b = btn(n); if (b) b.addEventListener('click', () => show(toggled(open, n))); }
-    if (freq) for (const ev of ['focus', 'click']) freq.addEventListener(ev, () => show('freq'));   // the dial opens the frequency's sheet, with its step
-    doc.addEventListener('keydown', e => { if (e.key === 'Escape' && open) show(onEsc(open, strip.classList.contains('tx'))); });
-    doc.addEventListener('pointerdown', e => {
-      if (!open) return;
-      const t = e.target, inSheet = sheet(open).contains(t) || (open === 'freq' && !!freq && freq.contains(t));
-      if (tapCloses(open, inSheet, !!(t && t.closest && t.closest('.sheet-btn')), ptt.contains(t))) show(null);
-    });
-    for (const ev of ['change', 'input']) strip.addEventListener(ev, () => refresh(doc));
+    const strip = doc.getElementById('strip'), ptt = doc.getElementById('ptt');
+    if (!strip || !ptt) return null;
     const sync = () => keyed(strip, ptt.getAttribute('aria-pressed') === 'true');
     if (root.MutationObserver) new root.MutationObserver(sync).observe(ptt, { attributes: true, attributeFilter: ['aria-pressed'] });
     sync();
-    refresh(doc);
-    return { show, open: () => open, sync };
+    return { sync };
   }
 
   // ctl-rx: Volume, RF gain and Squelch in the Receive view, the settings rows tied to the radio's Audio and RF and IF
@@ -168,7 +116,7 @@
   // fix-78: a control the user is dragging keeps its place; a value the radio pushes meanwhile waits for the release.
   const rxHeld = (held, s) => (s && held && held[s.key] ? null : s);
 
-  const api = { RX_CTL, RX_ALL, rxCtl, sqlMoved, rxSet, rxShown, rxAgain, rxHeld, OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, SHEETS, GONE_ROW, isGone, goneRead, choices, pick, shown, sidebands, sideFor, sideMode, keep, modeWhy, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
+  const api = { RX_CTL, RX_ALL, rxCtl, sqlMoved, rxSet, rxShown, rxAgain, rxHeld, OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, GONE_ROW, isGone, goneRead, choices, pick, shown, sidebands, sideFor, sideMode, keep, dock, labels, keyed, wire };
   if (typeof document !== 'undefined' && root.document === document) api.wired = wire(document);
   root.PmrStrip = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

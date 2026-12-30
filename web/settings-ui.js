@@ -9,10 +9,8 @@
   const say = t => { $('set-why').textContent = t; };
   const F = window.PmrFace;
   const whole = () => !!(window.pmrApp && window.pmrApp.wholeDash && window.pmrApp.wholeDash());
-  // Off a phone the keys are drawn around the screen (#face), on a phone in the Front panel view (#pn-keys)
-  const wide = window.matchMedia ? window.matchMedia('(min-width: 40.0625rem)') : { matches: false, addEventListener() {} };
-  const pnSay = t => { $('pn-why').textContent = t; const f = $('face-why'); if (f) f.textContent = t; };
-  const panelKeys = () => ['pn-keys', 'pn-turn', 'face-l', 'face-r'].flatMap(id => Array.from($(id).querySelectorAll('button')));
+  const pnSay = t => { $('pn-why').textContent = t; };
+  const panelKeys = () => ['pn-keys', 'pn-turn'].flatMap(id => Array.from($(id).querySelectorAll('button')));
   const el = (tag, attrs, text) => { const e = document.createElement(tag); Object.assign(e, attrs || {}); if (text !== undefined) e.textContent = text; return e; };
 
   function enable() {
@@ -316,25 +314,12 @@
     buttons.bind(b, name, S.keyHolds(radio, name));   // settings.js PanelButtons: press, hold and let go
     return withCaption(b, name, radio);
   }
-  // Off a phone, the knob block: a ring to turn (face.js Knob: drag, wheel, keys), its first key as the cap to press
-  function knobBlock(g, radio) {
-    const name = g.rows[0] && g.rows[0][0], cap = name ? keyButton(name, radio) : null;
-    const ring = el('div', { className: 'pn-ring', tabIndex: 0, title: 'Tuning knob: drag around its ring, or up and down over its cap, or use the wheel or the arrow keys, to turn it; tap its cap to press it.' });
-    ring.setAttribute('role', 'spinbutton'); ring.setAttribute('aria-label', 'Tuning knob'); ring.setAttribute('aria-valuetext', 'turns the radio\'s tuning knob');
-    if (cap) ring.append(cap);
-    const knob = new F.Knob((what, n) => (what === 'turn' ? turn(n) : what === 'drag' ? name && buttons.cancel(name) : name && S.keyLinked(name) ? key('press', name) : null), deg => ring.style.setProperty('--turn', deg + 'deg'));
-    knob.bind(ring, cap);
-    const why = el('p', { id: 'face-why' }); why.setAttribute('role', 'status'); why.setAttribute('aria-live', 'polite');
-    return [ring, el('p', { className: 'pn-knobcap' }, g.label), why];
-  }
   // The keys for this radio's model and variant (settings.js PANELS), each block as on the radio; none, with a line
   // saying so, for one with no table
-  // Off a phone around the screen (face.js sides), on a phone in the Front panel view.
   function drawPanel(radio) {
     letGoPtt();   // a held PTT key is let go before its button goes (app.js): its own release would never come
-    const box = $('pn-keys'), p = S.panelFor(radio), face = wide.matches && !(window.pmrApp && window.pmrApp.inDash && window.pmrApp.inDash());   // inside Dashboard a picture on its own page
-    if (document.body && document.body.dataset) document.body.dataset.face = p ? 'on' : 'off';   // off: the columns beside the screen take no room
-    for (const id of ['pn-keys', 'face-l', 'face-r']) $(id).textContent = '';
+    const box = $('pn-keys'), p = S.panelFor(radio);
+    box.textContent = '';
     caps = [];
     $('pn-turn').hidden = !p;
     $('pn-screen').textContent = p ? S.screenLine(p) : '';
@@ -346,13 +331,11 @@
     const block = g => {
       const div = el('div', { className: 'pn-group' + (g.knob ? ' pn-knob' : '') });
       div.setAttribute('role', 'group'); div.setAttribute('aria-label', g.label);
-      if (g.knob && face) { div.append(...knobBlock(g, radio)); return div; }
       div.style.setProperty('--cols', String(Math.max(...g.rows.map(r => r.length))));
       for (const r of g.rows) { const row = el('div', { className: 'pn-row' }); for (const name of r) row.append(keyButton(name, radio)); div.append(row); }
       return div;
     };
-    if (!face) for (const g of p.blocks) box.append(block(g));
-    else { const s = F.sides(p); for (const g of s.left) $('face-l').append(block(g)); for (const g of s.right) $('face-r').append(block(g)); }
+    for (const g of p.blocks) box.append(block(g));
     captions();
   }
   drawPanel(null);
@@ -375,7 +358,6 @@
   $('pn-cw').addEventListener('click', () => turn(1));
   buttons.watch(window, document);
   // Across 40rem the keys move between the screen's sides and the Front panel view: every key let go first
-  wide.addEventListener('change', () => { buttons.letGoAll(); drawPanel(session && session.radio); enable(); });
 
   window.pmrViews = {
     connected(s) {

@@ -170,18 +170,23 @@
   // Nor does a scroll in it that runs out go on to the picture
   sheet.addEventListener('wheel', e => e.stopPropagation(), { passive: true });
   const radioPage = () => wide.matches && document.body.dataset.view === 'operate/receive';
-  $('strip').addEventListener('click', e => { if ((radioPage() || !wide.matches) && e.target.closest('#dial, .unit, .dial')) { if (shown === 'pad') close(); else pad(); } });
-  // Before menu.js's own map (it is loaded after this file)
+  $('strip').addEventListener('click', e => { if (e.target.closest('.dial')) { if (shown === 'pad') close(); else pad(); } });
+  // The keyboard's map (facekeys.js, keyAction), before the page's own keys see it
   window.addEventListener('keydown', e => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !wide.matches) return;
-    const f = e.target && e.target.matches && e.target.matches('input:not([type=checkbox], [type=radio], [type=range]), select, textarea'), took = () => { e.preventDefault(); e.stopImmediatePropagation(); };
-    if (e.key === 'F9' || e.key === 'F10') { took(); location.hash = '#' + N().kept([{ addr: 'settings/radio' }])[0].addr; return; }
-    if (shown && e.key === 'Escape' && !keyed()) { took(); close(); return; }
-    if (f || !radioPage()) return;
-    if (shown === 'pad' && padType(e.key)) { took(); return; }
-    if (/^[0-9.,]$/.test(e.key) && !shown) { took(); pad(e.key); return; }
-    const id = { F1: 'power', F2: 'band', F3: 'filter', F6: 'mode' }[e.key]; if (id) { took(); act(id); }
+    const t = e.target || {}, field = (/^(SELECT|TEXTAREA)$/.test(t.tagName) || !!t.isContentEditable || (t.tagName === 'INPUT' && !/^(checkbox|radio|range)$/.test(t.type)));
+    const a = K.keyAction(e.key, { field, shown, keyed: keyed(), home: document.body.dataset.view === N().HOME });
+    if (!a || (a.act === 'pad' && shown === 'pad' && !padType(e.key))) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (a.act === 'close') close();
+    else if (a.act === 'key') act(a.arg);
+    else if (a.act === 'pad') { if (shown !== 'pad') pad(e.key); }
+    else if (a.act === 'settings') location.hash = '#' + N().kept([{ addr: 'settings/radio' }])[0].addr;
+    else if (a.act === 'home') location.hash = '#' + N().HOME;
+    else location.hash = '#' + K.barStep(N().kept(N().BAR).map(b => b.addr), document.body.dataset.view, a.arg);
   }, true);
+  // A character for the pad, which opens for it: the front panel's point, the dial's keys, G. False when it can't be typed now
+  const typeOn = ch => { if (shown !== 'pad') pad(ch); else if (ch) padType(ch); return shown === 'pad'; };
 
   // --- the head: receiving or on the air, the time, what the radio says of itself; a value it doesn't send is left out --
   const line = (id, t) => { put($(id), t); const r = $(id).parentElement; if (r.hidden !== !t) r.hidden = !t; };
@@ -191,12 +196,12 @@
     put($('fk-utc'), new Date().toISOString().slice(11, 16) + ' UTC');
     if (!s) { line('fk-bat', ''); line('fk-pa', ''); }
   }
-  function meters(m) { if (!wide.matches) return; line('fk-bat', m.battery_mv > 0 ? (m.battery_mv / 1000).toFixed(1) + ' V' : ''); line('fk-pa', Number.isFinite(m.pa_temp_x10) && m.pa_temp_x10 > -400 && m.pa_temp_x10 !== 0 ? Math.round(m.pa_temp_x10 / 10) + ' °C' : ''); }
+  function meters(m) { line('fk-bat', m.battery_mv > 0 ? (m.battery_mv / 1000).toFixed(1) + ' V' : ''); line('fk-pa', Number.isFinite(m.pa_temp_x10) && m.pa_temp_x10 > -400 && m.pa_temp_x10 !== 0 ? Math.round(m.pa_temp_x10 / 10) + ' °C' : ''); }
   // A tap on the S-meter: the next thing the radio's own meter shows, as its POWER key (receiving: S units, dBm, supply; sending: SWR, audio, ALC)
   $('smeter').addEventListener('click', () => { if (!radioPage()) return; const k = keyed() ? 'txmeter' : 'meter', c = now(); if (c.away) return; if (!c.control) tell('Ask for control first: this changes the radio.'); else if (rows[k]) setRow(k, (rows[k].value + 1) % 3).then(() => tell('Meter: ' + rowText(k) + '.')); else tell('This radio’s meter can’t be changed from the app.'); });
 
   // --- where the shared parts stand: the TX lock's key among the keys on the Radio page, in the bar on the others ---------
-  const lockHome = $('tx-lock').parentElement, lockNext = $('tx-lock').nextElementSibling, volume = $('rx-vol').closest('label'), volumeHome = volume.parentElement;
+  const barCtl = $('dash-ctl'), foot2 = barCtl.parentElement, row = $('ptt').parentElement, volume = $('rx-vol').closest('label'), volumeHome = volume.parentElement;
   const ALL = [['Radio settings', 'settings/radio'], ['This app', 'settings/app'], ['Connection', 'radio/connection'], ['Update', 'radio/update'], ['SWR sweep', 'radio/sweep'], ['Spots', 'operate/spots'], ['Satellites', 'operate/satellites'], ['WSPR', 'digital/wspr'], ['GPS', 'radio/gps'], ['Front panel', 'operate/panel'], ['Encryption keys', 'radio/keys']].map(([name, addr]) => ({ name, addr }));
   let viewWas = '';
   function place() {
@@ -204,11 +209,11 @@
     if (v === 'settings/list' && wide.matches) { location.replace('#' + N().kept([{ addr: 'settings/radio' }])[0].addr); return; }
     document.body.dataset.set = onSet ? 'on' : 'off';
     if (v !== viewWas) { viewWas = v; open(''); }
-    if (radio) { box.append(lock); $('fk-vol').append(volume); } else { if (wide.matches) $('fk-ctl').before(lock); else if (lock.parentElement !== lockHome) lockHome.insertBefore(lock, lockNext); if (!wide.matches && volume.parentElement !== volumeHome) volumeHome.querySelector('h2').after(volume); }
+    if (radio) { box.append(lock); $('fk-vol').append(volume); } else { if (wide.matches) foot2.append(lock); else if (lock.parentElement !== row) row.append(lock); if (!wide.matches && volume.parentElement !== volumeHome) volumeHome.querySelector('h2').after(volume); }
     put($('set-name'), wide.matches || v === 'settings/list' ? 'Settings' : (ALL.find(t => t.addr === v) || { name: 'Settings' }).name);
+    (wide.matches ? foot2 : row).append(barCtl);   // a phone has no bar like that: beside the transmit key
     const list = $('set-list'); list.textContent = '';
     if (onSet) for (const t of listed.filter(x => !N().away(x.addr))) { const a = el('a', { href: '#' + t.addr, textContent: t.name }); if (t.addr === v) a.setAttribute('aria-current', 'page'); list.append(a); }
-    if (onSet && !N().away('radio/connection')) for (const id of ['connect', 'demo', 'disconnect']) if (!$(id).hidden) { const b = el('button', { type: 'button', textContent: $(id).textContent, disabled: $(id).disabled }); b.addEventListener('click', () => $(id).click()); list.append(b); }
     for (const a of $('dash-tabs').children) if (onSet && a.textContent === 'Settings') a.setAttribute('aria-current', 'page');
     draw();
   }
@@ -216,8 +221,7 @@
   $('fk-picture').addEventListener('click', () => open(shown === 'picture' ? '' : 'picture'));
   $('set-back').addEventListener('click', () => { location.hash = '#settings/list'; });
   $('set-close').addEventListener('click', () => { location.hash = '#' + N().HOME; });
-  $('fk-ctl').addEventListener('click', () => $('dash-ctl').click());
-  const control = () => { const s = session(); put($('fk-ctl'), !s ? 'Not connected' : s.access === O.Access.CONTROL ? $('dash-ctl').textContent : 'Ask for control'); };
+  const control = () => { const s = session(); if (!s || s.access !== O.Access.CONTROL) put(barCtl, s ? 'Ask for control' : 'Not connected'); };   // with control app.js says which
   // The controls the keys mirror say when they change: one drawing a frame, however many did
   let due = false;
   const later = () => { if (!due) { due = true; setTimeout(() => { due = false; keep(); control(); draw(); }, 16); } };
@@ -231,6 +235,6 @@
   new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ['data-view', 'data-side'] });
   wide.addEventListener('change', place);
   setInterval(() => { if (!document.hidden) later(); }, 1000);
-  window.pmrKeys = { draw: later, meters, open, act, shown: () => shown, tell };
+  window.pmrKeys = { draw: later, meters, open, act, type: typeOn, shown: () => shown, tell };
   place(); control();
 })();

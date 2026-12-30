@@ -106,9 +106,8 @@ test('FT8: Taller leaves both tones; a tap on the picture sets RX and leaves the
   assert.equal(p.root.strip, 'short'); assert.equal($('ft8-offsets').textContent, 'RX 600 Hz, TX 1500 Hz');
 });
 
-test('a phone keeps the strip on top: its own rule shows the strip the older rule hides', () => {
-  const phone = html.slice(html.lastIndexOf('grid-template: "dash" 3rem "side" auto'));
-  assert.match(phone.slice(0, 900), /#app \.dash-top, #app \.dash-top > :is\(\.dash-name, \.dash-state\) \{ display: flex; \}/);
+test('a phone has the head\'s line and no strip above it: no rule puts one back', () => {
+  assert.doesNotMatch(html, /dash-top|dash-name|dash-state/);
 });
 
 test('every key of the bars has its picture, and the rules beside the pages\' old grids are still there', () => {

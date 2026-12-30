@@ -47,14 +47,14 @@ test('the strip reads VFO, split, RIT and XIT from STATE', () => {
   assert.equal(V.summary(null), 'VFO A');
 });
 
-test('the link asks VFO_CTL and takes STATE back; the page has the controls in the frequency sheet', () => {
+test('the link asks VFO_CTL and takes STATE back; the page has the controls the keys\' sheets borrow', () => {
   const fs = require('node:fs'), path = require('node:path');
   const link = fs.readFileSync(path.join(__dirname, '..', 'link.js'), 'utf8');
   assert.match(link, /vfo\(fields\) \{ return this\.request\(T\.VFO_CTL, fields, \[T\.STATE\]\); \}/);
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const sheet = html.slice(html.indexOf('id="sheet-freq"'), html.indexOf('class="sheet-btns"'));
+  const sheet = html.slice(html.indexOf('id="fk-store"'), html.indexOf('class="scope-col"'));
   assert.match(sheet, /id="vfo-split" aria-pressed="false"/);
-  for (const id of ['vfo-row', 'vfo-swap', 'vfo-copy', 'vfo-split', 'vfo-rit', 'vfo-xit', 'vfo-now']) assert.ok(sheet.includes('id="' + id + '"'), id);
+  for (const id of ['vfo-row', 'vfo-swap', 'vfo-copy', 'vfo-split', 'vfo-rit', 'vfo-xit']) assert.ok(sheet.includes('id="' + id + '"'), id);
   assert.ok(html.indexOf('src="vfo.js"') > 0 && html.indexOf('src="vfo.js"') < html.indexOf('src="app.js"'));
 });
 

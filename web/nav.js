@@ -120,7 +120,7 @@
   // --- the page --------------------------------------------------------------------------------------------
   function init(doc, win) {
     const $ = id => doc.getElementById(id);
-    const list = $('nav-list'), tabs = $('nav-tabs'), bar = $('nav-bar'), dash = $('dash-tabs');
+    const tabs = $('nav-tabs'), bar = $('nav-bar'), dash = $('dash-tabs');
     const panes = Array.from(doc.querySelectorAll('.view[data-view]'));
     const connected = () => { const d = $('disconnect'); return !!d && !d.hidden; };
     const link = (addr, text) => { const a = doc.createElement('a'); a.href = '#' + addr; a.textContent = text; return a; };
@@ -132,18 +132,6 @@
 
     function draw() {
       const v = view(current), tab = tabOf(v.group);
-      list.textContent = '';
-      for (const g of GROUPS) {
-        const h = doc.createElement('h3'); const a = link(g.id + '/' + g.views[0].id, g.name);
-        if (g.id === v.group) a.setAttribute('aria-current', 'true');
-        h.appendChild(a); list.appendChild(h);
-        if (g.id !== v.group) continue;
-        const items = doc.createElement('div'); items.className = 'items';
-        for (const w of VIEWS.filter(x => x.group === g.id)) {
-          const i = link(w.addr, w.name); if (w.addr === current) i.setAttribute('aria-current', 'page'); items.appendChild(i);
-        }
-        list.appendChild(items);
-      }
       tabs.textContent = '';
       const mine = viewsOfTab(tab).filter(w => !away(w.addr));
       tabs.hidden = mine.length < 2 || (inDash() && mine.every(w => BAR.some(t => t.addr === w.addr)));   // the bar has them all
@@ -191,22 +179,9 @@
     win.addEventListener('hashchange', route);
     onDash(() => { route(); draw(); fill(); });
     route();
-    // dash-menu: wider than 40rem the side list shows only while no radio is connected (Connect radio, Try the demo);
-    // Menu is menu.js's. dash-frame: the bar's clock in UTC; the link line copies #status (read once there).
+    // The keys that connect stand on every page while no radio is connected, after that on Connection only
     const side = () => { doc.body.dataset.side = connected() ? 'off' : 'on'; };
     side();
-    const utc = $('dash-utc'), local = $('dash-local'), bat = $('m-bat'), volts = $('dash-bat');
-    if (utc && win.setInterval) { const tick = () => { const d = new Date(); utc.textContent = d.toISOString().slice(11, 19) + ' UTC'; if (local) local.textContent = d.toTimeString().slice(0, 5); }; tick(); win.setInterval(tick, 1000); }
-    const status = $('status'), line = $('dash-link');
-    if (status && line && win.MutationObserver) {
-      const copy = () => { line.textContent = status.textContent; line.title = status.textContent; };
-      copy();
-      new win.MutationObserver(copy).observe(status, { childList: true, characterData: true, subtree: true });
-    }
-    if (bat && volts && win.MutationObserver) {
-      const copy = () => { volts.textContent = /\d/.test(bat.textContent) ? bat.textContent : ''; };
-      copy(); new win.MutationObserver(copy).observe(bat, { childList: true, characterData: true, subtree: true });
-    }
     // Once a radio answers, Connection has done its job: go to Receive (a reload keeps whatever view was open).
     const d = $('disconnect');
     if (d && win.MutationObserver) {
@@ -223,7 +198,7 @@
   const api = { AWAY, AWAY_NEAR, dash, writer, onDash, away, kept, PICS, PHONE_PICS, GROUPS, PHONE_TABS, SCOPE_ON_PHONE, DASH_TABS, BAR, SCREEN_VIEWS, isPage, HOME, FIRST, VIEWS, parse, start, view, tabOf, viewsOfTab, sectionOwner, init };
   root.PmrNav = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  if (typeof document !== 'undefined' && typeof window !== 'undefined' && document.getElementById('nav-list'))
+  if (typeof document !== 'undefined' && typeof window !== 'undefined' && document.getElementById('nav-tabs'))
     api.page = init(document, window);
   // A row or a table wider than its box says so: it fades out at the right while there is more of it (index.html, data-more)
   function more(doc, win) {

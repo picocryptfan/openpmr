@@ -30,16 +30,16 @@ function page(caps2, mode, hz = 7100000, answer = null) {
   const session = { has2: c => !!(caps2 & c),
     setState: f => { sent.push(f); return new Promise(r => held.push(() => { at = f.rx_hz || at; r(Object.assign({ mode, rx_hz: at }, f, answer ? answer(f) : {})); })); },
     request: async (t, f) => { rows.push(f.value); return f; } };
-  const win = { OprotoSpots: P }, ui = { step: { value: '1000' }, freq: { value: '', addEventListener(ev, fn) { if (ev === 'keydown') this.key = fn; }, blur() {} }, mode: { value: '0' }, sideband: { value: '0' } };
+  const win = { OprotoSpots: P }, ui = { step: { value: '1000' }, mode: { value: '0' }, sideband: { value: '0' } };
   const line = app.indexOf('  window.pmrTune = {'), tuneLine = app.slice(line, app.indexOf('\n', line)) + '\n';
   const p = new Function('O', 'S', 'ui', 'session', 'state', 'window', 'localStorage', 'SIDE_KEY', `
     let wanted = null, busy = false, stepDown = 0, powerNo = {}, sideKept = {};
     const control = () => true, showState = () => {}, showMode = () => {}, sayPower = () => {}, rowSaid = () => {}, say = () => {}, fmtHz = h => String(h);
-    ${cut('function setState(fields)', '\n  }\n')} ${cut('function tune(dir)', '\n  }\n')} ${cut('function parseFreq(text)', '\n  }\n')}
-    ${cut("ui.freq.addEventListener('keydown'", '\n  });\n')} ${cut('ui.mode.onchange = ', '\n  };\n')} ${cut('ui.sideband.onchange = ', '\n  };\n')} ${tuneLine}
+    ${cut('function setState(fields)', '\n  }\n')} ${cut('function tune(dir)', '\n  }\n')}
+    ${cut('ui.mode.onchange = ', '\n  };\n')} ${cut('ui.sideband.onchange = ', '\n  };\n')} ${tuneLine}
     return { tune };`)(O, S, ui, session, { mode, rx_hz: hz }, win, { setItem() {} }, 'k');
   const settle = async () => { for (let i = 0; i < 6; i++) { while (held.length) held.shift()(); await new Promise(r => setImmediate(r)); } };
-  return { p, ui, win, sent, rows, settle, type: v => { ui.freq.value = v; ui.freq.key({ key: 'Enter', stopPropagation() {} }); } };
+  return { p, ui, win, sent, rows, settle, type: v => win.pmrTune.set({ rx_hz: require('../facekeys.js').typed(v).hz }) };
 }
 
 test('a sideband tap, a typed frequency and a tune link are KEY; the dial is DIAL', async () => {

@@ -199,7 +199,7 @@ test('the per-mode stop buttons are gone; the bar\'s button is the one stop, by 
   assert.match(app, /PmrTxStop\.keys\(document, ui\.ptt, \{ stop: oneStop, stopFirst \}\)/);
   assert.match(app, /'pointerdown', e => \{ if \(e\.button !== 0\) return; if \(stopFirst\(\)\)/);
   assert.match(app, /function oneStop\(\) \{ stopLine = stopNote = ''; stopNo\+\+; txHub\.stop\(\); releasePtt\(\); \}/);
-  assert.equal((app.match(/=== 'Escape'/g) || []).length, 1, 'only the frequency box\'s own, to leave the box: the page\'s Esc is txstop.keys');
+  assert.equal((app.match(/=== 'Escape'/g) || []).length, 0, 'the page\'s Esc is txstop.keys');
   // each sender hands its stop to the hub and reports there; none keeps a stop of its own
   const wired = { 'ft8-ui.js': ['ft8'], 'js8-ui.js': ['js8'], 'sstv-ui.js': ['sstv'], 'olivia-ui.js': ['olivia'], 'decoders-ui.js': ['text'],
     'nbems-ui.js': ['nbems'], 'app.js': ['ptt', 'cw'] };

@@ -1,18 +1,10 @@
-/* dash-screen: the virtual screen (docs/app-dashboard.md § 2, § 8 job 2). Wider than 40rem the strip becomes the radio's
- * screen, with the scope under it in the same box: a status line whose items are buttons (the mode, the VFO, the filter
- * and power open their sheets as popups; NR and NB open the DSP view), the frequency by digit (a click or tap picks a
- * digit; the wheel or a drag over a digit tunes that digit; with the dial focused the up and down arrows tune the picked
- * digit, left and right pick another, and a typed digit opens the frequency field, where Enter sets it), the VFO, step
- * and split under it, and the S-meter in S units with dBm beside it, Forward and SWR in its place while keyed. Under 40rem
- * none of it shows: the phone keeps its strip. STATE carries no AGC, RIT, tuner state or the idle VFO's frequency
- * (docs/protocol.md, STATE and its flags), so the status line leaves those out until the radio sends them. */
+/* The head's frequency and S-meter, on every page and at every width: the frequency by digit (the wheel or a drag over a
+ * digit tunes that digit; with it focused the up and down arrows tune the picked digit, left and right pick another, and
+ * a typed digit or a tap opens the number pad, facekeys-ui.js), the S-meter in S units with dBm beside it, and Forward
+ * and SWR in its place while keyed. It also words the front panel's captions (settings-ui.js). */
 (function (root) {
   'use strict';
   const MAX_HZ = 999999999, DRAG_PX = 12, PLACES = 9;
-  // What each status button opens: a sheet of the strip (strip.js), or a view by its address (nav.js).
-  const STATUS = { 'st-mode': ['sheet', 'mode'], 'st-vfo': ['sheet', 'freq'], 'st-filter': ['sheet', 'filter'],
-    'st-nr': ['view', 'operate/receive'], 'st-nb': ['view', 'operate/receive'], 'st-pa': ['sheet', 'power'], 'sub-step': ['sheet', 'freq'] };
-
   // Hz -> the dial's characters: the MHz without leading zeros, then kHz and Hz in threes, the Hz smaller. Each digit
   // carries its place (10^place Hz); the dots carry none.
   function split(hz) {
@@ -50,28 +42,21 @@
     return { text, frac };
   }
   const SCALE = [['1', 1 / 9 * 0.6], ['3', 3 / 9 * 0.6], ['5', 5 / 9 * 0.6], ['7', 7 / 9 * 0.6], ['9', 0.6], ['+20', 0.6 + 0.4 / 3], ['+40', 0.6 + 0.8 / 3], ['+60', 1]];
-  // The status line's texts, from what the strip's controls hold, STATE's flags and NOISE_STATE.
+  // The captions' texts (face.js), from what the controls hold, STATE and NOISE_STATE.
   function status(v) {
     const S = root.PmrStrip || (typeof require === 'function' ? require('./strip.js') : null);
-    const l = S.labels(v), f = v.flags || 0, n = v.noise;
-    return { mode: l.mode, vfo: f & 4 ? 'VFO B' : 'VFO A', filter: l.filter, pa: l.power === 'Power' ? 'PA' : 'PA ' + l.power.replace(/^Step /, ''),
-      nr: n ? 'NR ' + (n.nr ? 'on' : 'off') : 'NR', nb: n ? 'NB ' + (n.nb ? 'on' : 'off') : 'NB', split: f & 2 ? 'on' : 'off', vfoLetter: f & 4 ? 'B' : 'A',
+    const l = S.labels(v), n = v.noise;
+    return { mode: l.mode, filter: l.filter, pa: l.power === 'Power' ? 'PA' : 'PA ' + l.power.replace(/^Step /, ''), nr: n ? 'NR ' + (n.nr ? 'on' : 'off') : 'NR',
       rx: v.rit ? 'RIT ' + (v.rit > 0 ? '+' : '') + v.rit : v.xit ? 'XIT ' + (v.xit > 0 ? '+' : '') + v.xit : '' };
-  }
-  // A point typed at the cursor (from, to: what is picked) of the frequency box; null when it has one, as in the radio's entry
-  function typePoint(value, from, to) {
-    const a = value.slice(0, from), b = value.slice(to);
-    return (a + b).includes('.') ? null : { value: a + '.' + b, at: from + 1 };
   }
   const placeName = p => (p >= 6 ? Math.pow(10, p - 6) + ' MHz' : p >= 3 ? Math.pow(10, p - 3) + ' kHz' : Math.pow(10, p) + ' Hz');
   const fmt = hz => split(hz).map(c => c.ch).join('');
 
-  // The page: doc, the window (pmrTune, location, Date) and the strip's wiring (its show, open and sheets).
-  function wire(doc, win, strip) {
-    const g = id => doc.getElementById(id), dial = g('dial'), freq = g('freq');
-    if (!dial || !freq || !g('strip')) return null;
-    const wrap = dial.parentElement || dial.parent;
-    let hz = null, flags = 0, rit = 0, xit = 0, sel = 3, pend = null, pendT = 0, noiseNow = null, drag = null;
+  // The page: doc and the window (pmrTune, pmrKeys, Date).
+  function wire(doc, win) {
+    const g = id => doc.getElementById(id), dial = g('dial');
+    if (!dial) return null;
+    let hz = null, rit = 0, xit = 0, sel = 3, pend = null, pendT = 0, noiseNow = null, drag = null;
     const may = () => !!(win.pmrTune && win.pmrTune.may());
     const picked = s => (s && s.selectedIndex >= 0 && s.options[s.selectedIndex] ? s.options[s.selectedIndex].text : '');
     function render() {
@@ -87,19 +72,9 @@
       return top;
     }
     function labels() {
-      const sb = g('sideband'), pl = g('power-label'), step = g('step');
+      const sb = g('sideband'), pl = g('power-label');
       const v = status({ mode: picked(g('mode')), sideband: sb && sb.value ? picked(sb) : '', filter: picked(g('filter')),
-        power: g('power') ? g('power').value : '', watts: !pl || /W/.test(pl.textContent), flags, rit, xit, noise: noiseNow });
-      const set = (id, text, name) => { const b = g(id); if (b) { b.textContent = text; b.setAttribute('aria-label', name + ': ' + text); } };
-      set('st-mode', v.mode, 'Mode'); set('st-vfo', v.vfo, 'VFO'); set('st-filter', v.filter, 'Filter');
-      set('st-nr', v.nr, 'Noise reduction'); set('st-nb', v.nb, 'Noise blanker'); set('st-pa', v.pa, 'Power');
-      if (g('sub-vfo')) g('sub-vfo').textContent = v.vfoLetter;
-      if (g('sub-split')) {   // split on is said on every page; off, only where VFO and step are
-        const e = g('sub-split'), box = e.closest && e.closest('.scr-sub');
-        e.textContent = v.split; if (box) box.classList.toggle('split', v.split !== 'off');
-      }
-      const st = g('sub-step'), stepText = picked(step) || 'step';
-      if (st) { st.innerHTML = 'step <b>' + stepText + '</b>'; st.setAttribute('aria-label', 'Step: ' + stepText); }
+        power: g('power') ? g('power').value : '', watts: !pl || /W/.test(pl.textContent), rit, xit, noise: noiseNow });
       if (win.pmrCaptions) win.pmrCaptions(v, hz);   // the front panel's captions (settings-ui.js)
       return v;
     }
@@ -111,14 +86,6 @@
       pend = to; pendT = win.Date.now(); hz = to; render();
       win.pmrTune.set({ rx_hz: to, by: 2 });   // app-hand: O.By.DIAL, as the radio's knob
       return to;
-    }
-    function type(ch) {
-      if (!may()) return false;
-      wrap.classList.toggle('typing', true);
-      freq.focus();
-      freq.value = ch;
-      if (freq.setSelectionRange) freq.setSelectionRange(ch.length, ch.length);
-      return true;
     }
     const placeAt = t => { const p = t && t.getAttribute ? t.getAttribute('data-place') : null; return p === null || p === undefined ? null : +p; };
     dial.addEventListener('pointerdown', e => {
@@ -147,27 +114,16 @@
       e.preventDefault(); e.stopPropagation();   // the page's own arrows tune by the step and change it; on the dial they act on the digit
       if (a.tune) go(a.tune, sel);
       if (a.sel !== undefined) { sel = a.sel; render(); }
-      if (a.type !== undefined) type(a.type);
+      if (a.type !== undefined && win.pmrKeys) win.pmrKeys.type(a.type);
     });
-    freq.addEventListener('blur', () => wrap.classList.toggle('typing', false));
-    for (const id in STATUS) {
-      const b = g(id);
-      if (!b) continue;
-      b.addEventListener('click', () => {
-        const [kind, to] = STATUS[id];
-        if (kind === 'view') win.location.hash = '#' + to;
-        else if (strip) strip.show(root.PmrStrip ? root.PmrStrip.toggled(strip.open(), to) : to);
-      });
-    }
     const step = g('step');
-    if (step) step.addEventListener('change', () => { sel = placeOf(+step.value); render(); labels(); });
-    for (const ev of ['change', 'input']) g('strip').addEventListener(ev, labels);
-    doc.addEventListener('keyup', labels);   // the page's left and right arrows change the step without a change event
+    if (step) step.addEventListener('change', () => { sel = placeOf(+step.value); render(); });
+    doc.addEventListener('change', labels);   // the controls stand in the store or in a sheet
     function state(st) {
       if (!st) return null;
       if (pend !== null && (st.rx_hz === pend || win.Date.now() - pendT >= 1500)) pend = null;
       if (pend === null) hz = st.rx_hz;
-      flags = st.flags || 0; rit = st.rit_hz || 0; xit = st.xit_hz || 0;
+      rit = st.rit_hz || 0; xit = st.xit_hz || 0;
       render(); labels();
       return hz;
     }
@@ -177,29 +133,18 @@
       const fill = g('s-fill'); if (fill && fill.style) fill.style.width = (s.frac * 100).toFixed(1) + '%';
       const mt = g('smeter'); if (mt) mt.setAttribute('aria-valuetext', s.text + ', ' + dbm.toFixed(0) + ' dBm');
       t('s-fwd', (m.fwd_dw / 10).toFixed(1) + ' W'); t('s-swr', m.swr_x100 ? (m.swr_x100 / 100).toFixed(2) : '–');
-      t('st-bat', (m.battery_mv / 1000).toFixed(2) + ' V');
       return s;
     }
     function noise(n) { noiseNow = n; return labels(); }
-    // The page's G key, and a digit from menu.js's key map: the frequency field on the screen, when the screen shows (not on a phone).
-    const typeIfShown = (ch = '') => (dial.offsetParent ? type(ch) : false);
-    // The front panel's point: into the frequency box being typed in, else the box opened with it. False without control.
-    function point() {
-      if (!may()) return false;
-      if (doc.activeElement !== freq) return type('.');
-      const r = typePoint(freq.value, freq.selectionStart, freq.selectionEnd);
-      if (r) { freq.value = r.value; freq.setSelectionRange(r.at, r.at); }
-      return true;
-    }
     const scale = g('s-scale');   // the S-meter's marks where sUnits puts them
     if (scale && scale.children) Array.from(scale.children).forEach((m, i) => { if (SCALE[i] && m.style) m.style.left = (SCALE[i][1] * 100).toFixed(1) + '%'; });
     render(); labels();
-    return { state, meters, noise, type, typeIfShown, point, sel: () => sel, hz: () => hz, render };
+    return { state, meters, noise, sel: () => sel, hz: () => hz, render };
   }
 
-  const api = { MAX_HZ, DRAG_PX, STATUS, SCALE, split, bump, placeOf, dragSteps, wheelSteps, keyAction, sUnits, status, typePoint, wire,
+  const api = { MAX_HZ, DRAG_PX, SCALE, split, bump, placeOf, dragSteps, wheelSteps, keyAction, sUnits, status, wire,
     state: st => api.wired && api.wired.state(st), meters: m => api.wired && api.wired.meters(m), noise: n => api.wired && api.wired.noise(n) };
-  if (typeof document !== 'undefined' && root.document === document) api.wired = wire(document, root, root.PmrStrip && root.PmrStrip.wired);
+  if (typeof document !== 'undefined' && root.document === document) api.wired = wire(document, root);
   root.PmrScreen = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

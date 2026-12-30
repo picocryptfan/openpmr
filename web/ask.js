@@ -46,7 +46,7 @@
     const ask = (words, yes, title) => pick(words, [yes], title).then(n => n === 0);
 
     // While a question is open no key reaches the page: Space there would key PTT and the arrows would tune. Escape is a
-    // no and goes on to the one stop (txstop.js), as everywhere; menu.js leaves a key alone that is used already.
+    // no and goes on to the one stop (txstop.js), as everywhere; facekeys-ui.js leaves a key alone that is used already.
     win.addEventListener('keydown', e => {
       if (!done) return;
       if (e.key === 'Escape') { e.preventDefault(); done(NO); return; }

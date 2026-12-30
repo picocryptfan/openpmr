@@ -17,13 +17,12 @@ function nav(door) {
 const GONE = ['operate/spots', 'operate/satellites', 'operate/panel', 'digital/wspr', 'digital/pictures', 'settings/radio',
   'radio/connection', 'radio/update', 'radio/gps', 'radio/sweep', 'radio/keys'];
 
-test('inside Dashboard no key or tile leads to a page that cannot work, and Settings opens This app', () => {
-  const N = nav(true), M = require('../menu.js');
+test('inside Dashboard no key leads to a page that cannot work, and Settings opens This app', () => {
+  const N = nav(true);
   assert.deepEqual([...N.AWAY].sort(), [...GONE].sort());
   for (const a of GONE) assert.equal(N.away(a), true, a);
   assert.deepEqual(Array.from(N.kept(N.BAR), t => t.addr),
     ['operate/receive', 'digital/ft8', 'digital/js8', 'digital/keyboard', 'operate/cw', 'channels/channels', 'log/log', 'settings/app']);
-  assert.deepEqual(Array.from(N.kept(M.TILES), t => t.name), ['FT8 and FT4', 'JS8', 'Text modes', 'CW', 'Channels', 'Log', 'Settings']);
 });
 
 test('inside Dashboard an address of such a page opens Radio, connected or not; the others open as ever', () => {
@@ -33,10 +32,9 @@ test('inside Dashboard an address of such a page opens Radio, connected or not; 
 });
 
 test('by itself the page has them all', () => {
-  const N = nav(false), M = require('../menu.js');
+  const N = nav(false);
   for (const a of GONE) assert.equal(N.away(a), false, a);
   assert.equal(N.kept(N.BAR), N.BAR);
-  assert.equal(N.kept(M.TILES).length, 13);
   assert.equal(N.start('#radio/update', true), 'radio/update');
   assert.equal(N.start('', false), 'radio/connection');
 });

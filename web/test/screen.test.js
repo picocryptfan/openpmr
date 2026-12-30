@@ -50,13 +50,6 @@ test('the S-meter: S units of 6 dB, S9 at -73 dBm on HF and -93 dBm above 30 MHz
   assert.equal(C.SCALE.find(s => s[0] === '9')[1], 0.6);
 });
 
-test('the status line\'s texts', () => {
-  const v = C.status({ mode: 'FT8', sideband: 'USB', filter: '3 kHz', power: '5.0', watts: true, flags: 0x20, noise: null });
-  assert.deepEqual([v.mode, v.vfo, v.filter, v.nr, v.nb, v.pa, v.split], ['FT8 USB', 'VFO A', '3 kHz', 'NR', 'NB', 'PA 5.0 W', 'off']);
-  const w = C.status({ mode: 'USB', power: '12', watts: false, flags: 4 | 2, noise: { nr: true, nb: false } });
-  assert.deepEqual([w.vfo, w.nr, w.nb, w.pa, w.split, w.vfoLetter], ['VFO B', 'NR on', 'NB off', 'PA 12', 'on', 'B']);
-});
-
 // A stand-in page: elements with attributes, classes and listeners; the strip's show and open; pmrTune and a clock.
 function fakePage(control = true) {
   const els = {}, docLs = {};
@@ -70,8 +63,7 @@ function fakePage(control = true) {
     return (els[id] = e);
   };
   const sel = (id, texts, i) => el(id, { options: texts.map(text => ({ text })), selectedIndex: i, value: String(i) });
-  el('strip'); const wrap = el('dial-wrap'); el('dial', { parentElement: wrap }); el('freq');
-  for (const id of Object.keys(C.STATUS)) el(id);
+  el('strip'); el('dial');
   for (const id of ['st-bat', 'sub-vfo', 'sub-split', 's-units', 's-dbm', 's-fill', 'smeter', 's-fwd', 's-swr']) el(id);
   sel('mode', ['USB', 'FT8'], 1); sel('sideband', ['LSB', 'USB'], 1); sel('filter', ['2.4 kHz', '3 kHz'], 1);
   sel('step', ['10 Hz', '100 Hz', '1 kHz'], 2); els.step.value = '1000';
@@ -114,10 +106,9 @@ test('the dial by digit on a stand-in page: a tap picks, the wheel and a drag tu
   p.fire('dial', 'keydown', { key: 'ArrowLeft' }); assert.equal(w.sel(), 6);
   p.fire('dial', 'keydown', { key: 'ArrowDown' }); assert.equal(p.sent.at(-1), 13174030);
   assert.equal(p.fire('dial', 'keydown', { key: ' ' }).stopped, undefined);   // Space goes on to Hold to transmit
-  // a typed digit opens the frequency field with it; leaving the field closes it
-  p.fire('dial', 'keydown', { key: '7' });
-  assert.equal(p.focused, p.els.freq); assert.equal(p.els.freq.value, '7'); assert.equal(p.els['dial-wrap'].cls.has('typing'), true);
-  p.fire('freq', 'blur'); assert.equal(p.els['dial-wrap'].cls.has('typing'), false);
+  // a typed digit opens the number pad with it
+  let typed = null; p.win.pmrKeys = { type: ch => { typed = ch; } };
+  p.fire('dial', 'keydown', { key: '7' }); assert.equal(typed, '7');
   // the step's change picks its digit
   p.els.step.value = '10'; p.fire('step', 'change'); assert.equal(w.sel(), 1);
 });
@@ -127,42 +118,13 @@ test('without control the dial tunes nothing and says so to a screen reader', ()
   w.state({ rx_hz: 7074000, flags: 0 });
   p.fire('dial', 'wheel', { target: p.digit(3), deltaY: -1 });
   p.fire('dial', 'keydown', { key: 'ArrowUp' }); p.fire('dial', 'keydown', { key: '7' });
-  assert.deepEqual(p.sent, []); assert.equal(p.focused, null);
+  assert.deepEqual(p.sent, []);
   assert.equal(p.els.dial.attrs['aria-disabled'], 'true');
 });
 
-test('each status button opens what the design says: mode, VFO, filter and power their sheets, NR and NB the DSP view', () => {
-  const p = fakePage(), w = C.wire(p.doc, p.win, p.strip);
-  w.state({ rx_hz: 14074000, flags: 4 | 2 });
-  assert.deepEqual(['st-mode', 'st-vfo', 'st-filter', 'st-nr', 'st-nb', 'st-pa'].map(id => p.els[id].textContent), ['FT8 USB', 'VFO B', '3 kHz', 'NR', 'NB', 'PA 5.0 W']);
-  assert.equal(p.els['st-mode'].attrs['aria-label'], 'Mode: FT8 USB');
-  assert.deepEqual([p.els['sub-vfo'].textContent, p.els['sub-split'].textContent], ['B', 'on']);
-  assert.match(p.els['sub-step'].innerHTML, /step <b>1 kHz<\/b>/);
-  for (const [id, sheet] of [['st-mode', 'mode'], ['st-vfo', 'freq'], ['st-filter', 'filter'], ['st-pa', 'power'], ['sub-step', 'freq']]) {
-    p.fire(id, 'click'); assert.equal(p.strip.open(), sheet, id);
-    p.fire(id, 'click'); assert.equal(p.strip.open(), null, id + ' again closes it');
-  }
-  p.fire('st-nr', 'click'); assert.equal(p.win.location.hash, '#operate/receive');
-  p.win.location.hash = ''; p.fire('st-nb', 'click'); assert.equal(p.win.location.hash, '#operate/receive');
-  w.noise({ nr: true, nb: true });
-  assert.deepEqual([p.els['st-nr'].textContent, p.els['st-nb'].textContent], ['NR on', 'NB on']);
-  const s = w.meters({ signal_dbm_x10: -850, fwd_dw: 48, swr_x100: 130, battery_mv: 12400, pa_temp_x10: 350 });
-  assert.equal(s.text, 'S7');
-  assert.deepEqual(['s-units', 's-dbm', 's-fwd', 's-swr', 'st-bat'].map(id => p.els[id].textContent), ['S7', '-85 dBm', '4.8 W', '1.30', '12.40 V']);
-  assert.equal(p.els['s-fill'].style.width, (C.sUnits(-85, 14074000).frac * 100).toFixed(1) + '%');
-  assert.equal(p.els.smeter.attrs['aria-valuetext'], 'S7, -85 dBm');
-});
-
-test('the page: the screen\'s parts in the strip, each status button for its sheet, the scope in the screen\'s box', () => {
+test('the page: one frequency and one S-meter in the head, at every width, and no older copy of either', () => {
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'index.html'), 'utf8');
   const strip = html.slice(html.indexOf('<section id="strip"'), html.indexOf('</section>', html.indexOf('<section id="strip"')));
-  for (const id of ['st-mode', 'st-vfo', 'st-filter', 'st-nr', 'st-nb', 'st-pa', 'st-bat', 'dial', 'smeter', 's-fwd', 's-swr', 'sub-vfo', 'sub-step', 'sub-split'])
-    assert.match(strip, new RegExp('id="' + id + '"'), id);
-  for (const [id, sheet] of [['st-mode', 'mode'], ['st-vfo', 'freq'], ['st-filter', 'filter'], ['st-pa', 'power'], ['sub-step', 'freq']])
-    assert.match(strip, new RegExp('id="' + id + '" aria-controls="sheet-' + sheet + '"'), id);
-  assert.match(strip, /id="dial" class="scr" role="spinbutton" tabindex="0"/);
-  assert.ok(html.indexOf('<script src="screen.js">') > html.indexOf('<script src="strip.js">') && html.indexOf('<script src="screen.js">') < html.indexOf('<script src="app.js">'));
-  assert.match(html, /\n\.scr \{ display: none; \}/);   // a phone: none of it
-  assert.match(html, /#app \.scope-col \.scope \{ grid-template-rows: minmax\(0, 1fr\) 3rem minmax\(0, 2fr\); \}/);   // spectrum, tape, waterfall
-  assert.match(html, /#strip\.tx \.sm-rx \{ display: none; \}\s+#strip\.tx \.sm-tx \{ display: flex; \}/);   // keyed: Forward and SWR in the S-meter's place
-  assert.match(html, /and \(pointer: coarse\) \{\s+\.scr-status button, \.scr-sub button \{ min-height: 44px; \}/);
+  for (const id of ['dial', 'smeter', 's-units', 's-dbm', 's-fwd', 's-swr', 'fk-bat', 'fk-pa']) assert.ok(strip.includes('id="' + id + '"'), id);
+  assert.doesNotMatch(html, /id="(m-(sig|fwd|swr|bat|pa|bar)|freq|st-bat|menu|face|nav-list)"|strip-meters|scr-status/);
 });

@@ -5,9 +5,9 @@
   const O = window.Oproto, { Session, SerialTransport, NativeTransport, PageTransport, dropsLine, dropsNews, secureLine } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
   const $ = id => document.getElementById(id);
   const ui = {};
-  for (const id of ['connect', 'demo', 'disconnect', 'cat-stop', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
-    'giveback', 'operator', 'operator-text', 'op-accept', 'op-refuse', 'op-takeback', 'status', 'drops', 'secure', 'freq', 'txfreq', 'mode',
-    'filter', 'power', 'step', 'down', 'up', 'm-sig', 'm-fwd', 'm-swr', 'm-bat', 'm-pa', 'm-bar', 'spectrum', 'waterfall',
+  for (const id of ['connect', 'demo', 'disconnect', 'cat-stop', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
+    'giveback', 'operator', 'operator-text', 'op-accept', 'op-refuse', 'op-takeback', 'status', 'drops', 'secure', 'txfreq', 'mode',
+    'filter', 'power', 'step', 'down', 'up', 'spectrum', 'waterfall',
     'lo', 'span', 'hi', 'ptt', 'ptt-why', 'tx-state', 'sideband', 'strip', 'ctl']) {
     ui[id] = $(id); // a missing element stops here, by name, not later as an undefined call (test.10: radio-mode)
     if (!ui[id]) throw new Error('app.js: no element with id "' + id + '" in index.html');
@@ -139,9 +139,7 @@
     const pick = $('look-theme'), colour = $('look-colour'), held = $('look-held');
     for (const [id, name] of window.PmrLook.COLOURS) { const o = document.createElement('option'); o.value = id; o.textContent = name; colour.appendChild(o); }
     pick.onchange = () => wears.setTheme(pick.value); colour.onchange = () => wears.setColour(colour.value);
-    ui.theme.onclick = () => wears.next();
-    $('dash-look').onclick = () => wears.flip();
-    wears.told(() => { ui.theme.textContent = 'Theme: ' + wears.theme(); pick.value = wears.theme(); colour.value = wears.colour(); pick.disabled = wears.held(); held.hidden = !wears.held(); ui.theme.disabled = $('dash-look').disabled = wears.held(); });
+    wears.told(() => { pick.value = wears.theme(); colour.value = wears.colour(); pick.disabled = wears.held(); held.hidden = !wears.held(); });
   }
 
   // --- connecting ---------------------------------------------------------------------------------------
@@ -409,13 +407,6 @@
   // S.dock (strip.js) marks the page held.
   function openNote(on) { document.body.classList.toggle('ctl-open', on); $('dash-ctl').setAttribute('aria-expanded', String(on)); }
   $('dash-ctl').onclick = () => openNote(!document.body.classList.contains('ctl-open'));
-  // Inside another program there is no strip on top: the key that opens the note is in the bar below
-  if (window.PmrLook && window.PmrLook.page) window.PmrLook.page.told(() => { const foot = document.querySelector('.dash-foot'), k = $('dash-ctl'); if (window.PmrLook.page.held() && foot && k.parentNode !== foot) {
-    foot.append(k);
-    // on a phone's width there is no bar like that: the lock stands beside the transmit key, which is on every page
-    const phone = window.matchMedia('(max-width: 40rem)'), put = () => (phone.matches ? document.querySelector('.ptt-row') : foot).append($('tx-lock'));
-    put(); phone.addEventListener('change', put);
-  } });
   // The radio's own TX lock, on every page: what it says, and a key that turns it. Shown where this page may transmit.
   // Off asks for a second tap within 3 s, as Settings asks before a TX row.
   let locked = null, sure = 0, sureAt = 0;
@@ -492,19 +483,12 @@
   ui['op-takeback'].onclick = () => demo && demo.operatorTakeBack();
 
   // --- state and settings ------------------------------------------------------------------------------
-  function showModeWhy() {   // app-mode-demo: why the Mode list is shut, beside it and on hover
-    const why = S.modeWhy({ connected: !!(session && session.connected), access: session && session.access });
-    $('mode-why').textContent = why;
-    ui.mode.title = why;
-  }
   function enableControls() {
     const on = control();
-    showModeWhy();
-    for (const el of [ui.freq, ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
+    for (const el of [ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
     if (session && session.t.far) ui.power.disabled = true;   // the power is set at home
     if (ui.sideband.options.length < 2) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
     S.dock(document.body, on); if (!on) openNote(false);   // app-strip: the notices folded while control is held
-    S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold
     ui.ptt.disabled = !(on && session.has(O.Cap.PTT)) && !txHub.sending();   // the one stop needs no control
     for (const k in rxEl) if (rxEl[k].input) rxEl[k].input.disabled = !(on && rxMay(k));   // ctl-rx
     cwEnable();
@@ -512,7 +496,6 @@
   }
   function showState() {
     if (!state) return;
-    if (document.activeElement !== ui.freq) ui.freq.value = fmtHz(state.rx_hz);
     ui.txfreq.textContent = state.tx_hz !== state.rx_hz ? 'TX ' + fmtHz(state.tx_hz) : '';
     showVfo();
     if (state.mode !== rowAt) readRow();
@@ -593,21 +576,9 @@
     if (!state || !control()) return;
     const step = +ui.step.value, base = wanted && wanted.rx_hz !== undefined ? wanted.rx_hz : state.rx_hz;
     const hz = Math.round(base / step) * step + dir * step;
-    ui.freq.value = fmtHz(hz);
+    if (window.PmrScreen) window.PmrScreen.state(Object.assign({}, state, { rx_hz: hz }));   // at once, the answer is on its way
     setState({ rx_hz: hz, by: O.By.DIAL });
   }
-  function parseFreq(text) {
-    const n = parseFloat(text.replace(/[^\d.]/g, (c, i, all) => (c === '.' && all.indexOf('.') === i ? '.' : '')));
-    if (!(n > 0)) return null;
-    return Math.round(n < 1000 ? n * 1e6 : n < 1e6 ? n * 1e3 : n);
-  }
-  ui.freq.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { const hz = parseFreq(ui.freq.value); if (hz) setState({ rx_hz: hz, by: O.By.KEY }); else say('Type a frequency in MHz (7.074) or kHz (7074).'); ui.freq.blur(); }
-    if (e.key === 'Escape') { ui.freq.blur(); }
-    e.stopPropagation();
-  });
-  ui.freq.addEventListener('focus', () => ui.freq.select());
-  ui.freq.addEventListener('blur', showState);
   ui.filter.onchange = () => setState({ filter_hz: +ui.filter.value });
   // ctl-vfo: A/B, A=B, split, RIT and XIT by VFO_CTL (cap bit 21), as the radio's own keys; STATE answers, and the
   // controls show what it says, after a refusal too
@@ -619,7 +590,6 @@
     row.hidden = !(session && session.has(O.Cap.VFO));
     const v = V.view(state);
     rxKey.see(state);
-    vfoEl('vfo-now').textContent = V.summary(state);
     vfoEl('vfo-split').setAttribute('aria-pressed', String(v.split));
     for (const [id, hz] of [['vfo-rit', v.rit], ['vfo-xit', v.xit]]) if (all || document.activeElement !== vfoEl(id)) vfoEl(id).value = String(hz);
     for (const e of row.querySelectorAll('button, input')) e.disabled = !control();
@@ -651,8 +621,7 @@
   window.pmrVfo = name => (name === 'AB' ? vfo('swap') : vfo('split', !window.OprotoVfo.view(state).split));
   // Its R/X and point keys. R/X held opens the boxes, as the radio's opens its RIT and XIT panel.
   function rxBoxes() {
-    if (window.PmrStrip && window.PmrStrip.wired) window.PmrStrip.wired.show('freq');
-    vfoEl('vfo-rit').focus(); vfoEl('vfo-rit').select();
+    window.pmrKeys.act('rit');
     return 'RIT and XIT: type an offset in Hz.';
   }
   async function rxPress() {
@@ -664,8 +633,8 @@
   let rxLast = Promise.resolve();   // one press at a time: each is reckoned from the answer to the one before
   window.pmrAppKeys = Object.assign(window.pmrAppKeys || {}, {
     RX: { cap: O.Cap.VFO, press: () => { const p = rxLast.then(rxPress); rxLast = p.catch(() => null); return p; }, hold: rxBoxes },
-    '.': { press: () => (window.PmrScreen && window.PmrScreen.wired && window.PmrScreen.wired.point()
-      ? 'Point typed in the app\'s frequency box.' : 'Ask for control first: a frequency can\'t be typed yet.') },
+    '.': { press: () => (window.pmrKeys.type('.')
+      ? 'Point typed on the app\'s number pad.' : 'Ask for control first: a frequency can\'t be typed yet.') },
   });
   let arrows = false; // fix-364c: the box's last change came from its arrows or the arrow keys, not from typing, a paste or a delete
   ui.power.addEventListener('input', e => { arrows = !/^(insertText|insertComp|insertFrom|delete)/.test(e.inputType || ''); });
@@ -694,13 +663,6 @@
 
   // --- meters -------------------------------------------------------------------------------------------
   function showMeters(m) {
-    const dbm = m.signal_dbm_x10 / 10;
-    put(ui['m-sig'], dbm.toFixed(1) + ' dBm');
-    ui['m-bar'].value = Math.max(0, Math.min(100, (dbm + 130) * 100 / 90));
-    put(ui['m-fwd'], (m.fwd_dw / 10).toFixed(1) + ' W');
-    put(ui['m-swr'], m.swr_x100 ? (m.swr_x100 / 100).toFixed(2) : '–');
-    put(ui['m-bat'], (m.battery_mv / 1000).toFixed(2) + ' V');
-    put(ui['m-pa'], (m.pa_temp_x10 / 10).toFixed(1) + ' °C');
     if (window.pmrKeys) window.pmrKeys.meters(m);
     if (window.PmrScreen) window.PmrScreen.meters(m);   // dash-screen: the S-meter, Forward and SWR, the battery
   }
@@ -975,7 +937,7 @@
     switch (k.toLowerCase()) {
       case 'm': if (state) setState({ mode: (state.mode + 1) % O.MODES.length, by: O.By.KEY }); break;
       case 'f': { const l = FILTERS[state.mode] || []; if (l.length) setState({ filter_hz: l[(l.indexOf(state.filter_hz) + 1) % l.length] }); break; }
-      case 'g': e.preventDefault(); if (!(window.PmrScreen && window.PmrScreen.wired && window.PmrScreen.wired.typeIfShown())) ui.freq.focus(); break;
+      case 'g': e.preventDefault(); window.pmrKeys.type(''); break;
       case 'c': if (session && session.access === O.Access.LISTEN) session.askControl(); break;
       default: break;
     }
@@ -1370,7 +1332,6 @@
   });
   kochShow();
   cwEnable();
-  $('sb-rx').onclick = () => $('sb-rx').setAttribute('aria-expanded', String(document.body.classList.toggle('rx-open')));   // inside Dashboard: Receive's controls, under the waterfall while open
   if (inDash) {
     for (const id of ['connection', 'home-radio', 'stock-backup', 'sweep', 'no-serial', 'no-secure']) { const e = $(id); if (e) e.hidden = true; }   // the connector has the radio's port, and a stock radio's backup wants one of its own
     ui['ptt-why'].textContent = LATER;
@@ -1387,8 +1348,7 @@
       window.PmrNav.writer(on);
     };
     PageTransport.door().onback = () => {
-      const menu = $('dash-menu');
-      if (menu && menu.getAttribute('aria-expanded') === 'true') { menu.click(); return true; }
+      if (window.pmrKeys.shown()) { window.pmrKeys.open(''); return true; }
       if (!been.length) return false;
       back = true; window.location.hash = been.pop();
       return true;

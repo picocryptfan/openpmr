@@ -98,75 +98,6 @@ test('the strip docks while control is held and undocks when it is not', () => {
 // nav-strip replaced app-strip's docking test: the strip no longer docks with control (sticky on a laptop, fixed above
 // the bar on a phone, only under body.held). The design puts it in the shell's own strip area at every size, held or
 // not, so changing views or control never moves it (docs/app-nav-design.md § 3). Only the notices still fold under body.held.
-test('the page: the strip holds the dial, step, mode, filter, power and meters, in the shell\'s strip area; PTT is the bar\'s', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
-  const strip = html.slice(html.indexOf('<section id="strip"'), html.indexOf('</section>', html.indexOf('<section id="strip"')));
-  for (const id of ['freq', 'step', 'mode', 'sideband', 'filter', 'power', 'm-sig', 'm-swr', 'm-fwd', 'm-bat', 'm-pa', 'm-bar'])
-    assert.ok(strip.includes('id="' + id + '"'), id);
-  // dash-frame (docs/app-dashboard.md § 1, § 8): Hold to transmit and its reason moved to the bar, at its right end.
-  const dash = html.slice(html.indexOf('<header id="dash"'), html.indexOf('</header>', html.indexOf('<header id="dash"')));
-  for (const id of ['ptt', 'ptt-why']) assert.ok(dash.includes('id="' + id + '"') && !strip.includes('id="' + id + '"'), id + ' in the bar');
-  assert.ok(dash.indexOf('class="ptt-row"') > dash.indexOf('id="dash-utc"'), 'transmit at the bar\'s right end');
-  assert.ok(!html.includes('radio-mode') && !html.includes('Decoder mode'));
-  const shell = html.indexOf('<main class="shell">');
-  assert.ok(shell < html.indexOf('<header id="dash"') && html.indexOf('<header id="dash"') < html.indexOf('<section id="strip"'), 'the bar first');
-  assert.ok(shell < html.indexOf('<section id="strip"') && html.indexOf('<section id="strip"') < html.indexOf('<div class="side">'), 'the strip is the shell\'s, not the view column\'s');
-  assert.ok(!html.includes('step-row'));
-  const ctl = html.slice(html.indexOf('<div id="ctl">'), html.indexOf('<p id="status"'));
-  assert.ok(ctl.includes('id="access"') && ctl.includes('id="operator"'));
-  assert.match(html, /#strip \{ grid-area: strip;/);
-  assert.match(html, /grid-template-areas: "strip strip strip" "side col scope";/);   // each size's places are measured by tools/layout-check.js
-  assert.ok(!/body\.held #strip/.test(html), 'the strip does not move with control');
-  assert.match(html, /body\.held #ctl \{ display: flex; flex-wrap: wrap;/);   // the notices wrap (nav-polish: never cut off)
-  assert.doesNotMatch(html, /body\.held #ctl \.notice p \{[^}]*(white-space: nowrap|text-overflow: ellipsis)/);
-  assert.match(app, /function enableControls\(\) \{\n    const on = control\(\);[^]*?S\.dock\(document\.body, on\);[^]*?S\.refresh\(document\);[^]*?\n  \}/);
-  assert.ok(html.indexOf('src="strip.js"') < html.indexOf('src="demo.js"') && html.indexOf('src="strip.js"') < html.indexOf('src="app.js"'));
-});
-
-test('the page: each sheet holds its controls, has its button, and opens above the strip on a phone', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  const part = (id, end) => html.slice(html.indexOf('id="' + id + '"'), html.indexOf(end, html.indexOf('id="' + id + '"')));
-  const holds = { freq: ['step'], mode: ['mode', 'sideband'], filter: ['filter'], power: ['power', 'power-label'] };
-  assert.deepEqual(S.SHEETS, Object.keys(holds));
-  for (const [n, ids] of Object.entries(holds)) {
-    const sh = part('sheet-' + n, '\n  </div>');
-    for (const id of ids) assert.ok(sh.includes('id="' + id + '"'), n + ' holds ' + id);
-    if (n !== 'freq') assert.match(html, new RegExp('<button type="button" class="sheet-btn" id="sb-' + n + '" aria-controls="sheet-' + n + '" aria-expanded="false">'));
-  }
-  assert.match(html, /@media \(max-width: 40rem\) \{[^]*?#strip \.sheet \{ display: none; position: absolute; left: 0; right: 0; bottom: 100%;/);
-  assert.match(html, /#strip \.sheet\.open \{ display: flex; \}/);
-});
-
-test('the page: while keyed the strip shows Forward and SWR in place of Signal, with a red edge', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  for (const [cls, id] of [['sig', 'm-sig'], ['fwd', 'm-fwd'], ['swr', 'm-swr']]) assert.match(html, new RegExp('<div class="m ' + cls + '"><span>[^<]+</span><b id="' + id + '">'));
-  assert.match(html, /\n#strip\.tx \{ box-shadow: inset 0 -6px 0 var\(--alarm\) !important; \}/);
-  assert.match(html, /#strip\.tx \.m\.sig \{ display: none; \}/);
-  assert.match(html, /@media \(max-width: 40rem\) \{[^]*?\.strip-meters \.m\.more, \.strip-meters \.m\.fwd, \.strip-meters meter \{ display: none; \}\n  #strip\.tx \.m\.fwd \{ display: flex; \}/);
-});
-
-test('a sheet\'s button opens it and closes it; another button switches', () => {
-  assert.equal(S.toggled(null, 'mode'), 'mode');
-  assert.equal(S.toggled('mode', 'mode'), null);
-  assert.equal(S.toggled('mode', 'power'), 'power');
-  assert.equal(S.toggled('mode', 'nothing'), 'mode');
-});
-
-test('Esc closes the sheet, but not while keyed: Esc stops transmitting first', () => {
-  assert.equal(S.onEsc('filter', false), null);
-  assert.equal(S.onEsc('power', true), 'power');
-  assert.equal(S.onEsc(null, false), null);
-});
-
-test('a tap outside closes the sheet; taps in it, on a sheet button or on Hold to transmit do not', () => {
-  assert.equal(S.tapCloses('mode', false, false, false), true);
-  assert.equal(S.tapCloses('mode', true, false, false), false);
-  assert.equal(S.tapCloses('mode', false, true, false), false);
-  assert.equal(S.tapCloses('power', false, false, true), false);
-  assert.equal(S.tapCloses(null, false, false, false), false);
-});
-
 test('the phone\'s buttons show what each sheet holds', () => {
   assert.deepEqual(S.labels({ mode: 'FT8', sideband: 'USB', filter: '3 kHz', power: '5.0', watts: true }), { mode: 'FT8 USB', filter: '3 kHz', power: '5.0 W' });
   assert.deepEqual(S.labels({ mode: 'AM', sideband: '', filter: '6 kHz', power: '12', watts: false }), { mode: 'AM', filter: '6 kHz', power: 'Step 12' });
@@ -205,46 +136,11 @@ function fakePage() {
   return page;
 }
 
-test('the sheets on a stand-in page: open, Esc, outside taps, Hold to transmit, and the keyed strip', () => {
-  const page = fakePage(), { els, doc, fire } = page;
-  const was = globalThis.MutationObserver;
-  globalThis.MutationObserver = class { constructor(f) { page.mo = f; } observe() {} };
-  try {
-    const w = S.wire(doc);
-    const open = () => S.SHEETS.filter(n => els['sheet-' + n].cls.has('open'));
-    assert.deepEqual([els['sb-mode'].textContent, els['sb-filter'].textContent, els['sb-power'].textContent], ['FT8 USB', '3 kHz', '5.0 W']);
-    assert.equal(els['sb-mode'].getAttribute('aria-label'), 'Mode: FT8 USB');
-    fire(els['sb-mode'], 'click');
-    assert.deepEqual(open(), ['mode']); assert.equal(els['sb-mode'].getAttribute('aria-expanded'), 'true');
-    fire(els['sb-filter'], 'click');
-    assert.deepEqual(open(), ['filter']); assert.equal(els['sb-mode'].getAttribute('aria-expanded'), 'false');
-    fire(els['filter'], 'pointerdown');                       // inside the sheet: stays
-    assert.deepEqual(open(), ['filter']);
-    fire(page.view, 'pointerdown');                            // outside: closes
-    assert.deepEqual(open(), []);
-    fire(els['freq'], 'focus');                                // the dial opens the frequency's sheet, on focus or a tap
-    assert.deepEqual(open(), ['freq']);
-    fire(page.view, 'pointerdown'); fire(els['freq'], 'click');
-    assert.deepEqual(open(), ['freq']);
-    fire(els['freq'], 'pointerdown');
-    assert.deepEqual(open(), ['freq']);
-    fire(page.view, 'keydown', { key: 'Escape' });
-    assert.deepEqual(open(), []);
-    fire(els['sb-power'], 'click');
-    els['ptt'].setAttribute('aria-pressed', 'true');           // keyed: the strip shows it
-    assert.equal(els['strip'].cls.has('tx'), true);
-    fire(els['ptt'], 'pointerdown');                           // Hold to transmit: the Power sheet stays
-    fire(page.view, 'keydown', { key: 'Escape' });             // Esc while keyed: the sheet stays (the page's Esc stops TX)
-    assert.deepEqual(open(), ['power']);
-    els['ptt'].setAttribute('aria-pressed', 'false');
-    assert.equal(els['strip'].cls.has('tx'), false);
-    fire(page.view, 'keydown', { key: 'Escape' });
-    assert.deepEqual(open(), []);
-    els['power'].value = '2.5'; els['power'].disabled = true;
-    fire(els['power'], 'change');                              // a change in the strip: the buttons follow
-    assert.equal(els['sb-power'].textContent, '2.5 W'); assert.equal(els['sb-power'].disabled, true);
-    assert.equal(w.open(), null);
-  } finally { globalThis.MutationObserver = was; }
+test('while keyed the strip shows it, and Forward and SWR stand in the S-meter\'s place', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.match(html, /^#strip\.tx \.sm-rx \{ display: none; \}$/m); assert.match(html, /^#strip\.tx \.sm-tx \{ display: flex; \}$/m);
+  const cl = new Set(), strip = { classList: { toggle: (c, on) => (on ? cl.add(c) : cl.delete(c)) } };
+  S.keyed(strip, true); assert.ok(cl.has('tx')); S.keyed(strip, false); assert.ok(!cl.has('tx'));
 });
 
 // ctl-rx: Volume, RF gain and Squelch, the settings rows tied to the radio's panels
@@ -336,16 +232,6 @@ test('fix-78: a held control ignores pushes; others show', () => {
   assert.equal(S.rxHeld({ vol: true }, s), null);
   assert.equal(S.rxHeld({ vol: false, rfg: true }, s), s);
   assert.equal(S.rxHeld({}, null), null);
-});
-
-test('app-mode-demo: the line beside the Mode list says why it is shut, and nothing once control is held', () => {
-  assert.match(S.modeWhy({ connected: false }), /Try the demo/);
-  assert.match(S.modeWhy(null), /Connect the radio/);
-  assert.match(S.modeWhy({ connected: true, access: O.Access.LISTEN }), /Ask for control/);
-  assert.match(S.modeWhy({ connected: true, access: O.Access.WAITING }), /Waiting for the radio/);
-  assert.equal(S.modeWhy({ connected: true, access: O.Access.CONTROL }), '');
-  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');   // the page's first look says it too
-  assert.match(html, /<p id="mode-why"[^>]*>Connect the radio, or Try the demo, to pick a mode\.<\/p>/);
 });
 
 // freedv-out: a SET_DESC_R as the radio packs it: from choice 0 the unit and the help first, then names, each a length and its text

@@ -33,10 +33,9 @@ test('the holder\'s colours reach the frame too: Blue\'s own frame colours are o
   assert.match(html, /^:root\[data-held\]:not\(\[data-colour=orange\], \[data-colour=grey\], \[data-colour=grey-orange\]\) \{ --frame: var\(--sheet\); --key: var\(--fill\)/m);
 });
 
-test('inside another program: the key for the note on control is in the bar below, and the transmit key isn\'t red', () => {
-  assert.match(html, /^:root\[data-held\] #app \.dash-top \{ display: none; \}/m);
+test('the key for the note on control is in the bar below, and the transmit key isn\'t red', () => {
   assert.doesNotMatch(html, /:root\[data-held\][^{]*#ctl \{/, 'no rule keeps the note on the page');
-  assert.match(app, /page\.told\(\(\) => \{ const foot = document\.querySelector\('\.dash-foot'\), k = \$\('dash-ctl'\); if \(window\.PmrLook\.page\.held\(\) && foot/);
+  assert.match(html.slice(html.indexOf('class="dash-foot'), html.indexOf('class="ptt-row"')), /id="dash-ctl"/);
   assert.match(html, /:root\[data-held\] #app \.ptt-row #ptt\.on \{ background: var\(--ink\);/);
 });
 

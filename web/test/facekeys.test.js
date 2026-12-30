@@ -58,3 +58,18 @@ test('the pad: MHz with a point, else MHz, kHz or Hz, the first the radio hears'
 });
 
 test('every band goes to a place inside itself', () => { for (const b of K.BANDS) { assert.ok(b.hz >= b.lo && b.hz <= b.hi, b.name); assert.equal(K.bandAt(b.hz), b); } assert.equal(K.bandAt(9e6), null); });
+
+test('the keyboard: F9 opens Settings, F1, F2, F3 and F6 their keys, digits the pad, [ and ] the bar, Escape closes, then goes to Radio', () => {
+  const at = (key, c) => K.keyAction(key, Object.assign({ field: false, shown: '', keyed: false, home: true }, c));
+  assert.deepEqual([at('F9'), at('F10', { field: true })], [{ act: 'settings' }, { act: 'settings' }]);
+  assert.deepEqual(['F1', 'F2', 'F3', 'F6'].map(k => at(k).arg), ['power', 'band', 'filter', 'mode']);
+  for (const k of ['7', '.', ',']) assert.deepEqual(at(k), { act: 'pad' });
+  assert.equal(at('7', { field: true }), null, 'a field keeps its digits');
+  assert.equal(at('7', { shown: 'band' }), null, 'another sheet is not turned into the pad');
+  assert.equal(at('Enter'), null); assert.deepEqual(at('Enter', { shown: 'pad' }), { act: 'pad' });
+  assert.deepEqual(at('Escape', { shown: 'band', field: true }), { act: 'close' });
+  assert.deepEqual(at('Escape', { home: false }), { act: 'home' }); assert.equal(at('Escape'), null);
+  for (const c of [{ shown: 'band' }, { home: false }]) assert.equal(at('Escape', Object.assign({ keyed: true }, c)), null, 'while it transmits Escape only stops that');
+  const bar = ['a', 'b', 'c'];
+  assert.deepEqual([K.barStep(bar, 'c', 1), K.barStep(bar, 'a', -1), K.barStep(bar, 'x', 1), K.barStep(bar, 'x', -1)], ['a', 'c', 'a', 'c']);
+});

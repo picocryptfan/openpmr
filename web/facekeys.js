@@ -88,7 +88,28 @@
   // 7096000 -> "7.096"; the last three figures only when they aren't 0
   const mhz = hz => { const s = (hz / 1e6).toFixed(6); return s.endsWith('000') ? s.slice(0, -3) : s; };
 
-  const api = { KEYS, ORDER, HEAD, FACES, ELSEWHERE, keysFor, why, BANDS, bandAt, HEARS, typed, press, mhz };
+  // --- the keyboard, off a phone ---
+  // F1 PA, F3 BW and F6 MODE are the radio's own USB keyboard's; F9 and F10 open Settings
+  const F_KEYS = { F1: 'power', F2: 'band', F3: 'filter', F6: 'mode' };
+  /* What a key of the keyboard does, or null to leave it to the field, the dial or the page.
+     c: { field, shown, keyed, home } (the focus is in a field, the sheet that is open, transmitting, on the Radio page) */
+  function keyAction(key, c) {
+    if (key === 'F9' || key === 'F10') return { act: 'settings' };
+    if (key === 'Escape' && c.shown && !c.keyed) return { act: 'close' };   // while it transmits Escape stops that, and nothing else
+    if (c.field) return null;
+    if (/^[0-9.,]$/.test(key) || (c.shown === 'pad' && /^(Enter|Backspace|Delete)$/.test(key))) return c.shown && c.shown !== 'pad' ? null : { act: 'pad' };
+    if (F_KEYS[key]) return { act: 'key', arg: F_KEYS[key] };
+    if (key === '[' || key === ']') return { act: 'step', arg: key === ']' ? 1 : -1 };
+    if (key === 'Escape' && !c.keyed && !c.home) return { act: 'home' };
+    return null;
+  }
+  // [ and ]: the page before or after this one in the bar, round and round; from a page that isn't in it, its first or last
+  function barStep(addrs, at, way) {
+    const i = addrs.indexOf(at);
+    return i < 0 ? addrs[way > 0 ? 0 : addrs.length - 1] : addrs[(i + way + addrs.length) % addrs.length];
+  }
+
+  const api = { keyAction, barStep, KEYS, ORDER, HEAD, FACES, ELSEWHERE, keysFor, why, BANDS, bandAt, HEARS, typed, press, mhz };
   root.PmrFaceKeys = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

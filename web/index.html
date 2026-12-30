@@ -58,10 +58,6 @@ select, input { background: var(--paper); border: 1px solid var(--line); border-
 .remote-list .row { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
 #status { color: var(--muted); font-size: 0.9rem; min-height: 1.5em; margin: var(--s2) 0 0; }
 .dial { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s5); margin: var(--s5) 0 var(--s4); }
-#freq { font: 600 clamp(2rem, 9vw, 3.5rem)/1.1 var(--mono); font-variant-numeric: tabular-nums; color: var(--accent);
-  background: none; border: 0; border-bottom: 2px solid transparent; padding: 0; width: 10.5ch; min-height: 0; border-radius: 0; }
-#freq:focus { border-bottom-color: var(--accent); outline: none; }
-#freq:disabled { opacity: 1; cursor: default; }
 .unit { color: var(--muted); }
 #txfreq { color: var(--muted); font: 0.95rem var(--mono); }
 .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--s3); }
@@ -93,7 +89,6 @@ label.button-like { max-width: 100%; } label.button-like input { min-width: 0; m
 #strip .dial { margin: 0; display: grid; grid-template-columns: auto auto; column-gap: var(--s2); align-items: baseline; align-self: center; }
 #strip #txfreq { grid-column: 1 / -1; font-size: 0.75rem; }   /* a split's TX frequency under the dial, so the row stays one row */
 #strip #txfreq:empty { display: none; }
-#strip #freq { font-size: 1.75rem; }
 #strip .unit { font-size: 0.875rem; }
 #strip .tune { display: flex; gap: var(--s1); align-items: end; }
 #strip .tune button { flex: none; width: 2.5rem; min-height: 2.25rem; padding: 0; font: 600 1.125rem var(--mono); }
@@ -103,18 +98,9 @@ label.button-like { max-width: 100%; } label.button-like input { min-width: 0; m
 #vfo-row[hidden] { display: none; }
 #vfo-row > * { grid-column: span 2; }
 #vfo-row > .lab { grid-column: span 3; }
-#vfo-row > .sheet-hint { grid-column: 1 / -1; }
 #vfo-row button { min-height: 2.75rem; padding: 0 var(--s2); }
 #vfo-row button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 650; }
-#mode-why { margin: 0; align-self: center; max-width: 15rem; font-size: 0.8125rem; color: var(--muted); }
-#mode-why:empty { display: none; }
-.strip-meters { display: flex; gap: var(--s2); }
-.strip-meters .m { display: flex; flex-direction: column; }
-.strip-meters .m > span { font-size: 0.75rem; color: var(--muted); }
-.strip-meters b { font: 400 0.875rem var(--mono); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.strip-meters meter { height: 4px; }
 #strip.tx .m.sig { display: none; }
-#strip.tx .strip-meters b { font-weight: 650; }
 #dash .ptt-row { flex: 1 1 11rem; margin: 0; flex-wrap: nowrap; gap: var(--s2); }
 #dash #ptt { flex: 1 1 7rem; min-height: 3.25rem; font-size: 1rem; }
 #dash #ptt-why { flex: 1 1 4rem; font-size: 0.75rem; line-height: 1.3; max-height: 3.9em; overflow-y: auto; }
@@ -129,25 +115,12 @@ body.held #operator-text { display: none; }
 @media (max-width: 40rem) {
   #strip { align-items: center; gap: var(--s1) var(--s2); padding: var(--s2) var(--s3); box-shadow: inset 0 1px 0 var(--line); }
   #strip .dial { order: 1; flex: 1 1 7rem; min-width: 0; }
-  #strip #freq { font-size: 1.375rem; width: 100%; }
   #strip .dial .unit, #strip #txfreq:empty { display: none; }
   #strip .tune { order: 2; }
   #strip .tune button { min-height: 2.5rem; }
-  .strip-meters { order: 3; gap: var(--s2); }
-  .strip-meters .m.more, .strip-meters .m.fwd, .strip-meters meter { display: none; }
   #strip.tx .m.fwd { display: flex; }
-  #strip .sheet-btns { order: 4; flex: 1 1 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); }
-  #strip .sheet-btns button { min-height: 2.5rem; padding: 0 var(--s2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #dash .ptt-row { order: 5; flex: 1 1 100%; }
   #dash #ptt { flex: 1 1 60%; min-height: 3rem; }
-  #strip .sheet { display: none; position: absolute; left: 0; right: 0; bottom: 100%; z-index: 1; flex-direction: column; align-items: stretch;
-    gap: var(--s3); max-height: 60dvh; overflow-y: auto; padding: var(--s3) var(--s4) var(--s4); background: var(--panel);
-    border: 1px solid var(--line); border-bottom: 0; border-radius: 8px 8px 0 0; box-shadow: 0 -4px 12px rgb(0 0 0 / 0.2); }
-  #strip .sheet.open { display: flex; }
-  #strip .sheet-head { display: block; margin: 0; font-weight: 650; }
-  #strip .sheet-hint { display: block; margin: 0; font-size: 0.875rem; color: var(--muted); }
-  #strip .sheet .lab { font-size: 0.875rem; }
-  #strip .sheet .lab select, #strip .sheet .lab input, #strip .sheet #power { width: 100%; min-height: 44px; }
 }
 details { margin: var(--s5) 0; border-top: 1px solid var(--line); padding-top: var(--s3); }
 summary { cursor: pointer; font-weight: 600; }
@@ -259,20 +232,12 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 main.shell { max-width: none; margin: 0; padding: 0; display: grid; height: 100vh; height: 100dvh;
   grid-template-columns: 13rem minmax(0, 1fr) minmax(18rem, 36%); grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas: "strip strip strip" "side col scope"; }
-.side { grid-area: side; min-height: 0; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: var(--s3) 0; }
-.side header { padding: 0 var(--s4) var(--s3); }
-.side, .col, .scope-col { position: relative; }   /* what a column holds stays inside it, scrolled with it */
+ .col, .scope-col { position: relative; }   /* what a column holds stays inside it, scrolled with it */
 .col { grid-area: col; min-width: 0; min-height: 0; overflow-y: auto; padding: 0 var(--s5) var(--s6); }
 .scope-col { grid-area: scope; min-width: 0; min-height: 0; overflow-y: auto; }
 .view { min-width: 0; overflow-x: auto; padding-top: var(--s4); }
 .view > section > h2:first-child { font-size: 1.125rem; }
 .view-empty { color: var(--muted); }
-.nav-list h3 { font-size: 0.9375rem; font-weight: 600; margin: var(--s3) var(--s4) var(--s1); }
-.nav-list a { color: inherit; text-decoration: none; }
-.nav-list h3 a[aria-current] { color: var(--accent); }
-.nav-list .items a { display: block; padding: var(--s1) var(--s4) var(--s1) var(--s5); font-size: 0.9375rem; }
-.nav-list .items a[aria-current] { background: var(--paper); border-left: 4px solid var(--accent); padding-left: calc(var(--s5) - 4px); font-weight: 600; }
-.nav-list a:hover { text-decoration: underline; }
 .subtabs, .bar { display: none; }
 @media (max-width: 64rem) {
   .scope-col { border-left: 0; border-bottom: 1px solid var(--line); }
@@ -281,9 +246,6 @@ main.shell { max-width: none; margin: 0; padding: 0; display: grid; height: 100v
   :root { --bar-h: calc(3.25rem + 1px); }   /* the bar's height, fixed so the strip above it never waits on a measure */
   main.shell, body[data-view] main.shell { height: calc(100vh - var(--bar-h)); height: calc(100dvh - var(--bar-h));
     }
-  .side { grid-row: auto; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); padding: var(--s2) 0; }
-  .side header { padding: 0 var(--s3); border-bottom: 0; }
-  .nav-list { display: none; }
   .scope-col { padding: var(--s2) var(--s3) 0; }
   body[data-scope="off"] .scope-col { display: none; }
   .scope-col #spectrum { height: min(4rem, 8vh); }
@@ -329,8 +291,6 @@ main.shell { max-width: none; margin: 0; padding: 0; display: grid; height: 100v
   #dash #ptt-why { flex: 1 1 0; }
   #strip .dial { flex: 1 1 min(7rem, 28.72vw); }
   #strip .tune button { width: min(2.5rem, 10.26vw); font-size: min(1.125rem, 4.62vw); }
-  .strip-meters .m > span { font-size: min(0.75rem, 3.08vw); }
-  .strip-meters b { font-size: min(0.8125rem, 3.34vw); }
 }
 /* dash-frame: the dashboard's frame (docs/app-dashboard.md § 1, § 8 job 1). Off a phone a bar runs across the top:
    the dashboards, Menu (it shows or hides the side list until dash-menu brings the menu), the link line, UTC, and Hold to
@@ -338,85 +298,37 @@ main.shell { max-width: none; margin: 0; padding: 0; display: grid; height: 100v
    portrait puts the scope across the width above the side list and the view. The page never scrolls: each column
    scrolls inside its box. With touch (pointer: coarse) every button, field and link in a list is at least 44 px. Under
    40rem the bar folds away (display: contents) and Hold to transmit keeps its row under the strip, as on the phone. */
-:root { --side-w: 13rem; --side-n: 12rem; }
-body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 @media (min-width: 40.0625rem) {
-  body[data-side="off"] .side { display: none; }
   .dash { grid-area: dash; align-items: center; gap: var(--s2); min-width: 0; padding: var(--s1) var(--s3);
     background: var(--panel); border-bottom: 1px solid var(--line); }
   .dash-tabs { min-width: 0; overflow-x: auto; }
-  .dash-tabs a, #dash-menu {
+  .dash-tabs a {
     text-decoration: none; white-space: nowrap; }
   .dash-tabs a:hover { background: var(--paper); }
-  .dash-state { font-size: 0.875rem; color: var(--muted); }
-  #dash-link { min-width: 0; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #dash-utc { white-space: nowrap; }
   #dash .ptt-row { flex: 0 1 24rem; flex-wrap: nowrap; gap: var(--s2); flex-direction: row-reverse; }
   #dash #ptt { flex: none; min-height: 44px; font-size: 1rem; white-space: nowrap; }
   #dash #ptt-why { flex: 1 1 0; min-width: 0; }
-}
-@media (min-width: 40.0625rem) and (max-width: 60rem) {
-  .dash-name, #dash-link { display: none; }
 }
 /* dash-screen: the virtual screen (docs/app-dashboard.md § 2, § 8 job 2; web/screen.js). Off a phone the strip is the
    screen's top: the status line, the dial by digit and the S-meter, then the VFO, step and split; the scope under it is
    the screen's lower part, one box with it, its spectrum and waterfall sized to that box (2 to 3). The sheets open as
    popups under the status line. Under 40rem none of this shows (.scr) and the phone's strip is as it was. */
-.scr { display: none; }
 @media (min-width: 40.0625rem) {
-  .scr { display: flex; }
   .scope-col { flex-direction: column; overflow: hidden; margin: 0 var(--s2) var(--s2); padding: 0; border: 1px solid var(--line); border-radius: 0 0 10px 10px; }
   .scope-col .scope { flex: 1 1 0; min-height: 0; display: grid; border-radius: 0; }
   .scope-col #spectrum, .scope-col #waterfall { height: 100%; min-height: 0; }
   .scope-col .wf-wrap { min-height: 0; }
   .scope-col .scale { padding: 2px var(--s3); border-top: 1px solid var(--line); }
-  .scr-status { flex-wrap: wrap; align-items: center; margin: 0 calc(-1 * var(--s3)); }
-  .scr-status button, .scr-sub button { background: none; border: 0; min-height: 2rem; padding: var(--s1) var(--s2); font: 600 0.875rem var(--sans); color: var(--ink); }
-  .scr-status button:hover, .scr-sub button:hover { background: var(--paper); }
-  .scr-status .md { color: var(--accent); }
-  .scr-status .end { margin-left: auto; color: var(--muted); font: 0.875rem var(--mono); padding: 0 var(--s2); white-space: nowrap; }
   #strip .dial { order: 1; display: block; flex: 0 1 auto; min-width: 0; }
-  #strip .dial > .unit, #strip #freq { display: none; }
-  #strip .dial.typing #freq { display: block; width: 12ch; font: 600 2rem var(--mono); }
-  #strip .dial.typing #dial { display: none; }
+  #strip .dial > .unit { display: none; }
   #strip #txfreq { font: 0.8125rem var(--mono); color: var(--muted); }
-  #dial { align-items: baseline; cursor: ns-resize;
-    touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; }
-  #dial .s { font-size: 0.55em; color: var(--muted); }
-  #dial .d.sel { box-shadow: inset 0 -3px 0 var(--accent); }
-  #dial .unit { font: 1rem var(--sans); color: var(--muted); margin-left: var(--s2); }
-  #dial:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  #dial[aria-disabled="true"] { cursor: default; }
-  .scr-meter { max-width: 28rem; flex-direction: column; }
-  .sm-scale { position: relative; height: 1.1rem; font: 0.75rem var(--mono); color: var(--muted); }
-  .sm-scale span { position: absolute; transform: translateX(-50%); }
-  .sm-scale span:last-child { transform: translateX(-100%); }
-  .sm-track { position: relative; border: 1px solid var(--line); }
-  .sm-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
-  .sm-s9 { position: absolute; top: -3px; bottom: -3px; left: 60%; width: 2px; background: var(--ink); }
-  .sm-read { display: flex; justify-content: space-between; font: 0.875rem var(--mono); margin-top: 2px; }
-  .sm-tx { display: none; gap: var(--s4); font: 0.875rem var(--sans); color: var(--muted); }
-  .sm-tx b { display: block; color: var(--ink); font: 650 1.375rem var(--mono); }
-  #strip.tx .sm-rx { display: none; }
-  #strip.tx .sm-tx { display: flex; }
-  .scr-sub { flex-wrap: wrap; font: 0.9375rem var(--mono); color: var(--muted); }
-  .scr-sub b { color: var(--ink); font-weight: 600; }
-  .scr-sub button { font: inherit; color: inherit; border: 1px solid var(--line); }
-  #strip .sheet-btns, .strip-meters { display: none; }
-  #strip .sheet {
-    min-width: 16rem; max-width: calc(100% - 2 * var(--s2));
-    }
-}
-@media (min-width: 40.0625rem) and (pointer: coarse) {
-  .scr-status button, .scr-sub button { min-height: 44px; }
 }
 @media (min-width: 40.0625rem) and (pointer: coarse) {
   button, select, input:not([type=checkbox], [type=radio]), label.button-like, summary { min-height: 44px; }
   button, select { min-width: 44px; }
   #set-tree select.choice { min-height: 44px; }   /* over the 40 px above, which outweighs the plain select rule */
-  #strip .lab select, #strip .lab input, #strip .tune button, #strip #freq, body.held #ctl button { min-height: 44px; }
+  #strip .lab select, #strip .lab input, #strip .tune button, body.held #ctl button { min-height: 44px; }
   #strip .tune button { width: 44px; }
-  .nav-list h3 a, .nav-list .items a { display: flex; align-items: center; min-height: 44px; }
   summary { align-content: center; }
   label.button-like { display: inline-flex; align-items: center; }
   .view label.button-like, #channels .button-like { min-height: 44px; box-sizing: border-box; }   /* #channels: its own rule's 40 px outranks .view's */
@@ -435,32 +347,12 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
    the group's other views are in its tabs. Under 40rem nothing here applies: the phone shell stays. */
 @media (min-width: 40.0625rem) {
   #dash { position: relative; z-index: 7; }
-  .menu-pop { width: min(44rem, calc(100vw - 2 * var(--s3)));
-    max-height: calc(100vh - 5rem); display: flex; flex-direction: column; gap: var(--s2);
-    padding: var(--s3); color: var(--ink); border: 2px solid var(--accent); border-radius: 6px; box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); }
-  .menu-head { margin: 0; padding-bottom: var(--s1); font-weight: 650; border-bottom: 1px solid var(--line); }
-  .menu-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
-  .menu-tile { position: relative; min-height: 3.5rem; display: flex; align-items: center; justify-content: center; padding: var(--s2); text-align: center; white-space: normal; }
-  .menu-tile .n { position: absolute; top: 2px; left: 6px; font: 600 0.75rem var(--mono); color: var(--muted); }
-  .menu-tile[aria-current] { box-shadow: inset 0 -3px 0 var(--accent); font-weight: 650; }
-  .menu-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .menu-foot { display: flex; flex-wrap: wrap; gap: var(--s2); }
-  .menu-keys { margin: 0; font-size: 0.8125rem; color: var(--muted); }
-  #strip .sheet-btns { display: flex; }
-  #strip .sheet-btns button { min-height: 2.25rem; white-space: nowrap; }
-  #strip .sheet { display: none; position: absolute; left: 50%; transform: translateX(-50%); z-index: 2; width: min(24rem, calc(100vw - 2 * var(--s3)));
-    flex-direction: column; align-items: stretch; gap: var(--s3); padding: var(--s3) var(--s4); background: var(--panel);
-    border: 2px solid var(--accent); border-radius: 6px; box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); }
-  #strip .sheet.open { display: flex; }
-  #strip .sheet-head { display: block; margin: 0; font-weight: 650; }
-  #strip .sheet-hint { display: block; margin: 0; font-size: 0.875rem; color: var(--muted); }
-  #strip .sheet .lab select, #strip .sheet .lab input, #strip .sheet #power { width: 100%; }
   .subtabs { display: flex; gap: var(--s3); overflow-x: auto; margin: var(--s3) 0 0; border-bottom: 1px solid var(--line); }
   .subtabs a { flex: 0 0 auto; display: flex; align-items: center; color: inherit; text-decoration: none; font-size: 0.9375rem; border-bottom: 3px solid transparent; }
   .subtabs a[aria-current] { border-bottom-color: var(--accent); font-weight: 650; }
 }
 @media (min-width: 40.0625rem) and (pointer: coarse) {
-  .subtabs a, #strip .sheet-btns button { min-height: 44px; }
+  .subtabs a { min-height: 44px; }
   .subtabs a { min-width: 44px; justify-content: center; }
 }
 /* dash-panel: the front panel around the screen (docs/app-dashboard.md § 2, § 8 job 3; face.js, settings-ui.js). Off a
@@ -468,36 +360,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
    landscape, the knob with the right block, and side by side under the screen in portrait and in a landscape window
    under 64rem. Keys with no link id are dashed; PTT is in the transmit colour. Under 40rem none of this shows: the Front
    panel view keeps its keys, as before. */
-#face { display: none; }
 @media (min-width: 40.0625rem) {
-  #face { --key: clamp(2.75rem, min(6.5vh, 3.4vw), 4.5rem); }
-  body:is([data-view="operate/receive"], [data-view="operate/panel"]):not([data-page="on"]) #face { display: contents; }
-  #face-l, #face-r { display: flex; align-items: center; gap: var(--s3); min-height: 0; padding: var(--s2); }
-  #face-l { grid-area: keysl; }
-  #face-r { grid-area: keysr; }
-  #face-l:empty, #face-r:empty { display: none; }
-  #face .pn-group { display: grid; grid-template-columns: repeat(var(--cols, 3), var(--key)); grid-auto-rows: var(--key); gap: var(--s2); }
-  #face .pn-row { display: contents; }
-  #face button { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; min-height: 0; padding: 0;
-    font: 650 0.875rem/1.1 var(--sans); white-space: nowrap; }
-  #face button .pn-cap { font: 400 0.6875rem/1.1 var(--sans); color: var(--muted); }
-  #face button.pn-digit { font: 600 1.125rem var(--mono); }
-  #face button.pn-none { cursor: help; }
-  #face button.pn-ptt.on { background: var(--tx); color: var(--paper); }
-  #face .pn-knob { display: flex; flex-direction: column; align-items: center; gap: var(--s1); width: calc(var(--key) * 2 + var(--s2)); }
-  #face .pn-ring { --turn: 0deg; width: calc(var(--key) * 2); aspect-ratio: 1; box-sizing: border-box; padding: 14%; border-radius: 50%; border: 2px solid var(--line);
-    background: repeating-conic-gradient(var(--panel) 0 4deg, var(--line) 4deg 6deg); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
-  #face .pn-ring:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  #face .pn-ring > button { position: relative; width: 100%; height: 100%; font-size: 0; }
-  #face .pn-ring > button::after { content: ""; position: absolute; left: 50%; top: 50%; width: 22%; aspect-ratio: 1; border-radius: 50%; background: var(--paper);
-    box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.3); transform: translate(-50%, -50%) rotate(var(--turn)) translateY(-150%); }
-  #face .pn-knobcap { margin: 0; font-size: 0.8125rem; color: var(--muted); text-align: center; }
-  #face-why { margin: 0; max-height: 3.9em; overflow: hidden; font-size: 0.75rem; line-height: 1.3; color: var(--muted); text-align: center; }
-  #pn-turn { display: none; }
-}
-@media (min-width: 40.0625rem) and (max-width: 64rem) and (orientation: landscape), (min-width: 40.0625rem) and (orientation: portrait) {
-  #face { --key: clamp(2.75rem, min(5vh, 6vw), 4rem); }
-  #face-l, #face-r { padding: var(--s2) 0; }
 }
 /* dash-ft8: the FT8 and FT4 dashboard (docs/app-dashboard.md § 4, docs/design/app-dashboard/ft8.html), after WSJT-X's
    main window: a radio line, Band activity, RX frequency, Send, and an audio waterfall from 0 to 3000 Hz. Off a phone
@@ -752,48 +615,50 @@ body { font-weight: 500; }
 button, select, input, .button-like, .notice, kbd, .cw-rx, textarea { border-radius: 0 !important; }
 .frame { --paper: var(--sheet); --panel: var(--field); --muted: var(--ink2); --line: var(--rule); --accent: var(--fill); --accent-ink: var(--on-fill); background: var(--frame); color: var(--ink); }
 .scope { background: var(--field) !important; }
-.dash-top { grid-area: dash; display: flex; align-items: stretch; min-width: 0; font-family: var(--semi); }
-.dash-top > span { display: flex; align-items: center; gap: var(--s3); padding: 0 var(--s3); min-width: 0; margin: 0; }
-.dash-name { font: 600 1.125rem/1.1 var(--semi); white-space: nowrap; flex: 1 1 auto; }
-.dash-name small { font: 500 0.875rem var(--semi); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; }
-.dash-state > * { font: 600 1.25rem var(--semi); white-space: nowrap; }
-#dash-bat:not(:empty) { padding-right: var(--s3); border-right: 1px solid var(--rule); }
-#dash #dash-utc { font: 500 0.9375rem var(--semi); color: var(--ink2); }
 main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nums; }
 .ptt-row #ptt { border: 2px solid var(--key-edge); background: var(--key); color: var(--on-key); font: 600 1.375rem var(--semi); }
 .ptt-row #ptt:disabled { opacity: 1; background: var(--tray); color: var(--off); border-color: var(--rule); }
 .ptt-row #ptt.on { background: var(--alarm); border-color: var(--alarm); color: #FFFFFF; }
 #strip.tx { box-shadow: inset 0 -6px 0 var(--alarm) !important; }
+#dial { align-items: baseline; cursor: ns-resize;
+  touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; }
+#dial .s { font-size: 0.55em; color: var(--muted); }
+#dial .d.sel { box-shadow: inset 0 -3px 0 var(--accent); }
+#dial .unit { font: 1rem var(--sans); color: var(--muted); margin-left: var(--s2); }
+#dial:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#dial[aria-disabled="true"] { cursor: default; }
+.sm-scale { position: relative; height: 1.1rem; font: 0.75rem var(--mono); color: var(--muted); }
+.sm-scale span { position: absolute; transform: translateX(-50%); }
+.sm-scale span:last-child { transform: translateX(-100%); }
+.sm-track { position: relative; border: 1px solid var(--line); }
+.sm-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; }
+.sm-s9 { position: absolute; top: -3px; bottom: -3px; left: 60%; width: 2px; background: var(--ink); }
+.sm-read { display: flex; justify-content: space-between; font: 0.875rem var(--mono); margin-top: 2px; }
+.sm-tx { display: none; gap: var(--s4); font: 0.875rem var(--sans); color: var(--muted); }
+.sm-tx b { display: block; color: var(--ink); font: 650 1.375rem var(--mono); }
+#strip.tx .sm-rx { display: none; }
+#strip.tx .sm-tx { display: flex; }
 .sm-track { background: var(--tray) !important; } .sm-fill { background: var(--ink) !important; }
 .tape { position: relative; height: 3rem; background: var(--sheet); border: solid var(--edge); border-width: 1px 0; font-family: "Barlow Semi Condensed", system-ui, sans-serif; }
 .tape canvas { display: block; width: 100%; height: 100%; cursor: ew-resize; touch-action: none; }
 .tape button { position: absolute; top: 0; bottom: 0; min-height: 0; width: 5rem; padding: 0; border: 0; background: var(--field); font: 600 0.9375rem var(--semi); white-space: nowrap; }
 .tape .t-down { left: 0; border-right: 1px solid var(--rule); } .tape .t-up { right: 0; border-left: 1px solid var(--rule); }
 .tape .t-back { background: var(--fill); color: var(--on-fill); } .tape .t-back[data-side=left] { left: 5rem; } .tape .t-back[data-side=right] { right: 5rem; }
-:root[data-held] #app .dash-top { display: none; }
 #app :is(#ft8-f, #ft8-rmode, #ft8-meter, #js8-f, #js8-rmode, #js8-meter, #txt-f, #txt-rmode, #txt-meter, #cwd-f, #cwd-rmode, #cwd-meter, #pic-f, #pic-rmode, #pic-meter) { display: none; }   /* the band says it on every page */
 .bar, .bar a { background: var(--sheet); font-family: var(--semi); font-weight: 600; }
 .bar a[aria-current] { background: var(--fill); color: var(--on-fill); }
 @media (min-width: 40.0625rem) {
-  main#app.shell { position: relative; height: 100vh; height: 100dvh; grid-template: "dash dash dash" 3.25rem "strip strip ptt" auto "side col col" minmax(0, 1fr) "foot foot foot" 3.5rem / var(--side-w) minmax(0, 1fr) 13rem; }
+  main#app.shell { position: relative; height: 100vh; height: 100dvh; }
   #app #dash { display: contents; }
-  #app .side { grid-row: auto; } #app .scope-col { display: none; }   /* the radio's own views show it, below */
+ #app .scope-col { display: none; }   /* the radio's own views show it, below */
   .dash-foot { grid-area: foot; position: relative; z-index: 7; display: flex; align-items: stretch; min-width: 0; border-top: 1px solid var(--rule); }
   #app .dash-tabs { display: flex; flex: 1 1 auto; gap: 0; }
-  #app .dash-foot :is(a, #dash-menu, #dash-look) { flex: 1 1 auto; min-width: 52px; min-height: 0; padding: 0 var(--s2); border: 0; border-right: 1px solid var(--rule); border-radius: 0; background: none; box-shadow: none; color: var(--ink); font: 600 1.125rem var(--semi); }
-  #app .dash-foot #dash-look, #app .dash-foot #dash-menu { flex: 0 1 6rem; }
-  #app .dash-foot :is(a[aria-current], #dash-menu[aria-expanded="true"]) { background: var(--fill); color: var(--on-fill); }
-  #dash .menu-pop { position: absolute; grid-row: 3 / -2; grid-column: 1 / -1; top: auto; bottom: var(--s2); right: var(--s2); left: auto; transform: none; z-index: 8; max-height: calc(100% - 2 * var(--s2)); overflow-y: auto; background: var(--field); font-family: var(--sans); }   /* the page's room, between the band and the bar: the transmit key is never covered */
-  #app #strip .sheet { top: calc(100% + 1px); max-height: calc(100dvh - 15rem); overflow-y: auto; }
+  #app .dash-foot :is(a) { flex: 1 1 auto; min-width: 52px; min-height: 0; padding: 0 var(--s2); border: 0; border-right: 1px solid var(--rule); border-radius: 0; background: none; box-shadow: none; color: var(--ink); font: 600 1.125rem var(--semi); }
+  #app .dash-foot :is(a[aria-current]) { background: var(--fill); color: var(--on-fill); }
   #app #strip, body[data-view] #app #strip { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 0; margin: 0; padding: 0; min-height: 6.25rem; background: var(--sheet); border: 0; border-radius: 0; border-bottom: 1px solid var(--edge); box-shadow: none; }
   #app #strip > * { align-self: center; }
   #app #strip .dial { padding: 0 var(--s4); } #app #dial { font: 600 clamp(2.5rem, 5.2vw, 4.25rem)/1 var(--tall); }
-  #app .scr-status { order: 5; flex: 0 0 auto; gap: 0; margin: 0; padding: 0; border: 0; } #app :is(#st-mode, #st-vfo, #st-filter, #st-pa, #st-bat) { display: none; }
   #app #strip .tune { order: 2; gap: var(--s2); padding-right: var(--s3); }
-  #app #strip .sheet-btns { order: 3; align-self: stretch; gap: 0; }
-  #app #strip .sheet-btns button { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; height: auto; min-width: 5.5rem; padding: 0 var(--s3); border: 0; border-left: 1px solid var(--rule); background: none; font: 600 1.375rem var(--semi); }
-  #app #strip .sheet-btns button:is(#sb-mode, #sb-power, #sb-filter, #sb-rx) { flex-shrink: 0; } #sb-mode::before { content: "Mode"; } #sb-filter::before { content: "Filter"; } #sb-power::before { content: "Power"; }
-  #app #strip .sheet-btns button::before { font: 500 0.875rem var(--semi); color: var(--ink2); }
   #app #smeter { order: 4; flex: 1 1 10rem; min-width: 8rem; padding: 0 var(--s4); border: 0; border-left: 1px solid var(--rule); background: none; }
   .sm-track { height: 1.375rem !important; border-radius: 0 !important; -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(100% / 30 - 2px), transparent 0 calc(100% / 30)); mask: repeating-linear-gradient(90deg, #000 0 calc(100% / 30 - 2px), transparent 0 calc(100% / 30)); }
   body[data-view="operate/receive"] #app #strip .tune { display: none; }   /* the tape's ends are the same keys */
@@ -804,43 +669,28 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
   body.held #app #ctl { margin: 0; padding: 2px var(--s3); font-size: 0.875rem; } body.held #app #ctl .notice p { flex: 0 1 auto; }
   #app #secure { margin: 0; padding: 2px 0; font-size: 0.875rem; } #app .subtabs { margin-top: 0; } #app .subtabs a { min-height: 44px; }
   #app .view { padding-top: var(--s2); }
-  #app .scr-sub { order: 7; flex: 0 0 auto; flex-direction: column; align-items: flex-start; gap: 0; padding: 0 var(--s3); font-size: 0.875rem; }
   #app .ptt-row { grid-area: ptt; position: relative; display: block; min-width: 0; margin: 0; border-bottom: 1px solid var(--edge); }
   #app .ptt-row #ptt { width: 100%; height: 100%; min-width: 0; padding: 0 var(--s2) 1rem; }
   #app .ptt-row #ptt-why { position: absolute; left: 2px; right: 2px; bottom: 4px; padding: 0 var(--s2); max-height: 2.6em; overflow: hidden; text-align: center; font: 500 0.8125rem/1.3 var(--semi); color: var(--on-key); pointer-events: none; }
   #app .ptt-row #ptt:disabled + #ptt-why { color: var(--off); } #app .ptt-row #ptt.on + #ptt-why { color: #FFFFFF; }
-  body:is([data-view="operate/receive"], [data-view="operate/panel"]) main#app.shell { grid-template: "dash dash dash dash" 3.25rem "strip strip strip ptt" auto "side keysl scope keysr" minmax(0, 1fr) "side keysl col keysr" minmax(8rem, 11.5rem) "foot foot foot foot" 3.5rem / var(--side-w) 13rem minmax(0, 1fr) 13rem; }
   body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app .scope-col { display: flex; margin: 0; padding: 0; border: 0; border-radius: 0; }
   #app .scope-col .scope { grid-template-rows: minmax(0, 1fr) 3rem minmax(0, 2fr); }
-  body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app #face-l, body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app #face-r { flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 0; padding: 0; overflow-y: auto; border: solid var(--rule); border-width: 0 1px; }
-  body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app #face .pn-group { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(3.25rem, 3.75rem); gap: 1px; }
-  #app #face button { border: 0; border-radius: 0; background: var(--field); color: var(--ink); font-family: var(--semi); font-weight: 600; } #app #face button.pn-ptt.on { background: var(--alarm); color: #FFFFFF; }
-  body[data-view="operate/receive"] #app #face .pn-knob { width: 100%; }   /* the tape turns the dial here; the knob's own press stays, as a key */
-  body[data-view="operate/receive"] #app #face .pn-ring { width: 100%; aspect-ratio: auto; padding: 0; border: 0; border-radius: 0; background: none; }
-  body[data-view="operate/receive"] #app #face .pn-ring > button { min-height: 3.25rem; border-radius: 0; font-size: 1rem; } body[data-view="operate/receive"] #app #face .pn-ring > button::after { display: none; }
 }
 @media (min-width: 40.0625rem) and (max-width: 64rem) {
   #app #strip, body[data-view] #app #strip { flex-wrap: wrap; row-gap: var(--s2); padding: var(--s2) 0; }
-  #app #strip :is(#st-nr, #st-nb, .scr-status, .scr-sub:not(.split)), body[data-view] #app #strip .scr-sub:not(.split) { display: none; }   /* Radio's keys have them; the band is as tall on every page */
-  #app #strip .sheet-btns { min-height: 3.25rem; } #app .dash-foot :is(a, #dash-menu, #dash-look) { font-size: 1rem; padding: 0 var(--s1); }
+ #app .dash-foot :is(a) { font-size: 1rem; padding: 0 var(--s1); }
 }
 @media (min-width: 40.0625rem) and (max-width: 64rem) and (orientation: landscape) {
   #app #strip, body[data-view] #app #strip { flex-wrap: nowrap; padding: 0; } #app #strip .tune { display: none; }   /* the digits of the dial still turn */
 }
 @media (min-width: 40.0625rem) and (max-width: 64rem) and (orientation: portrait) { #app #strip, body[data-view] #app #strip { height: 9.75rem; } }
 @media (min-width: 40.0625rem) and (orientation: portrait) {
-  body:is([data-view="operate/receive"], [data-view="operate/panel"]) main#app.shell { grid-template: "dash dash dash dash" 3.25rem "strip strip strip ptt" auto "side scope scope scope" minmax(0, 3fr) "side keysl col keysr" minmax(0, 2fr) "foot foot foot foot" 3.5rem / var(--side-w) 13rem minmax(0, 1fr) 13rem; }
-  body:is([data-view="operate/receive"], [data-view="operate/panel"]) #app #face { display: contents; }
 }
 @media (max-width: 40rem) {
   main#app.shell, body[data-view] main#app.shell { grid-template: "dash" 3rem "side" auto "strip" auto "scope" auto "col" minmax(0, 1fr) "ptt" auto / minmax(0, 1fr); }
-  body[data-side="off"]:not([data-view="radio/connection"]) #app .side { display: none; }
-  #app .dash-top, #app .dash-top > :is(.dash-name, .dash-state) { display: flex; } #app .dash-top > .dash-state { flex-wrap: wrap; height: 3rem; row-gap: 3rem; overflow: hidden; }   /* large text: what has no room is left out */
     /* an older rule hid the whole strip on a phone, all but the transmit key */
-  #app #dash { display: contents; } .dash-name small { display: none; }
-  #app #strip .sheet { top: 100%; bottom: auto; border-width: 0 0 1px; border-radius: 0; box-shadow: 0 6px 12px rgb(0 0 0 / 0.25); }
-  #app #strip #freq { color: var(--ink); font-family: var(--tall); font-size: min(2.25rem, 9vw); min-width: 0; }
-  #app :is(.txt-modes, .m-tabs, .js8-tabs, .cp-tabs) { flex-wrap: wrap; } #app #strip .sheet-btns #sb-power { padding-inline: 2px; font-family: var(--semi); }
+  #app #dash { display: contents; } 
+  #app :is(.txt-modes, .m-tabs, .js8-tabs, .cp-tabs) { flex-wrap: wrap; } 
   /* inside another program: no band on top, and the TX lock's key beside the transmit key, on every page */
   :root[data-held] main#app.shell, :root[data-held] body[data-view] main#app.shell { grid-template-rows: 0 auto auto auto minmax(0, 1fr) auto; }
   :root[data-held] #app #dash .ptt-row, :root[data-held] #app .ptt-row { gap: 8px; } :root[data-held] #app .ptt-row #ptt { flex: 1 1 0; min-width: 0; }
@@ -914,7 +764,7 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
 #app .js8-quick { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; padding: 1px; background: var(--rule); } #app .js8-quick button { border: 0; padding: 0 2px; font-size: 0.9375rem; }
 .js8-go > #js8-tx { flex: 1 1 8rem; }
 #app .m-send .ft8-note, #app .m-send .js8-note { font: 500 0.875rem/1.3 var(--semi); }
-.ic { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } #app .dash-foot :is(a, #dash-menu) { display: flex; align-items: center; justify-content: center; gap: var(--s2); } @media (max-width: 72rem) { .dash-foot a .ic, .dash-foot #dash-menu .ic { display: none; } }
+.ic { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } #app .dash-foot :is(a) { display: flex; align-items: center; justify-content: center; gap: var(--s2); } @media (max-width: 72rem) { .dash-foot a .ic { display: none; } }
 #strip > .slot { display: none; } #ft8 .m-set input[type=number] { width: 5rem; }
 body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8"] #app #strip #js8-slot { display: flex; }
 @media (min-width: 40.0625rem) {
@@ -933,7 +783,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   #app #cwd, #app #pic { padding: var(--s2) 0 0; } #app #cwd > :not(.wfs), #app #pic > :not(.wfs) { margin-left: var(--s3); margin-right: var(--s3); } #app :is(#cwd, #pic, #txt) > .wfs { height: var(--strip); }
   #app #cwd { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto minmax(0, 1fr) auto; } #app #cwd > :is(.cp-state, .cwd-main, .wfs) { grid-column: 1 / -1; } #app #cwd > .cp-rline { grid-column: 2; grid-row: 1; border: 0; background: none; }
   #app #cwd > .cp-tabs { grid-column: 1; grid-row: 1; } #app .cwd-main > .cp-pane { margin: 0; border-radius: 0; }
-  body:is([data-view="digital/ft8"], [data-view="digital/js8"]) #app #strip :is(.tune, #st-nr, #st-nb, .scr-status, .scr-sub:not(.split)) { display: none; }
+  body:is([data-view="digital/ft8"], [data-view="digital/js8"]) #app #strip :is(.tune) { display: none; }
   body:is([data-view="digital/ft8"], [data-view="digital/js8"]) #app #smeter { order: 5; }
   #app #strip > .slot { order: 4; align-self: stretch; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-width: 7rem; padding: 0 var(--s3); border-left: 1px solid var(--rule); font: 500 0.875rem var(--semi); color: var(--ink2); }
   #strip > .slot > :last-child { order: 1; font: 600 1.375rem/1.15 var(--semi); color: var(--ink); } #strip > .slot > .t { order: 2; width: 5.5rem; } #strip > .slot.tx > * { color: var(--alarm); }
@@ -942,7 +792,6 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 }
 @media (max-width: 64rem) { .ft8-act :is(.m-cols, .dec) { grid-template-columns: 4.1em 2.1em 0 2.8em minmax(0, 1fr) 5em 0; } .ft8-act :is(.m-cols, .dec) > :is(:nth-child(3), :nth-child(7)) { overflow: hidden; } #app .js8-quick { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 40rem) {
-  #sb-power[aria-label*="Step"]::before { content: "Power "; }   /* no head over the key here */
   body.held:not(.ctl-open) #app #ctl { display: none; }
   body:is([data-view="digital/ft8"], [data-view="digital/js8"]) #app .scope-col { display: none; }   /* the mode's own waterfall takes its place, over the list */
   #app #ft8:not([hidden]), #app #js8:not([hidden]) { display: flex; flex-direction: column; } #app :is(#ft8, #js8) > h2 { display: none; } #app :is(#ft8, #js8) > .wfs { order: -1; flex: none; border: 1px solid var(--rule); }
@@ -951,8 +800,6 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   .ft8-act :is(.m-cols, .dec) { grid-template-columns: 3.9em 2em minmax(0, 1fr) auto; gap: 6px; } .ft8-act :is(.m-cols, .dec) > :is(:nth-child(3), :nth-child(4), :nth-child(7)) { display: none; }
   .js8-heard :is(.m-cols, .hrow) { grid-template-columns: minmax(0, 1fr) 2.2em 2.9em 4.8em 3em; } .js8-heard :is(.m-cols, .hrow) > :nth-child(5) { display: none; }
   #strip > .slot { order: 20; flex: 1 1 100%; grid-column: 1 / -1; align-items: center; gap: var(--s2); font: 500 0.875rem var(--semi); }
-  #app #dash #dash-utc { display: none; } #app .dash-top > span { padding: 0 var(--s2); } .dash-state > * { font-size: 1.0625rem; }
-  .dash-top #tx-lock { flex: none; max-width: 8em; }   /* its longest words take two lines before they push it and the battery off the screen */
   .bar a { flex-direction: column; gap: 1px; font-size: 0.8125rem; } .m-notes { display: block; } #app .js8-quick { grid-template-columns: repeat(3, minmax(0, 1fr)); } .js8-say { grid-template-columns: minmax(0, 1fr) 6rem; } .js8-say textarea { grid-column: 1 / -1; order: -1; }
 }
 :is(#dash-ctl, #tx-lock) { align-self: stretch; margin: 0; padding: 0 var(--s3); min-height: 44px; border: solid var(--rule); border-width: 0 1px; background: none; color: var(--ink); font: 600 0.9375rem var(--semi); white-space: nowrap; } #tx-lock { white-space: normal; line-height: 1.1; } #dash-ctl[aria-expanded=true] { background: var(--fill); color: var(--on-fill); } body:not(.held) #dash-ctl { display: none; }
@@ -966,7 +813,6 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 :root[data-held][data-look=day][data-colour$=orange], :root[data-held][data-look=day][data-colour$=orange] .frame { --orange: #8F4C06; }
 :root[data-held][data-colour$=orange] #app button.main { background: var(--tray); color: var(--orange); border: 2px solid var(--orange); }
 :root[data-held][data-colour$=orange] #app :is([aria-current], [aria-expanded=true], [aria-pressed=true]) { box-shadow: inset 0 -3px 0 var(--orange); }
-:root[data-held] #app #dash-look { display: none; }
 :root[data-held] #app #strip.tx { box-shadow: inset 0 -6px 0 var(--ink) !important; }
 :root[data-held] #app .ptt-row { padding-left: 8px; background: var(--frame); } :root[data-held] #app .ptt-row #ptt.on { background: var(--ink); border-color: var(--ink); color: var(--sheet); } :root[data-held] #app .ptt-row #ptt.on + #ptt-why { color: var(--sheet); }
 @media (min-width: 40.0625rem) {
@@ -974,12 +820,11 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   :root[data-held] body:is([data-view="operate/receive"], [data-view="operate/panel"]) main#app.shell { grid-template-rows: 0 auto minmax(0, 1fr) minmax(8rem, 11rem) 4.3125rem; }
   :root[data-held] #app .scope-col .scope { grid-template-rows: minmax(0, 1fr) 3.25rem minmax(0, 2fr); } :root[data-held] .tape { height: 3.25rem; }
   :root[data-held] #app :is(button, select, summary, .button-like, nav a, .dash-foot a):not(.dec, .hrow, .pn-group *, .pad *, .wf-marks *) { min-height: 52px; }
-  :root[data-held] #app :is(.dash-foot, .dash-tabs, .subtabs, .m-tabs, .m-tray, .ft8-acts, .ft8-msgs, .js8-quick, .js8-go, .cp-tabs, .cp-row, .row, .sheet-btns, .menu-grid, .nav-list, .pn-ring, .tune, .scr-sub) { gap: 8px; }
-  :root[data-held] #app .dash-foot { padding: 8px; } :root[data-held] #app .dash-foot :is(a, #dash-menu, #dash-ctl, #tx-lock) { border: 1px solid var(--rule); } :root[data-held] #app .dash-foot #dash-ctl { flex: 0 1 auto; }
-  :root[data-held] #app #strip { min-height: 6rem; } :root[data-held] #app #strip .scr-sub { flex-direction: row; align-items: center; }
-  :root[data-held] #app #strip :is(.sheet-btns, .scr-sub, .scr-status, .tune) { gap: 8px; } :root[data-held] #app .view:not(:has(> #ft8, > #js8)) :is(button, select, summary, .button-like):not(.wf-key, .pn-group *, .pad *) { margin: 4px; }
+  :root[data-held] #app :is(.dash-foot, .dash-tabs, .subtabs, .m-tabs, .m-tray, .ft8-acts, .ft8-msgs, .js8-quick, .js8-go, .cp-tabs, .row, .tune) { gap: 8px; }
+  :root[data-held] #app .dash-foot { padding: 8px; } :root[data-held] #app .dash-foot :is(a, #dash-ctl, #tx-lock) { border: 1px solid var(--rule); } :root[data-held] #app .dash-foot #dash-ctl { flex: 0 1 auto; }
+  :root[data-held] #app #strip { min-height: 6rem; } 
+  :root[data-held] #app #strip :is( .tune) { gap: 8px; } :root[data-held] #app .view:not(:has(> #ft8, > #js8)) :is(button, select, summary, .button-like):not(.wf-key, .pn-group *, .pad *) { margin: 4px; }
   :root[data-held] #app .view :is(input, textarea) { scroll-margin-top: 4rem; }
-  :root[data-held] #app #strip .sheet-btns { padding: 8px 0; } :root[data-held] #app #strip .sheet-btns button { border: 1px solid var(--rule); }
   :root[data-held] #app .m-tray { row-gap: 8px; padding-block: 0; }
   /* FT8's tools in one row, so that the list shows five messages: the count without its tail, and a lower waterfall */
   :root[data-held] #app #ft8-count { flex-basis: 4.5rem; } :root[data-held] #ft8-count > span { display: none; } :root[data-held]:not([data-strip=tall]) { --strip: 5.125rem; }
@@ -1000,15 +845,13 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 }
 @media (min-width: 40.0625rem) {
   /* a radio with no front panel here: the screen takes the columns' room */
-  body[data-face=off]:is([data-view="operate/receive"], [data-view="operate/panel"]) main#app.shell { grid-template: "dash dash dash" 3.25rem "strip strip ptt" auto "side scope scope" minmax(0, 1fr) "side col col" minmax(8rem, 11.5rem) "foot foot foot" 3.5rem / var(--side-w) minmax(0, 1fr) 13rem; }
   #app #strip .dial { flex: 0 0 auto; }   /* the keys beside it never stand on MHz */
 }
 /* a narrow window: the band's parts closer together, and what has no room is left out, never on the transmit key */
 @media (min-width: 40.0625rem) and (max-width: 60rem) {
-  #app #strip .dial { padding: 0 var(--s2); } #app #strip .sheet-btns button { min-width: 0; padding: 0 var(--s2); font-size: 1.125rem; }
+  #app #strip .dial { padding: 0 var(--s2); } 
   #app #smeter { min-width: 6rem; padding: 0 var(--s2); } #app #strip > .slot { min-width: 0; padding: 0 var(--s2); }
 }
-@media (min-width: 64.0625rem) and (max-width: 76rem) { :root:not(.in-dash) #app #strip :is(.scr-status, .scr-sub:not(.split)) { display: none; } }   /* Radio's keys have them */
 @media (min-width: 40.0625rem) and (max-width: 52rem) and (orientation: landscape) { #app #strip #smeter { display: none; } }
 @media (min-width: 40.0625rem) and (max-width: 48rem) and (orientation: landscape) { #app #strip .unit { display: none; } }
 @media (min-width: 40.0625rem) and (max-width: 44rem) and (orientation: landscape) { body[data-view] #app #strip > .slot { display: none !important; } }
@@ -1018,8 +861,8 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
    everything that sends or writes, files in and out, dark or light. On this computer's cable (.dash-whole) all
    of it is there: the lists with :not(.dash-whole) are for listening and tuning alone. */
 .in-dash :is(#connect, #demo, #disconnect), :root.in-dash:not(.dash-whole) #ptt:not(.on) { display: none !important; }
-:root:not(.in-dash) #sb-rx, .in-dash body:not([data-view="operate/receive"]) #sb-rx { display: none !important; } .dash-only { display: none; } .in-dash p.dash-only { display: block; }
-.in-dash :is(.side, .menu-foot, #face, .scr-status, #look-held, #gh-access, body[data-view="operate/receive"] #nav-tabs) { display: none !important; }
+ .dash-only { display: none; } .in-dash p.dash-only { display: block; }
+.in-dash :is( #look-held, #gh-access, body[data-view="operate/receive"] #nav-tabs) { display: none !important; }
 :root.in-dash:not(.dash-whole) :is(.no-dash, #txt-rline, #txt-macros, #kbd-form, #kbd > p, #nbems > :not(h2, #nbems-partial, #nbems-got), #olivia-form, #olivia > p, #hell-tx, #cw-form, #cw > p, #cw-side,
   .picd-send, #pn-turn, #js8-ask) { display: none !important; }
 .in-dash :is(p:has(> #sat-fetch), #sat-fetched, #upd-stick, p:has(> #fw-github), p:has(> label > #fwn-on)) { display: none !important; }
@@ -1045,14 +888,11 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   :root.in-dash[data-look] body[data-view="operate/receive"] main#app.shell { grid-template: "dash dash dash" 0 "strip strip ptt" auto "scope scope scope" minmax(15rem, 1fr) "col col col" minmax(0, auto) "foot foot foot" 4.3125rem / 0 minmax(0, 1fr) auto; }
   :root.in-dash[data-look] body[data-view="operate/panel"] main#app.shell { grid-template: "dash dash dash" 0 "strip strip ptt" auto "col col col" minmax(0, 1fr) "foot foot foot" 4.3125rem / 0 minmax(0, 1fr) auto; }
   .in-dash body[data-view="operate/panel"] #app .scope-col { display: none; } .in-dash #app #pn-keys button { min-height: 3.25rem; min-width: 3.25rem; }
-  .in-dash body[data-view="operate/receive"].rx-open #app .view { display: flex; flex-wrap: wrap; gap: 0 var(--s4); padding-top: 0; } .in-dash body[data-view="operate/receive"] #app .view > section { flex: 1 1 24rem; min-width: 0; margin: 0; }
+ .in-dash body[data-view="operate/receive"] #app .view > section { flex: 1 1 24rem; min-width: 0; margin: 0; }
   .in-dash body[data-view="operate/receive"] #app .col { max-height: 45dvh; padding-block: 0; overflow-y: auto; }
-  .in-dash body[data-view="operate/receive"]:not(.rx-open) #app .view { display: none; }
+  .in-dash body[data-view="operate/receive"] #app .view { display: none; }
   .in-dash body[data-view="operate/receive"] #app .scope-col .scope { grid-template-rows: minmax(4rem, 1fr) 3.25rem minmax(0, 3fr); }
-  .in-dash body[data-view="operate/receive"] #app #strip #sb-rx { display: flex; } #sb-rx::before { content: "Receive"; }
-  #app #strip .sheet-btns #sb-rx[aria-expanded=true] { background: var(--fill); color: var(--on-fill); } #app #strip .sheet-btns #sb-rx[aria-expanded=true]::before { color: inherit; }
-  .in-dash #app #sb-power:disabled { opacity: 1; color: var(--ink); }   /* a reading here, not a key */
-  .in-dash #app :is(.txt-pane, .cp-pane) { border: 0; border-radius: 0; background: none; } .in-dash #app #strip #smeter { max-width: none; } :root[data-held]:not(.dash-whole) #app #strip .scr-sub:not(.split) > span { display: none; }   /* which VFO is no choice here; a split is said */
+  .in-dash #app :is(.txt-pane, .cp-pane) { border: 0; border-radius: 0; background: none; } .in-dash #app #strip #smeter { max-width: none; } 
   :root.in-dash[data-look] #app #ft8:not([hidden]) { grid-template-columns: minmax(0, 1.5fr) minmax(18rem, 1fr); } .in-dash #app .m-tabs button:disabled { display: none; }   /* no Send box beside the list */
   :root.in-dash:not(.dash-whole) #app #txt { grid-template-rows: auto auto auto minmax(0, 1fr) auto auto; } .in-dash #app .txt-state { padding: 0 var(--s3); } .in-dash #app #kbd-clear { align-self: flex-start; } :root.in-dash:not(.dash-whole) #app .cwd-main { grid-template-columns: minmax(0, 1fr); }
   /* on the cable, where the page sends too: what is typed and the keys that send it stand in sight, the rest of a box scrolls */
@@ -1075,7 +915,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 }
 /* a narrow window there: the keys at the foot as wide as their words, FT8's and JS8's two halves alike, their tools in one row */
 @media (min-width: 40.0625rem) and (max-width: 60rem) {
-  :root[data-held] #app .dash-foot #dash-menu { flex: 0 0 4.5rem; } :root[data-held] #app .dash-foot :is(#dash-ctl, #tx-lock) { flex: 0 0 5.25rem; padding: 0 2px; white-space: normal; line-height: 1.1; }
+ :root[data-held] #app .dash-foot :is(#dash-ctl, #tx-lock) { flex: 0 0 5.25rem; padding: 0 2px; white-space: normal; line-height: 1.1; }
   :root[data-held] #app .dash-tabs a { flex: 1 0 auto; min-width: 48px; padding: 0 2px; }
   :root.in-dash[data-look] #app :is(#ft8, #js8):not([hidden]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .dash-whole #app #ft8 .m-tray { flex-wrap: nowrap; padding: 0 var(--s2); } .dash-whole #app #ft8 .m-tray :is(button, select) { padding-left: var(--s1); } .dash-whole #app #ft8 .m-tray button { padding-right: var(--s1); } .dash-whole #app #ft8 .m-tray select { min-width: 0; }
@@ -1089,7 +929,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 /* The page's face (facekeys-ui.js), the same in our own app and in Dashboard's tab. Off a phone: the head, 88 px; the
    picture with the radio's keys at its right; the bar, 64 px. Settings cover the picture and the keys. It comes after the
    older rules of the frame and stands over them: F is a part of each of its selectors that outweighs theirs. */
-#fk, #fk-head, #fk-vol, #fk-sheet, #fk-beside, #fk-say, #fk-state, #fk-ctl, #fk-picture, #set-head, #set-list { display: none; }
+#fk, #fk-head, #fk-vol, #fk-sheet, #fk-beside, #fk-say, #fk-state, #fk-picture, #set-head, #set-list { display: none; }
   :is(#fk, #fk-head, #fk-body .fk-grid) button { min-width: 0; min-height: 48px; border: 1px solid var(--rule); border-radius: 2px; background: var(--field); color: var(--ink); font-family: var(--semi); }
   :is(#app, #F#F#F) :is(#fk, #fk-head, .fk-grid) button { min-height: 48px; margin: 0; box-sizing: border-box; }
   :is(#fk, #fk-head) button { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 1px; padding: 0 6px 0 9px; text-align: left; touch-action: manipulation; }
@@ -1102,7 +942,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   #fk-beside:not([hidden]) { grid-area: scope; display: block; z-index: 7; touch-action: none; }
   #fk-sheet:not([hidden]) { grid-area: scope; display: flex; flex-direction: column; justify-self: end; width: min(400px, 100%); min-height: 0; z-index: 8; border-left: 1px solid var(--edge); background: var(--sheet); box-shadow: 0 0 16px rgb(0 0 0 / 0.25); }
   .fk-head, body[data-set="on"] #set-head { display: flex; flex: none; align-items: center; justify-content: space-between; height: 51px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--rule); font: 600 20px var(--semi); }
-  :is(.fk-head, #set-head) button { min-width: 84px; min-height: 40px; border: 1px solid var(--rule); border-radius: 2px; background: var(--field); font: 600 17px var(--semi); }
+  :is(.fk-head, #set-head) button { min-width: 84px; min-height: 44px; border: 1px solid var(--rule); border-radius: 2px; background: var(--field); font: 600 17px var(--semi); }
   :is(#app, #F#F#F) #fk-body { display: block; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px; font-family: var(--semi); }
   :is(#app, #F#F#F) #fk-body :is(button, select, summary, input:not([type=checkbox], [type=radio])) { min-height: 48px; }
   #fk-body h3 { margin: 14px 0 6px; font: 600 17px var(--semi); } :is(#app, #F#F#F) #fk-body > button { width: 100%; min-height: 48px; margin: 8px 0 0; }
@@ -1114,18 +954,25 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   #set-list :is(a, button) { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 2px; background: none; color: var(--ink); text-align: left; text-decoration: none; font: 600 17px var(--semi); } #set-list a[aria-current] { background: var(--fill); color: var(--on-fill); }
   #set-list button { margin-top: 8px; border: 1px solid var(--rule); background: var(--field); }
   #fk-say:not([hidden]) { position: absolute; left: 12px; bottom: 76px; display: block; z-index: 9; margin: 0; padding: 8px 12px; max-width: 28rem; border-radius: 2px; background: var(--fill); color: var(--on-fill); font: 600 16px/1.3 var(--semi); }
+#app > h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }   /* for a screen reader */
+#ptt-why.idle { display: none !important; }   /* the control key says that */
+#link-keys { display: none; gap: 8px; margin: 0; padding: 12px; } #link-keys button { min-height: 44px; }
+:root:not(.in-dash) body:is([data-side="on"], [data-view="radio/connection"]) #link-keys { display: flex; flex-wrap: wrap; }
 /* A phone: the same keys, sheet and pad. Band, Mode, Filter and Power stand under the frequency on every page, and on Radio
    a fifth, Keys, opens all of them; a sheet lies over the page down to Hold to transmit, which stays in reach. */
 /* The phone's key for all the others: elsewhere they stand on the page */
 :is(#app, #F#F#F) #fk-head #fk-all { display: none; } @media (max-width: 40rem) { body[data-view="operate/receive"] :is(#app, #F#F#F) #fk-head #fk-all { display: flex; } }
 input[type=file]::file-selector-button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 2px; min-height: 32px; padding: 0 var(--s2); margin-right: var(--s2); }   /* the file fields' own key, dressed as ours */
 @media (max-width: 40rem) {
-  :is(#app, #F#F#F) #strip :is(.sheet-btns, .sheet) { display: none; }
   #fk-head { order: 4; flex: 1 1 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
   :is(#app, #F#F#F) #fk-head button { padding: 0 4px 0 7px; }
   :is(#app, #F#F#F) :is(button, select, input:not([type=checkbox], [type=radio], [type=range]), .subtabs a, .button-like):not(#wf-marks *) { min-height: 44px; }   /* a finger's size: under this width there is only a finger */
-  #strip #freq { pointer-events: none; }   /* a tap opens the pad */
   :is(#app, #F#F#F) #strip .tune button { width: 44px; min-height: 44px; }
+  :is(#app, #F#F#F) #strip .dial { flex: 0 0 auto; padding: 0; } :is(#app, #F#F#F) #strip #dial { font-size: min(2.25rem, 9.2vw); } #strip #dial .unit { display: none; }
+  :is(#app, #F#F#F) #strip #smeter { order: 3; flex: 1 1 5rem; min-width: 0; margin: 0; padding: 0; border: 0; } #smeter .sm-scale { display: none; } #smeter .sm-track { height: 14px !important; } #smeter .sm-tx { gap: 8px; font-size: 0.75rem; } #smeter .sm-tx b { font-size: 1rem; }
+  #fk-state { order: 0; flex: 1 1 100%; display: flex; justify-content: space-between; font: 600 14px/1.3 var(--semi); } #fk-state p { display: flex; gap: 6px; margin: 0; } #fk-state p[hidden] { display: none; } #fk-state span { color: var(--ink2); } #fk-state #fk-air { color: var(--live); } #fk-state #fk-air.tx { color: var(--alarm-ink); }
+  #dash .ptt-row #ptt { flex: 1 1 8rem; min-width: 0; padding: 0 6px; }
+  #dash .ptt-row :is(#dash-ctl, #tx-lock) { flex: 0 0 5.5rem; padding: 0 4px; border: 1px solid var(--rule); white-space: normal; font-size: 0.875rem; }
   #fk[data-lent] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 50px; gap: 6px; }
   #fk-beside:not([hidden]) { position: fixed; inset: 0 0 var(--fk-foot, 0px); }
   #fk-sheet:not([hidden]) { position: fixed; left: 0; right: 0; bottom: var(--fk-foot, 0px); width: auto; justify-self: stretch; max-height: calc(100dvh - var(--fk-foot, 0px) - 3.5rem); border: 0; border-top: 1px solid var(--edge); }
@@ -1135,9 +982,9 @@ input[type=file]::file-selector-button { font: inherit; color: var(--ink); backg
   body[data-view="settings/list"] #app > .col, body[data-set="on"] #nav-tabs { display: none; }
 }
 @media (min-width: 40.0625rem) {
-  :root { --side-w: 0px; --side-n: 0px; --col: 25rem; }
+  :root { --col: 25rem; }
   body[data-view] :is(#app, #F#F#F).shell { grid-template: "strip strip ptt" 88px "col col col" minmax(0, 1fr) "foot foot foot" 64px / minmax(0, 1fr) 0 10.5rem; background: var(--sheet); }
-  :is(#app, #F#F#F) :is(.dash-top, .side, #dash-look, #dash-menu, #menu, #strip .sheet-btns, #strip .scr-status, #strip .scr-sub, #strip .sheet, .strip-meters, #face, #nav-tabs, .scale) { display: none; }
+  :is(#app, #F#F#F) :is( #nav-tabs, .scale) { display: none; }
   /* the head */
   body[data-view] :is(#app, #F#F#F) #strip { grid-area: strip; display: flex; align-items: center; height: 88px; min-height: 0; padding: 0 10px 0 14px; gap: 14px; border-bottom: 1px solid var(--edge); }
   body[data-view] :is(#app, #F#F#F) #strip .tune { display: contents; }
@@ -1156,10 +1003,9 @@ input[type=file]::file-selector-button { font: inherit; color: var(--ink); backg
   /* the bar */
   body[data-view] :is(#app, #F#F#F) .dash-foot { grid-area: foot; gap: 8px; padding: 7px 10px; height: 64px; border-top: 1px solid var(--edge); background: var(--sheet); }
   :is(#app, #F#F#F) .dash-foot .dash-tabs { gap: 8px; min-width: 0; }
-  :is(#app, #F#F#F) .dash-foot .dash-tabs a { flex: 1 1 0; min-width: 0; padding: 0 4px; border: 1px solid var(--rule); border-radius: 2px; background: var(--field); font: 600 18px var(--semi); justify-content: center; }
+  :is(#app, #F#F#F) .dash-foot .dash-tabs a { flex: 1 1 0; color: var(--ink); min-width: 0; padding: 0 4px; border: 1px solid var(--rule); border-radius: 2px; background: var(--field); font: 600 18px var(--semi); justify-content: center; }
   :is(#app, #F#F#F) .dash-foot .dash-tabs a[aria-current] { background: var(--fill); border-color: var(--fill); color: var(--on-fill); } :is(#app, #F#F#F) .dash-foot .ic { display: none; }
-  :is(#app, #F#F#F) .dash-foot #dash-ctl { display: none; }
-  #fk-ctl { display: block; flex: 0 0 116px; padding: 0 4px; border: 0; background: none; color: var(--ink2); font: 500 15px/1.2 var(--semi); }
+  :is(#app, #F#F#F) .dash-foot #dash-ctl { display: block; flex: 0 0 116px; order: 2; min-height: 0; padding: 0 4px; border: 0; background: none; color: var(--ink2); font: 500 15px/1.2 var(--semi); white-space: normal; }
   :is(#app, #F#F#F) .dash-foot #tx-lock:not([hidden]) { display: block; flex: 0 0 90px; min-height: 0; padding: 0 4px; border: 1px solid var(--rule); border-radius: 2px; background: var(--field); color: var(--ink); font: 600 15px/1.15 var(--semi); white-space: normal; }
   body[data-view] :is(#app, #F#F#F) > .col { grid-area: col; border: 0; }
   /* the Radio page */
@@ -1181,7 +1027,7 @@ input[type=file]::file-selector-button { font: inherit; color: var(--ink); backg
   body[data-view="operate/receive"] :is(#app, #F#F#F) .ptt-row #ptt-why:not(:empty) { position: absolute; left: auto; right: 100%; bottom: 8px; width: max-content; max-width: 24rem; margin-right: calc(var(--col) - 180px); padding: 6px 10px; background: var(--fill); color: var(--on-fill); z-index: 6; }
   .in-dash:not(.dash-whole) body[data-view="operate/receive"] #fk-vol { grid-column: vol / ptt; margin-right: 10px; }
   body[data-view="operate/receive"] #fk-say { grid-area: scope; bottom: 12px; }
-  #ptt-why.idle, :is(#app, #F#F#F) .tape :is(.t-down, .t-up) { display: none !important; }   /* the head has these two keys */
+  :is(#app, #F#F#F) .tape :is(.t-down, .t-up) { display: none !important; }   /* the head has these two keys */
   body:not([data-view="operate/receive"]) :is(#fk-beside, #fk-sheet):not([hidden]) { grid-area: col; }
   body[data-view="operate/receive"] #fk-picture { display: block; position: absolute; right: 0; top: 0; z-index: 2; min-height: 0; height: 100%; padding: 0 10px; border: 0; border-left: 1px solid var(--rule); border-radius: 0; background: var(--sheet); color: var(--ink2); font: 600 14px var(--semi); }
   /* Settings: the list at the left, the page at the right, over the picture and the keys */
@@ -1196,7 +1042,7 @@ input[type=file]::file-selector-button { font: inherit; color: var(--ink); backg
   body[data-view="operate/receive"] :is(#app, #F#F#F).shell { grid-template: "strip strip" 88px "scope scope" minmax(0, 1fr) "keys keys" auto "vol ptt" 71px "foot foot" 64px / minmax(0, 1fr) 194px; }
   body[data-view="operate/receive"] #fk { grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: 52px; align-content: start; border-top: 1px solid var(--edge); }
   body[data-view="operate/receive"] :is(#app, #F#F#F) .ptt-row #ptt-why:not(:empty) { margin-right: 0; }
-  :is(#app, #F#F#F) .dash-foot .dash-tabs a { font-size: 16px; } #fk-ctl { flex-basis: 84px; font-size: 14px; }
+  :is(#app, #F#F#F) .dash-foot .dash-tabs a { font-size: 16px; } :is(#app, #F#F#F) .dash-foot #dash-ctl { flex-basis: 84px; font-size: 14px; } 
   body[data-view] :is(#app, #F#F#F) #strip #smeter { flex: 1 1 6rem; margin-left: 0; }
   body:not([data-view="operate/receive"], [data-set="on"]) #fk-head { grid-template-columns: repeat(2, 62px); } #fk-head button:nth-child(n + 3) { display: none; }
   body:not([data-view="operate/receive"], [data-set="on"]) :is(#app, #F#F#F) #strip { flex-wrap: nowrap; padding: 0 8px; gap: 8px; } body:not([data-view="operate/receive"], [data-set="on"]) :is(#app, #F#F#F) #dial { font-size: 2.5rem; }
@@ -1208,43 +1054,25 @@ input[type=file]::file-selector-button { font: inherit; color: var(--ink); backg
 </head>
 <body>
 <main id="app" class="shell">
+<h1>OpenPMR</h1>
 <header id="dash" class="dash" aria-label="Dashboards and transmit">
-  <div class="dash-top frame">
-    <span class="dash-name">OpenPMR <small id="dash-link" aria-hidden="true"></small></span>
-    <button type="button" id="dash-ctl" aria-controls="ctl" aria-expanded="false" title="Give control back">You have control</button>
-    <button type="button" id="tx-lock" aria-pressed="false" title="On, the radio does not transmit at all" hidden>TX lock off</button>
-    <span class="dash-state"><span id="dash-bat"></span><b id="dash-local"></b><b id="dash-utc"></b></span>
-  </div>
-
   <div class="dash-foot frame">
   <nav id="dash-tabs" class="dash-tabs" aria-label="Dashboards"></nav>
-  <button type="button" id="dash-menu" aria-controls="menu" aria-expanded="false" aria-haspopup="dialog" title="Menu (F9)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/></svg>Menu</button>
-  <button type="button" id="fk-ctl" title="Ask for control, or give it back">Not connected</button>
-  <button type="button" id="dash-look" aria-label="Dark or Light" title="Dark or Light"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button>
+  <button type="button" id="tx-lock" aria-pressed="false" title="On, the radio does not transmit at all" hidden>TX lock off</button>
+  <button type="button" id="dash-ctl" aria-controls="ctl" aria-expanded="false" title="Ask for control, or give it back">Not connected</button>
   </div>
   <div class="ptt-row">
     <button id="ptt" disabled aria-pressed="false">Hold to transmit</button>
     <p id="ptt-why" role="status" aria-live="polite"></p>
   </div>
-  <div id="menu" class="menu-pop" role="dialog" aria-label="Menu" hidden>
-    <p class="menu-head">Menu</p>
-    <div id="menu-tiles" class="menu-tiles"></div>
-    <div id="menu-foot" class="menu-foot"></div>
-    <p class="menu-keys">1 to 9, a tap or Enter opens. Arrows move. Esc closes.</p>
-  </div>
 </header>
 <section id="strip" aria-label="Operating strip: frequency, mode and meters">
-  <div class="scr scr-status" role="group" aria-label="Status line: each item opens its controls">
-    <button type="button" class="sheet-btn md" id="st-mode" aria-controls="sheet-mode" aria-haspopup="true" title="Mode and sideband (MODE)">Mode</button><button type="button" class="sheet-btn" id="st-vfo" aria-controls="sheet-freq" aria-haspopup="true" title="Frequency and step">VFO A</button><button type="button" class="sheet-btn" id="st-filter" aria-controls="sheet-filter" aria-haspopup="true" title="Filter (BW)">Filter</button><button type="button" id="st-nr" title="Noise reduction: opens DSP">NR</button><button type="button" id="st-nb" title="Noise blanker: opens DSP">NB</button><button type="button" class="sheet-btn" id="st-pa" aria-controls="sheet-power" aria-haspopup="true" title="Power (PA)">PA</button><span class="end" id="st-bat" title="Battery"></span>
-  </div>
   <div class="dial">
-    <div id="dial" class="scr" role="spinbutton" tabindex="0" aria-label="Frequency: a tap picks a digit, the wheel or a drag over a digit tunes it, the arrows tune and pick, digits type a frequency"></div>
-    <input id="freq" value="--.---.---" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Frequency; type MHz or kHz and press Enter" disabled>
-    <span class="unit">MHz</span>
+    <div id="dial" role="spinbutton" tabindex="0" aria-label="Frequency: a tap opens the number pad, the wheel or a drag over a digit tunes it, the arrows tune and pick, digits type a frequency"></div>
     <span id="txfreq"></span>
   </div>
   <div class="tune"><button id="down" aria-label="Tune down one step" disabled>&minus;</button><button id="up" aria-label="Tune up one step" disabled>+</button></div>
-  <div id="smeter" class="scr scr-meter" role="meter" aria-label="Signal" aria-valuemin="0" aria-valuemax="100">
+  <div id="smeter" role="meter" aria-label="Signal" aria-valuemin="0" aria-valuemax="100">
     <div class="sm-rx"><div id="s-scale" class="sm-scale" aria-hidden="true"><span>1</span><span>3</span><span>5</span><span>7</span><span>9</span><span>+20</span><span>+40</span><span>+60</span></div>
     <div class="sm-track"><div id="s-fill" class="sm-fill"></div><div class="sm-s9"></div></div>
     <div class="sm-read"><b id="s-units">S&ndash;</b><span id="s-dbm">&ndash; dBm</span></div></div>
@@ -1254,62 +1082,21 @@ input[type=file]::file-selector-button { font: inherit; color: var(--ink); backg
   <div id="fk-state" role="group" aria-label="The radio now"><p><span id="fk-air">No radio</span><b id="fk-utc"></b></p><p hidden><span>Battery</span><b id="fk-bat"></b></p><p hidden><span>Power stage</span><b id="fk-pa"></b></p></div>
   <div class="slot ft8-slot" id="ft8-slot" role="group" aria-label="Time in this period"><span id="ft8-slot-p">Not decoding</span><span class="t" aria-hidden="true"><i id="ft8-slot-bar"></i></span><span id="ft8-slot-s"></span></div>
   <div class="slot js8-slot" id="js8-slot" role="group" aria-label="Time in this period"><span id="js8-slot-p">Not decoding</span><span class="t" aria-hidden="true"><i id="js8-slot-bar"></i></span><span id="js8-slot-s"></span></div>
-  <div class="scr scr-sub"><span>VFO <b id="sub-vfo">A</b></span><button type="button" class="sheet-btn" id="sub-step" aria-controls="sheet-freq" aria-haspopup="true">step</button><span>split <b id="sub-split">off</b></span></div>
-  <div id="sheet-freq" class="sheet" role="group" aria-label="Frequency and step">
-    <p class="sheet-head">Frequency</p>
-    <label class="lab">Step <select id="step">
-      <option value="10">10 Hz</option><option value="100">100 Hz</option><option value="1000" selected>1 kHz</option>
-      <option value="5000">5 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option></select></label>
-    <p class="sheet-hint">Type MHz or kHz in the dial and press Enter.</p>
-    <div id="vfo-row" role="group" aria-label="VFO, split, RIT and XIT" hidden>
-      <p class="sheet-hint" id="vfo-now"></p>
-      <button type="button" id="vfo-swap" title="Switch to the other VFO, as the radio's A/B key" disabled>A/B</button>
-      <button type="button" id="vfo-copy" title="Copy this VFO into the other, as the radio's A/B key held" disabled>A=B</button>
-      <button type="button" id="vfo-split" aria-pressed="false" title="Transmit on the other VFO, as the radio's SPLIT key" disabled>Split</button>
-      <label class="lab">RIT, Hz <input type="number" id="vfo-rit" min="-1200" max="1200" step="20" value="0" disabled></label>
-      <label class="lab">XIT, Hz <input type="number" id="vfo-xit" min="-1200" max="1200" step="20" value="0" disabled></label>
-      <p class="sheet-hint">RIT moves receive only, XIT moves transmit only. Setting one turns the other off.</p>
-    </div>
-  </div>
-  <div class="sheet-btns">
-    <button type="button" class="sheet-btn" id="sb-mode" aria-controls="sheet-mode" aria-expanded="false">Mode</button>
-    <button type="button" class="sheet-btn" id="sb-filter" aria-controls="sheet-filter" aria-expanded="false">Filter</button>
-    <button type="button" class="sheet-btn" id="sb-power" aria-controls="sheet-power" aria-expanded="false">Power</button>
-    <button type="button" id="sb-rx" aria-expanded="false" aria-label="Receive: volume, squelch and sound">Volume</button>
-  </div>
-  <div id="sheet-mode" class="sheet" role="group" aria-label="Mode and sideband">
-    <p class="sheet-head">Mode</p>
-    <label class="lab">Mode <select id="mode" disabled></select></label>
-    <label class="lab">Sideband <select id="sideband" disabled></select></label>
-    <p id="mode-why" role="status" aria-live="polite">Connect the radio, or Try the demo, to pick a mode.</p>
-  </div>
-  <div id="sheet-filter" class="sheet" role="group" aria-label="Filter">
-    <p class="sheet-head">Filter</p>
-    <label class="lab">Filter <select id="filter" disabled></select></label>
-  </div>
-  <div id="sheet-power" class="sheet" role="group" aria-label="Power">
-    <p class="sheet-head">Power</p>
-    <label class="lab"><span id="power-label">Power, W</span> <input id="power" type="number" min="0.1" max="20" step="0.5" disabled></label>
-    <p id="power-note" class="hint" role="status" hidden></p>
-    <p id="power-low" class="hint" role="status" hidden></p>
-  </div>
-  <div class="strip-meters" role="group" aria-label="Meters">
-    <div class="m sig"><span>Signal</span><b id="m-sig">&ndash;</b><meter id="m-bar" min="0" max="100" value="0" aria-label="Signal"></meter></div>
-    <div class="m fwd"><span>Forward</span><b id="m-fwd">&ndash;</b></div>
-    <div class="m swr"><span>SWR</span><b id="m-swr">&ndash;</b></div>
-    <div class="m more"><span>Battery</span><b id="m-bat">&ndash;</b></div>
-    <div class="m more"><span>PA</span><b id="m-pa">&ndash;</b></div>
-  </div>
 </section>
-<div class="side">
-<header>
-  <h1>OpenPMR</h1>
-  <button id="connect" class="main">Connect radio</button>
-  <button id="demo">Try the demo</button>
-  <button id="disconnect" hidden>Disconnect</button>
-  <button id="theme" title="Light or dark">Theme: auto</button>
-</header>
-<nav id="nav-list" class="nav-list" aria-label="Views"></nav>
+<!-- What the keys' sheets borrow while they are open (facekeys-ui.js) -->
+<div id="fk-store" hidden>
+  <label class="lab">Step <select id="step">
+    <option value="10">10 Hz</option><option value="100">100 Hz</option><option value="1000" selected>1 kHz</option>
+    <option value="5000">5 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option></select></label>
+  <div id="vfo-row" hidden>
+    <button type="button" id="vfo-swap" disabled>A/B</button><button type="button" id="vfo-copy" disabled>A=B</button><button type="button" id="vfo-split" aria-pressed="false" disabled>Split</button>
+    <label class="lab">RIT, Hz <input type="number" id="vfo-rit" min="-1200" max="1200" step="20" value="0" disabled></label>
+    <label class="lab">XIT, Hz <input type="number" id="vfo-xit" min="-1200" max="1200" step="20" value="0" disabled></label>
+  </div>
+  <select id="mode" aria-label="Mode" disabled></select><select id="sideband" aria-label="Sideband" disabled></select><select id="filter" aria-label="Filter" disabled></select>
+  <label class="lab"><span id="power-label">Power, W</span> <input id="power" type="number" min="0.1" max="20" step="0.5" disabled></label>
+  <p id="power-note" class="hint" role="status" hidden></p>
+  <p id="power-low" class="hint" role="status" hidden></p>
 </div>
 
 <section class="scope-col" aria-label="Spectrum and waterfall">
@@ -1327,9 +1114,13 @@ input[type=file]::file-selector-button { font: inherit; color: var(--ink); backg
 <p id="fk-say" role="status" aria-live="polite" hidden></p>
 <div id="set-head"><button type="button" id="set-back">Back</button><span id="set-name">Settings</span><button type="button" id="set-close">Close</button></div>
 <nav id="set-list" aria-label="Settings"></nav>
-<div id="face" role="group" aria-label="Front panel: the radio's keys around the screen"><div id="face-l"></div><div id="face-r"></div></div>
 
 <div class="col">
+<div class="row" id="link-keys">
+  <button id="connect" class="main">Connect radio</button>
+  <button id="demo">Try the demo</button>
+  <button id="disconnect" hidden>Disconnect</button>
+</div>
 <section id="remote-bar" class="notice" hidden aria-label="Other devices on this radio">
   <p id="remote-bar-text" role="status" aria-live="polite"></p>
   <div class="row"><button id="remote-seen" type="button" aria-label="Close the line about the stop" hidden>Close</button><button id="remote-cut" type="button">Cut them off</button></div>
@@ -2434,6 +2225,5 @@ input[type=file]::file-selector-button { font: inherit; color: var(--ink); backg
 <script src="nav.js"></script>
 <script src="facekeys.js"></script>
 <script src="facekeys-ui.js"></script>
-<script src="menu.js"></script>
 </body>
 </html>
