@@ -22,7 +22,7 @@ test('inside Dashboard no key or tile leads to a page that cannot work, and Sett
   assert.deepEqual([...N.AWAY].sort(), [...GONE].sort());
   for (const a of GONE) assert.equal(N.away(a), true, a);
   assert.deepEqual(Array.from(N.kept(N.BAR), t => t.addr),
-    ['operate/receive', 'digital/ft8', 'digital/js8', 'digital/keyboard', 'operate/cw', 'channels/channels', 'settings/app']);
+    ['operate/receive', 'digital/ft8', 'digital/js8', 'digital/keyboard', 'operate/cw', 'channels/channels', 'log/log', 'settings/app']);
   assert.deepEqual(Array.from(N.kept(M.TILES), t => t.name), ['FT8 and FT4', 'JS8', 'Text modes', 'CW', 'Channels', 'Log', 'Settings']);
 });
 

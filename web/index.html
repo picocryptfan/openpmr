@@ -1120,8 +1120,9 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   body[data-view="operate/receive"] :is(#app, #F#F#F) .scope-col .scope { flex: 1; height: 100%; grid-template-rows: 92px 44px minmax(0, 1fr); }
   body[data-view="operate/receive"] :is(#app, #F#F#F) > .col { grid-area: scope; align-self: start; z-index: 5; max-height: 60%; min-height: 0; padding: 0; overflow-y: auto; border: 0; background: var(--sheet); }
   body[data-view="operate/receive"] :is(#app, #F#F#F) > .col > .view { display: none; }
-  body[data-view="operate/receive"] #fk { grid-area: keys; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(48px, 1fr); gap: 6px; max-height: 410px; min-height: 0; padding: 8px 10px 0; overflow-y: auto; }
+  body[data-view="operate/receive"] #fk { grid-area: keys; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(48px, 1fr); gap: 6px; max-height: 410px; min-height: 0; padding: 7px 10px 0; overflow-y: auto; }
   :is(#fk, #fk-body .fk-grid) button { min-width: 0; min-height: 48px; border: 1px solid var(--rule); border-radius: 2px; background: var(--field); color: var(--ink); font-family: var(--semi); }
+  :is(#app, #F#F#F) :is(#fk, .fk-grid) button { min-height: 48px; margin: 0; box-sizing: border-box; }
   #fk button { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 1px; padding: 0 6px 0 9px; text-align: left; touch-action: manipulation; }
   #fk button span { font: 500 14px/1.15 var(--semi); color: var(--ink2); white-space: nowrap; } #fk button b { font: 600 18px/1.15 var(--semi); max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   #fk button.one { align-items: center; text-align: center; } #fk button.one span { font: 600 17px/1.1 var(--semi); color: var(--ink); white-space: normal; } #fk button.one b { display: none; }
@@ -1139,21 +1140,22 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   body[data-view] :is(#app, #F#F#F) .ptt-row #ptt { width: 100%; height: 100%; min-height: 0; padding: 0 4px; border-radius: 2px; font: 600 18px/1.1 var(--semi); }
   body[data-view="operate/receive"] :is(#app, #F#F#F) .ptt-row #ptt-why:not(:empty) { position: absolute; left: auto; right: 100%; bottom: 8px; width: max-content; max-width: 24rem; margin-right: calc(var(--col) - 180px); padding: 6px 10px; background: var(--fill); color: var(--on-fill); z-index: 6; }
   .in-dash:not(.dash-whole) body[data-view="operate/receive"] #fk-vol { grid-column: vol / ptt; margin-right: 10px; }
-  #fk-say:not([hidden]) { grid-area: scope; display: block; align-self: end; justify-self: start; z-index: 9; margin: 0 12px 12px; padding: 8px 12px; max-width: 28rem; border-radius: 2px; background: var(--fill); color: var(--on-fill); font: 600 16px/1.3 var(--semi); }
+  body[data-view="operate/receive"] #fk-say { grid-area: scope; bottom: 12px; }
+  #fk-say:not([hidden]) { position: absolute; left: 12px; bottom: 76px; display: block; z-index: 9; margin: 0; padding: 8px 12px; max-width: 28rem; border-radius: 2px; background: var(--fill); color: var(--on-fill); font: 600 16px/1.3 var(--semi); }
   #ptt-why.idle, :is(#app, #F#F#F) .tape :is(.t-down, .t-up) { display: none !important; }   /* the head has these two keys */
   /* the sheet, and what takes a touch beside it */
   #fk-beside:not([hidden]) { grid-area: scope; display: block; z-index: 7; touch-action: none; }
   #fk-sheet:not([hidden]) { grid-area: scope; display: flex; flex-direction: column; justify-self: end; width: min(400px, 100%); min-height: 0; z-index: 8; border-left: 1px solid var(--edge); background: var(--sheet); box-shadow: 0 0 16px rgb(0 0 0 / 0.25); }
   .fk-head, body[data-set="on"] #set-head { display: flex; flex: none; align-items: center; justify-content: space-between; height: 51px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--rule); font: 600 20px var(--semi); }
   :is(.fk-head, #set-head) button { min-width: 84px; min-height: 40px; border: 1px solid var(--rule); border-radius: 2px; background: var(--field); font: 600 17px var(--semi); }
-  :is(#app, #F#F#F) #fk-body { display: block; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px; font-family: var(--semi); }
+  :is(#app, #F#F#F) #fk-body { display: block; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px; font-family: var(--semi); }
   #fk-body h3 { margin: 14px 0 6px; font: 600 17px var(--semi); } #fk-body > button, #fk-body > .fk-grid ~ button { width: 100%; min-height: 48px; margin-top: 8px; }
-  #fk-body .fk-grid { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 8px; }
-  #fk-body .fk-grid button { min-height: 58px; padding: 4px; } #fk-body .fk-grid b { display: block; font: 600 19px/1.15 var(--semi); } #fk-body .fk-grid small { font: 500 14px/1.15 var(--semi); color: var(--ink2); }
+  #fk-body .fk-grid { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 7px; } #fk-body .fk-pad { gap: 6px; }
+  :is(#app, #F#F#F) #fk-body .fk-grid button { min-height: 58px; padding: 4px; } #fk-body .fk-grid b { display: block; font: 600 19px/1.15 var(--semi); } #fk-body .fk-grid small { font: 500 14px/1.15 var(--semi); color: var(--ink2); }
   #fk-body .fk-grid button[aria-pressed="true"], #fk-body .fk-grid button[aria-pressed="true"] small { background: var(--fill); color: var(--on-fill); }
   #fk-body .lab { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font: 500 16px var(--semi); } #fk-body .lab input { flex: 1; min-width: 0; min-height: 48px; font-size: 18px; } #fk-body .lab output { font-weight: 600; }
-  #fk-body .fk-typed { margin: 0 0 8px; min-height: 1.2em; font: 600 34px/1.2 var(--tall); text-align: right; } #fk-body .fk-go { background: var(--fill); color: var(--on-fill); font: 600 20px var(--semi); min-height: 54px; } #fk-body .fk-go[aria-disabled="true"] { opacity: 0.6; }
-  body[data-view="operate/receive"] #fk-picture { display: block; position: absolute; right: 0; top: 0; z-index: 2; min-height: 44px; height: 44px; padding: 0 10px; border: 0; border-left: 1px solid var(--rule); border-radius: 0; background: var(--sheet); color: var(--ink2); font: 600 14px var(--semi); }
+  #fk-body .fk-typed { margin: 0 0 4px; height: 36px; font: 600 32px/36px var(--tall); text-align: right; } #fk-body .fk-go { background: var(--fill); color: var(--on-fill); font: 600 20px var(--semi); height: 52px; margin-top: 6px; } #fk-body .fk-go[aria-disabled="true"] { opacity: 0.6; }
+  body[data-view="operate/receive"] #fk-picture { display: block; position: absolute; right: 0; top: 0; z-index: 2; min-height: 0; height: 100%; padding: 0 10px; border: 0; border-left: 1px solid var(--rule); border-radius: 0; background: var(--sheet); color: var(--ink2); font: 600 14px var(--semi); }
   /* Settings: the list at the left, the page at the right, over the picture and the keys */
   body[data-set="on"] :is(#app, #F#F#F).shell { grid-template: "strip strip strip" 88px "seth seth seth" 51px "setl col col" minmax(0, 1fr) "foot foot foot" 64px / 250px minmax(0, 1fr) 0; }
   body[data-set="on"] #set-head { grid-area: seth; }
@@ -1287,7 +1289,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   </div>
   <div class="scale"><span id="lo"></span><span id="span"></span><span id="hi"></span></div>
 </section>
-<section id="fk" aria-label="The radio's keys"></section>
+<div id="fk" role="group" aria-label="The radio's keys"></div>
 <div id="fk-vol"><button type="button" id="fk-sound" aria-haspopup="dialog" aria-controls="fk-sheet" title="Volume and sound">Volume</button></div>
 <div id="fk-beside" hidden></div>
 <div id="fk-sheet" role="dialog" aria-labelledby="fk-title" hidden><div class="fk-head"><span id="fk-title"></span><button type="button" id="fk-close">Close</button></div><div id="fk-body"></div></div>

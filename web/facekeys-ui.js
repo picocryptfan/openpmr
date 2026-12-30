@@ -48,7 +48,7 @@
     rit: () => V.view(st()).rit + ' Hz', xit: () => V.view(st()).xit + ' Hz',
     nr: () => onOff('dsp-nr'), nb: () => onOff('dsp-nb'), notch: () => ($('dsp-auto').checked ? ($('dsp-manual').checked ? 'Both' : 'Auto') : $('dsp-manual').checked ? 'Manual' : 'Off'),
     power: () => ($('power').value ? (/step/i.test($('power-label').textContent) ? 'Step ' + $('power').value : +$('power').value + ' W') : '-'),
-    tuner: () => ($('tun-t').dataset.t === 'tuning' ? 'Tuning' : onOff('tun-on')), outside: () => 'Tune',
+    tuner: () => ($('tun-t').dataset.t === 'tuning' ? 'Tuning' : onOff('tun-on')), outside: () => 'Tune', lock: () => '-',
   };
   const cap = t => t.charAt(0).toUpperCase() + t.slice(1), onOff = id => ($(id).checked ? 'On' : 'Off');
   const scanning = way => { const s = session(), f = s && s.scan; return f && f.state ? (way === 'up' ? 'Stop' : 'Skip') : ''; };
@@ -79,7 +79,7 @@
     for (const c of [...box.children]) if (c !== lock) c.remove();
     cells.clear();
     for (const k of list) {
-      if (k === 'lock') continue;
+      if (k === 'lock' && !now().away) continue;   // app.js's own key stands here; from away it is hidden, and a key that says why takes its place
       const v = el('b'), b = el('button', { type: 'button' }, el('span', { textContent: K.KEYS[k].name }), v);
       b.dataset.k = k; if (K.KEYS[k].does === 'sheet') { b.setAttribute('aria-haspopup', 'dialog'); b.setAttribute('aria-controls', 'fk-sheet'); }
       b.addEventListener('click', () => act(k));
@@ -205,7 +205,7 @@
   $('fk-picture').addEventListener('click', () => open(shown === 'picture' ? '' : 'picture'));
   $('set-close').addEventListener('click', () => { location.hash = '#' + N().HOME; });
   $('fk-ctl').addEventListener('click', () => $('dash-ctl').click());
-  const control = () => { const s = session(); put($('fk-ctl'), !s ? 'Not connected' : s.access === O.Access.CONTROL ? 'You have control' : 'Ask for control'); };
+  const control = () => { const s = session(); put($('fk-ctl'), !s ? 'Not connected' : s.access === O.Access.CONTROL ? $('dash-ctl').textContent : 'Ask for control'); };
   // The controls the keys mirror say when they change: one drawing a frame, however many did
   let due = false;
   const later = () => { if (!due) { due = true; requestAnimationFrame(() => { due = false; keep(); control(); draw(); }); } };
