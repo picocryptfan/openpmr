@@ -8,7 +8,7 @@
   const CALL_KEY = 'nbems-call';
   let session = null, out = '', got = [];
   const mode = new D.TextSend(), scan = new N.Scanner();
-  const feed = new N.Feeder((target, text, flags) => session.request(O.T.TEXT_SEND, { target, flags, text }, [O.T.TEXT_STATE]));
+  const feed = new N.Feeder((target, text, flags) => session.request(O.T.TEXT_SEND, { target, flags, text }, [O.T.TEXT_STATE], undefined, { more: true }));
   const say = t => { $('nbems-why').textContent = t; };
   const control = () => !!(session && session.connected && session.access === O.Access.CONTROL);
 

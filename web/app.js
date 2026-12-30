@@ -184,6 +184,7 @@
     }
     cwSender.radio(null);
     session = new Session(transport, { name: browserName() });
+    session.byKeys = () => byKeys;
     if (rxKey) rxKey.clear();
     const faults = new Set(); // each failing handler is reported once a session
     startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
@@ -888,6 +889,10 @@
       ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + O.txCheckText(p.txcheck) + ').' : '.') : 'Not transmitting.';
     }
   }
+  // What the person did last: a key of the keyboard (link.js, barred), or a finger or the mouse
+  let byKeys = false;
+  document.addEventListener('keydown', () => { byKeys = true; }, true);
+  document.addEventListener('pointerdown', () => { byKeys = false; }, true);
   // Esc from any box; Space or Enter on #ptt or the panel's PTT key only ever stops what sends, and never keys
   const pttKeys = PmrTxStop.keys(document, ui.ptt, { stop: oneStop, stopFirst });
   const keyWent = PmrTxStop.lostKey(document);

@@ -161,7 +161,7 @@ The app's page can run inside Dashboard. It connects by itself. What it shows de
 
 With the radio on this computer's cable you can transmit there too: Hold to transmit, FT8, JS8, text, CW, pictures, WSPR and TUNE work as in the app. A message or a tune goes on when you open another page of Dashboard's; a held key ends. All of it ends at Stop, when the page closes, and when Dashboard closes or hangs. With the radio at home you can't transmit, and Hold to transmit shows only as a Stop while the radio sends. <!-- TX -->
 
-Hold the key with a finger or the left mouse button. The space bar doesn't transmit inside Dashboard; in the app's own window it does. <!-- TX -->
+Hold the key with a finger or the left mouse button. Inside Dashboard the keyboard starts no sending: the space bar doesn't transmit, and Enter in a send box or on a key sends nothing. Tap the key instead. In the app's own window they work. <!-- TX -->
 
 **TX lock** has a key at the foot of every page. To turn the lock off, tap it, read the question, and tap again within 3 seconds. A quick double tap counts as one. Turning it on first stops what is being sent. The app's own window has the same key. <!-- TX -->
 

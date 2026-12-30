@@ -27,6 +27,7 @@
   // target (text's) }, or null for anything else. opts.start names a start the message alone doesn't tell (settings.js, a
   // beacon switched on): brief, as nothing follows it but its answer.
   const TX_LOCK = 0x4000 + 169;   // the setting's row
+  const NO_KEYS = 'The keyboard starts no sending inside Dashboard. Tap the key with a finger or the mouse.';
   const LOCKED = 'TX lock is on, so nothing is sent. Turn it off to transmit.';
   const TEXT_IDS = { 1: 'cw', 2: 'text', 3: 'text', 4: 'olivia', 5: 'hell' };
   function startOf(type, f) {
@@ -164,14 +165,18 @@
     nextSeq() { this.seq = (this.seq + 1) & 0xFF; return this.seq; }
     // Why this page starts no sending now, in words, or '': TX lock is on, as far as the radio has said. The radio has the last
     // word: a start that isn't known here goes to it, and it refuses. JS8's automatic replies and a beacon's row are settings.
+    // Inside Dashboard nothing that a key of the keyboard did last starts a sending, a press of the front panel's keys included
+    // (byKeys: app.js); the later pieces of a text already begun (o.more) go on.
     barred(type, f, o) {
+      if (this.t && this.t.whole && this.byKeys && this.byKeys() && !(o && o.more)
+        && ((o && o.start) || startOf(type, f) || type === T.KEY || (type === T.TUNER_CTL && f.action) || (type === T.SWEEP && f.op === O.SweepOp.START) || (type === T.PTT && f.on))) return NO_KEYS;
       if (o && o.start) return '';
       const s = startOf(type, f), starts = s ? !s.apart : (type === T.TUNER_CTL && !!f.action) || (type === T.SWEEP && f.op === O.SweepOp.START) || (type === T.PTT && !!f.on);
       return starts && this.locked ? LOCKED : '';
     }
     bars(type, f, o) { const no = this.barredBy = this.barred(type, f, o); if (no) this.emit('barred', no); return no; }
-    send(type, fields) {
-      if (!this.connected || this.bars(type, fields)) return -1;
+    send(type, fields, o) {
+      if (!this.connected || this.bars(type, fields, o)) return -1;
       const id = stopOf(type, fields);   // a stop goes ahead of the queue, so what it stops must not follow it
       if (id) this.takeBack(id === 'all' ? undefined : id);
       const seq = this.nextSeq();
@@ -487,7 +492,7 @@
     // Text for the radio's CW keyer (target 1), RTTY (2) or PSK (3). Needs control, as PTT does.
     textSend(text, target) {
       if (!this.connected || !this.has(O.Cap.TEXT_SEND) || this.access !== O.Access.CONTROL) return false;
-      this.textSeq = this.send(T.TEXT_SEND, { target: target || 1, flags: 1, text });   // its refusal comes as an 'error'
+      this.textSeq = this.send(T.TEXT_SEND, { target: target || 1, flags: 1, text }, { more: true });   // its refusal comes as an 'error'
       return this.textSeq < 0 ? false : this.textSeq;
     }
 

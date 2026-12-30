@@ -55,3 +55,34 @@ test('every stop goes out with TX lock on, and what sends nothing', () => {
   assert.ok(s.send(T.STATE_GET, {}) >= 0 && s.send(T.SWEEP, { op: 2 }) >= 0);
   assert.equal(out.length, STOPS.length + 2);
 });
+
+test('inside Dashboard no start follows a key of the keyboard; a finger or the mouse, and it goes out', async () => {
+  for (const [type, f] of STARTS.concat([[T.KEY, { key: 1, action: 1 }]])) {
+    const { s, out, said } = made(true);
+    let keys = true;
+    s.byKeys = () => keys;
+    assert.equal(s.send(type, f), -1, O.NAMES[type]);
+    await assert.rejects(s.request(type, f, [T.STATE]), /keyboard starts no sending/);
+    assert.deepEqual([out.length, said.length], [0, 2]);
+    for (const [t, g] of STOPS) assert.ok(s.send(t, g) >= 0, O.NAMES[t]);
+    keys = false;
+    assert.ok(s.send(type, f) >= 0, O.NAMES[type]);
+    assert.equal(said.length, 2);
+  }
+});
+
+test('there the later pieces of a text go on whatever key is pressed, a beacon switched on by one does not', async () => {
+  const { s, out } = made(true);
+  s.byKeys = () => true;
+  assert.notEqual(s.textSend('PARIS', 1), false);
+  assert.equal(out.length, 1);
+  await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING], undefined, { start: 'aprs' }), /keyboard/);
+  assert.equal(out.length, 1);
+});
+
+test("in the app's own window the keyboard starts what it did", () => {
+  const { s, out } = made(false);
+  s.byKeys = () => true;
+  for (const [type, f] of STARTS) assert.ok(s.send(type, f) >= 0, O.NAMES[type]);
+  assert.equal(out.length, STARTS.length);
+});

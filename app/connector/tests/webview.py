@@ -379,6 +379,11 @@ turn(0.5)
 ok(used is True and held == was and until("document.getElementById('cw-text').value === ''", 3) and bool(radio.said), f"the first press on Send beside a field in use sends: the key at {was}, {held} while pressed, {js(TOP)} after, {radio.said}")
 ok(js("return document.activeElement.id !== 'cw-text'") is True, "and the field is let go")
 turn(2)
+n = radio.asks
+js("const f = document.getElementById('cw-text'); f.value = 'EE'; f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); document.getElementById('cw-form').requestSubmit(); return 1")
+turn(1)
+ok(radio.asks == n and "keyboard" in str(js("return document.getElementById('cw-why').textContent")), "Enter in the box sends nothing inside Dashboard, and the page says so")
+js("document.getElementById('cw-text').value = ''; document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return 1")
 radio.order("unsaid")
 beat = GLib.timeout_add(1000, lambda: say(type="ping") or True)     # as Dashboard does while the radio sends
 LONG = "PARIS PARIS PARIS PARIS PARIS PARIS PARIS PARIS"
