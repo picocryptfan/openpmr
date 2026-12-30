@@ -141,7 +141,11 @@ The app's page can run inside Dashboard. It connects by itself. What it shows de
 - **The radio on this computer's cable:** you can do nearly everything the app does. Change the radio's settings, change and write channels, set the power, RF gain, noise reduction, AGC, split, RIT and XIT, scan, start FT8 and JS8 decoding, set the clock and your own call and grid, receive pictures, and follow satellites. You can save and open files too: see below. The front panel is a picture there: the pale keys are pressed at the radio.
 - **The radio at home, from somewhere else:** you can listen, tune, set volume and squelch, and read FT8.
 
-Transmitting, the firmware update, encryption keys and spots don't work there yet. Use the app or the radio for those. Hold to transmit shows only as a Stop while the radio sends.
+With the radio on this computer's cable you can transmit there too: Hold to transmit, FT8, JS8, text, CW, pictures, WSPR and TUNE work as in the app. A message or a tune goes on when you open another page of Dashboard's; a held key ends. All of it ends at Stop, when the page closes, and when Dashboard closes or hangs. With the radio at home you can't transmit, and Hold to transmit shows only as a Stop while the radio sends. <!-- TX -->
+
+**TX lock** has a key at the foot of every page. To turn the lock off, tap it twice within 3 seconds. Turning it on first stops what is being sent. The app's own window has the same key. <!-- TX -->
+
+Encryption keys and the firmware update don't work there yet. Use the app for those.
 
 **Files, with the radio on this computer's cable.** The same keys as in the app save and open the same files:
 
@@ -152,15 +156,11 @@ Transmitting, the firmware update, encryption keys and spots don't work there ye
 
 Dashboard asks where a saved file goes. This needs a Dashboard newer than its beta 8. With an older one these keys are hidden, and a line says so.
 
-A restore shows what it will change and waits for your tap. Nothing is written while the radio transmits, or while something left on may transmit by itself: the page says why. Open the file again after that. A settings file can't turn on there what lets the radio transmit by itself, such as VOX or a beacon: the page names what it left out. If the connection is lost, channel changes you haven't written are gone, and a line says how many.
+A restore shows what it will change and waits for your tap. If the connection is lost, channel changes you haven't written are gone, and a line says how many.
 
-Something left on at the radio may transmit by itself: the CW beacon, the APRS beacon, the KISS TNC, VOX or PTT by USB RTS. While one is on, nothing you change on this page goes to the radio. A line says which one it is. **Turn it off** in that line turns it off; then make your change again. These, and RS-232 CAT, can be turned off from Dashboard but not on.
+VOX, the CW and APRS beacons, the KISS TNC and PTT by USB RTS are settings of the radio: they stay on when you close the page or Dashboard. Dashboard's Stop turns the APRS beacon off, as Stop on the page does. <!-- TX -->
 
-On Dashboard's own Radio page you can still tune while one is on, but not to where it would begin to send: to FM with the APRS beacon or the KISS TNC on, to CW with the CW beacon on, or from CW or data to a voice mode with VOX on. Dashboard then says which one it is.
-
-Hold to talk on that page is refused while the radio would send on another frequency than the one shown, as with split, XIT or a repeater's shift. Send from the radio then.
-
-Writing channels, clearing or replacing stored things, restarting the radio, and changing TX lock, TX range or Watt protection need a finger on the key; the Enter key alone doesn't do it. A setting that is newer than the app in Dashboard can be read there but not changed.
+With split, XIT or a repeater's shift on, Hold to talk on Dashboard's own Radio page sends where the radio sends, not on the frequency shown. A note names both. <!-- TX -->
 
 ## Other programs: the hub and rigctld
 
