@@ -1499,7 +1499,8 @@ def page_held(a):
             p.send(R.PTT, b"\1")
             r.ok(not soon(lambda: r.radio.keyed, 1), f"a repeat 2 s late doesn't key it again: {how}")
             r.ok(any(k == R.PTT_STATE and b[:1] == b"\0" for _, k, _, b in p.frames(t0)), "and the page is told that it is off")
-            c.say(type="page", shown=True)
+            p.down = how == "the finger still down"     # on the way back to the page the finger was lifted
+            c.say(type="page", shown=True, press=n[0], down=p.down)
             c.say(type="page", data={"key": True})
             p.send(R.PTT, b"\1")
             down = how == "the finger still down"
