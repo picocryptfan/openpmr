@@ -284,6 +284,7 @@ impl Con {
             Delivery::Lost(_) => true, // the connector's own client says so
         });
         self.page.own = Some(u.road.hub.attach(Role::Local, sink));
+        u.road.hub.share(true); // it asks for the rows that could send by themselves: an update waits for them (firmware.rs, in_way)
     }
     /// A frame of the page's to the radio, through its own client.
     fn page_sends(&self, ty: u8, seq: u8, p: &[u8]) {

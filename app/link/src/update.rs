@@ -192,7 +192,7 @@ impl Taker {
     pub fn start(&mut self, job: Job) -> Result<(), &'static str> {
         *self = Taker::default();
         if job.size == 0 || job.size > MOST || job.size % 32 != 0 || unhex(&job.sha256).is_none() {
-            return Err("That is no firmware for this radio.");
+            return Err("That is no firmware for this radio. Nothing was written.");
         }
         self.job = Some(job);
         Ok(())
