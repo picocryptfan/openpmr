@@ -35,6 +35,7 @@
     lock: { name: 'TX lock', does: 'tap', cap: 'PTT', was: ['PA held'] },
   };
   const ORDER = Object.keys(KEYS);
+  const HEAD = ['band', 'mode', 'filter', 'power'];   // in the head on every page but Radio and Settings
   // By model and variant (HELLO_ACK), the TBR-119's and Q900's to come: the keys its page has. A radio with no row here
   // has those it says it can do.
   const FACES = { '6/0': ORDER };
@@ -87,7 +88,7 @@
   // 7096000 -> "7.096"; the last three figures only when they aren't 0
   const mhz = hz => { const s = (hz / 1e6).toFixed(6); return s.endsWith('000') ? s.slice(0, -3) : s; };
 
-  const api = { KEYS, ORDER, FACES, ELSEWHERE, keysFor, why, BANDS, bandAt, HEARS, typed, press, mhz };
+  const api = { KEYS, ORDER, HEAD, FACES, ELSEWHERE, keysFor, why, BANDS, bandAt, HEARS, typed, press, mhz };
   root.PmrFaceKeys = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -36,8 +36,8 @@
   function tell(t) { put($('fk-say'), t); $('fk-say').hidden = !t; clearTimeout(told); if (t) told = setTimeout(() => { $('fk-say').hidden = true; }, 5000); }
 
   // --- the keys -----------------------------------------------------------------------------------------------------
-  let shown = '', last = '';
-  const cells = new Map();
+  let shown = '';
+  const cells = new Map(), heads = new Map(), headBox = $('fk-head'), ways = k => [cells.get(k), heads.get(k)].filter(Boolean);
   const VALUE = {
     band: () => { const s = st(), b = s && K.bandAt(s.rx_hz); return b ? b.name : s ? 'None' : '-'; },
     mode: () => { const m = text('mode'), s = $('sideband').options.length > 1 ? text('sideband') : ''; return st() ? (/^SSB$|sideband/i.test(m) && s ? s : m) : '-'; },
@@ -70,6 +70,13 @@
     if (K.KEYS[id].does === 'sheet') open(shown === id ? '' : id);
     else { tell(''); Promise.resolve(TAP[id]()).then(draw, e => tell(e.message)); }
   }
+  function cell(k) {
+    const v = el('b'), b = el('button', { type: 'button' }, el('span', { textContent: K.KEYS[k].name }), v);
+    b.dataset.k = k; if (K.KEYS[k].does === 'sheet') { b.setAttribute('aria-haspopup', 'dialog'); b.setAttribute('aria-controls', 'fk-sheet'); }
+    b.addEventListener('click', () => act(k));
+    return { b, v };
+  }
+  for (const k of K.HEAD) { const c = cell(k); heads.set(k, c); headBox.append(c.b); }   // the four that stay in reach on the other pages
   let drawnFor = null;
   function keys() {   // the cells, once for each radio
     const s = session(), r = s && s.radio, id = r ? r.model + '/' + r.variant + '/' + s.has(O.Cap.VFO) + now().away : '';
@@ -80,10 +87,7 @@
     cells.clear();
     for (const k of list) {
       if (k === 'lock' && !now().away) continue;   // app.js's own key stands here; from away it is hidden, and a key that says why takes its place
-      const v = el('b'), b = el('button', { type: 'button' }, el('span', { textContent: K.KEYS[k].name }), v);
-      b.dataset.k = k; if (K.KEYS[k].does === 'sheet') { b.setAttribute('aria-haspopup', 'dialog'); b.setAttribute('aria-controls', 'fk-sheet'); }
-      b.addEventListener('click', () => act(k));
-      cells.set(k, { b, v }); box.append(b);
+      const c = cell(k); cells.set(k, c); box.append(c.b);
     }
     if (lock.parentElement === box) box.append(lock);
   }
@@ -91,7 +95,7 @@
     if (!wide.matches) return;
     readRows(); keys();
     const c = now(), up = !!st();
-    for (const [k, { b, v }] of cells) {
+    for (const [k, { b, v }] of radioPage() ? cells : heads) {
       const t = VALUE[k] && (up || k === 'step') ? VALUE[k]() : '';
       put(v, t); b.classList.toggle('one', !t); b.classList.toggle('on', !!(ON[k] && up && ON[k](t)));
       set(b, 'aria-disabled', String(!!K.why(k, c)));
@@ -108,10 +112,10 @@
     if (shown === id) return;
     for (const [node, at] of back.splice(0)) { at.replaceWith(node); delete node.dataset.lent; }
     body.textContent = ''; body.className = 'view'; shown = id; sheet.hidden = beside.hidden = !id;
-    if (id) { put($('fk-title'), NAMES[id] || K.KEYS[id].name); body.append(...FILL[id]()); body.scrollTop = 0; last = id; tell(''); }
-    for (const [k, { b }] of cells) if (K.KEYS[k].does === 'sheet') set(b, 'aria-expanded', String(k === id));
+    if (id) { put($('fk-title'), NAMES[id] || K.KEYS[id].name); body.append(...FILL[id]()); body.scrollTop = 0; tell(''); }
+    for (const [k, { b }] of [...cells, ...heads]) if (K.KEYS[k].does === 'sheet') set(b, 'aria-expanded', String(k === id));
   }
-  const close = () => { const b = cells.get(shown); open(''); if (b && sheet.contains(document.activeElement)) b.b.focus(); };
+  const close = () => { const was = shown, had = sheet.contains(document.activeElement); open(''); if (had) for (const { b } of ways(was)) if (b.offsetParent) { b.focus(); break; } };
   const grid = (list, n = 3) => { const g = el('div', { className: 'fk-grid' }); g.style.setProperty('--n', n); g.append(...list); return g; };
   const pick = (name, small, on, go) => { const b = el('button', { type: 'button' }, el('b', { textContent: name }), ...(small ? [el('small', { textContent: small })] : [])); b.setAttribute('aria-pressed', String(!!on)); b.addEventListener('click', () => { go(); close(); }); return b; };
   const fromSelect = (id, n) => grid([...$(id).options].filter(o => !o.hidden && !o.disabled).map(o => pick(o.textContent, '', o.selected, () => fire($(id), o.value))), n);
@@ -188,13 +192,14 @@
   $('smeter').addEventListener('click', () => { if (!radioPage()) return; const k = keyed() ? 'txmeter' : 'meter', c = now(); if (c.away) return; if (!c.control) tell('Ask for control first: this changes the radio.'); else if (rows[k]) setRow(k, (rows[k].value + 1) % 3).then(() => tell('Meter: ' + rowText(k) + '.')); else tell('This radio’s meter can’t be changed from the app.'); });
 
   // --- where the shared parts stand: the TX lock's key among the keys on the Radio page, in the bar on the others ---------
-  const lockHome = $('tx-lock').nextElementSibling, volume = $('rx-vol').closest('label'), volumeHome = volume.nextElementSibling;
+  const lockHome = $('tx-lock').nextElementSibling, volume = $('rx-vol').closest('label'), volumeHome = volume.parentElement;
   const ALL = [['Radio settings', 'settings/radio'], ['This app', 'settings/app'], ['Connection', 'radio/connection'], ['Update', 'radio/update'], ['SWR sweep', 'radio/sweep'], ['Spots', 'operate/spots'], ['Satellites', 'operate/satellites'], ['WSPR', 'digital/wspr'], ['GPS', 'radio/gps'], ['Front panel', 'operate/panel'], ['Encryption keys', 'radio/keys']].map(([name, addr]) => ({ name, addr }));
+  let viewWas = '';
   function place() {
     const v = document.body.dataset.view, onSet = wide.matches && ALL.some(t => t.addr === v), radio = radioPage(), lock = $('tx-lock');
     document.body.dataset.set = onSet ? 'on' : 'off';
-    if (!radio) open('');
-    if (radio) { box.append(lock); $('fk-vol').append(volume); } else { if (wide.matches) $('fk-ctl').before(lock); else $('tx-lock').parentElement !== lockHome.parentElement && lockHome.before(lock); if (!wide.matches && volume.parentElement !== volumeHome.parentElement) volumeHome.before(volume); }
+    if (v !== viewWas) { viewWas = v; open(''); }
+    if (radio) { box.append(lock); $('fk-vol').append(volume); } else { if (wide.matches) $('fk-ctl').before(lock); else $('tx-lock').parentElement !== lockHome.parentElement && lockHome.before(lock); if (!wide.matches && volume.parentElement !== volumeHome) volumeHome.querySelector('h2').after(volume); }
     const list = $('set-list'); list.textContent = '';
     if (onSet) for (const t of ALL.filter(x => !N().away(x.addr))) { const a = el('a', { href: '#' + t.addr, textContent: t.name }); if (t.addr === v) a.setAttribute('aria-current', 'page'); list.append(a); }
     if (onSet && !N().away('radio/connection')) for (const id of ['connect', 'demo', 'disconnect']) if (!$(id).hidden) { const b = el('button', { type: 'button', textContent: $(id).textContent, disabled: $(id).disabled }); b.addEventListener('click', () => $(id).click()); list.append(b); }
