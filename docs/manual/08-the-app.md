@@ -145,7 +145,9 @@ With the radio on this computer's cable you can transmit there too: Hold to tran
 
 **TX lock** has a key at the foot of every page. To turn the lock off, tap it twice within 3 seconds. Turning it on first stops what is being sent. The app's own window has the same key. <!-- TX -->
 
-Encryption keys and the firmware update don't work there yet. Use the app for those.
+**Update**, with the radio on this computer's cable, writes the radio's firmware from the page. It backs up the radio first, then you tap Write. Leave the radio on until it says it's done: it goes on if you close the page or Dashboard, and carries on by itself when the cable is back. Pick the firmware with "Use another file": this page can't reach GitHub, and this too needs a Dashboard newer than its beta 8. The page refuses a firmware for another model, and it writes nothing while the radio sends or when its supply is too low. The page shows Update only for a radio whose firmware can be updated over the cable.
+
+Encryption keys don't work there. Use the app for those.
 
 **Files, with the radio on this computer's cable.** The same keys as in the app save and open the same files:
 
