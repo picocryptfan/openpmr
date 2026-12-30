@@ -1114,6 +1114,32 @@ fn any_client_stops_a_guests_sends_with_no_lend() {
     assert!(radio.seen.is_empty());
 }
 
+/// A page hands a CW text to the radio word by word, and the radio says nothing of a stop that comes between two words: so
+/// each stop is told to the computer's other clients, and one that the hub sends by itself to the starter too.
+#[test]
+fn a_stop_is_told_to_the_other_clients_here() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let (dash, guest) = (Got::attach(&hub, Role::Local), Got::attach(&hub, Role::Remote));
+    let told = |g: &Got, ty: u8| lock(&g.frames).iter().filter(|f| f.ty == ty).map(|f| f.payload.clone()).collect::<Vec<_>>();
+    let l: &[(u8, &[u8])] = &[(t::FT8_SEND, &[0, 0, 0, 0]), (t::JS8_SEND, &[0, 0, 0]), (t::JS8_SEND, &[4, 0, 0]), (t::SSTV_SEND, &[0, 0]), (t::WSPR_CTL, &[0; 7]), (t::TEXT_SEND, &[1, 2])];
+    for (ty, p) in l {
+        lock(&page.frames).clear();
+        dash.send(&hub, *ty, 9, p);
+        assert_eq!((told(&page, *ty), told(&dash, *ty).len(), told(&guest, *ty).len()), (vec![p.to_vec()], 0, 0), "{ty:#x}: the page alone, not who sent it");
+    }
+    // a start, a text and a key-up's end are nobody else's
+    lock(&page.frames).clear();
+    dash.send(&hub, t::TEXT_SEND, 10, &[1, 1, b'E']);
+    dash.send(&hub, t::PTT, 11, &[0]);
+    assert_eq!((told(&page, t::TEXT_SEND).len(), told(&page, t::PTT).len()), (0, 0));
+    // the page's own text, ended by the hub for it (its session ends, as when Dashboard has fallen silent): it hears of it
+    page.send(&hub, t::TEXT_SEND, 12, &[1, 1, b'C', b'Q']);
+    radio.serve(&hub);
+    lock(&page.frames).clear();
+    page.send(&hub, t::BYE, 13, &[]);
+    assert_eq!(told(&page, t::TEXT_SEND), vec![vec![1, 2]]);
+}
+
 /// The hub's list of what needs no lend against the radio's own (`oproto_needs_control`, read from its source): the
 /// same stops on both sides, and no message the hub lets through as a read that the radio wants control for.
 #[test]

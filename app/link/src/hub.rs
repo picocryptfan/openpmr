@@ -736,6 +736,15 @@ impl Inner {
         } else {
             let (ty, p) = what.stop();
             self.hub_send(ty, &p);
+            self.tell_stop(None, ty, &p);
+        }
+    }
+    /// A stop that went to the radio, told to this computer's other clients in its own words. The radio says nothing of one that
+    /// comes between two words of a text, and a page that hands a text over in pieces would send the next (web/link.js, halt).
+    fn tell_stop(&mut self, from: Option<u32>, ty: u8, p: &[u8]) {
+        let l: Vec<u32> = self.clients.iter().filter(|(id, c)| c.role == Role::Local && Some(**id) != from).map(|(id, _)| *id).collect();
+        for id in l {
+            self.reply(id, ty, 0, p);
         }
     }
     /// The automatic replies' off, while it is due: as the lend ends, with each PING and when control comes back, until
@@ -1427,6 +1436,9 @@ impl Inner {
                     self.update_at = Some(now);
                 }
                 let seq = self.forward(id, &f, now);
+                if is_stop(ty, &f.payload) && !matches!(ty, t::PTT | t::TUNER_CTL) {
+                    self.tell_stop(Some(id), ty, &f.payload);
+                }
                 if stops {
                     self.stop_from_afar(id, now);
                     self.keyed_by = None;

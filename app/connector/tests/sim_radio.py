@@ -59,6 +59,9 @@ def frame(kind, seq, payload=b""):
     return b"\xc3\x5a" + body + struct.pack("<H", crc(body))
 
 
+MORSE = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", (
+    ".- -... -.-. -.. . ..-. --. .... .. .--- -.- .-.. -- -. --- .--. --.- .-. ... - ..- ...- .-- -..- -.-- --.. "
+    "----- .---- ..--- ...-- ....- ..... -.... --... ---.. ----.").split()))
 UPDATES = 1 << 28 | 1 << 30 | 1 << 31           # HELLO_ACK: takes a firmware, its settings moved, takes the big ones
 
 
@@ -155,6 +158,10 @@ class Radio:
         self.mute = set()                       # the kinds of frame that it never answers
         self.lapse = LAPSE                      # longer than the firmware's: to see what a program does by itself
         self.sends, self.going = False, None      # whether a start keys it (FT8, JS8, a picture, a text, WSPR, the tuner), and which runs
+        self.wpm = 0                            # with a speed, it keys CW text as the firmware does: a queue, and TEXT_STATE
+        self.cw, self.cw_at, self.cw_off, self.cw_told, self.cw_had, self.cw_took = "", 0.0, None, 0.0, False, False
+        self.said = []                          # (time, character) of every one it keyed
+        self.ons = []                           # when it went on the air
         self.deaf = False                       # a key held down on the radio itself: no link's PTT off ends it
         self.off_first = 0                      # why it ended a link's key-up by itself: no PTT on counts until a PTT off (need_off in firmware/opctl)
         # its receive sound: what it hears, over and over; the frame it is at, the frames made, when the last one was
@@ -328,18 +335,52 @@ class Radio:
             self.flash.go_at = None             # its notice goes away with the link
         if not self.hand:
             self.key(False, 5, by=by)
+        self.cw, self.cw_off = "", None
         self.open, self.control, self.streams, self.off_first, self.going = False, 0, {}, 0, None
 
     @own
     def key(self, on, why=0, seq=None, by="asked"):
         if on != self.keyed:
             self.keyed = on
+            if on:
+                self.ons.append(time.monotonic())
             if not on:
                 self.offs.append((time.monotonic(), by))
                 if by in ("repeats", "radio", "hand"):
                     self.off_first = why
             self.say(PTT_STATE, bytes([on, why, 0]), seq)
             self.state()
+
+    def text_state(self, seq=None):
+        self.say(0x52, struct.pack("<BBHH", 1, self.wpm, len(self.cw), 128 - len(self.cw)), seq)
+
+    def text_stop(self, by, why=0):
+        """Its queue emptied, and off the air at once. Whoever stopped it isn't named: the queue is just empty (ct_poll in pmr171_cwtext_glue.c)."""
+        self.cw, self.cw_off = "", None
+        if self.keyed and not self.hand:
+            self.key(False, why, by=by)
+
+    def text_tick(self, now):
+        if self.cw_took and self.cw:            # the operator's key is still down: text that comes is dropped, and nothing says so
+            self.cw = ""
+        while self.cw and now >= self.cw_at:    # a character leaves the queue as it begins
+            c, self.cw = self.cw[0], self.cw[1:]
+            if not self.keyed:
+                self.cw_at = now
+                self.key(True)
+            m = MORSE.get(c, "")
+            dits = 4 if c == " " else sum(3 if x == "-" else 1 for x in m) + len(m) + 2
+            self.cw_at = max(self.cw_at, now - 0.1) + dits * 1.2 / self.wpm
+            self.said.append((now, c))
+            self.cw_off = self.cw_at + 0.5      # the break timer
+        if self.cw and now - self.cw_told >= 0.5:
+            self.cw_told, self.cw_had = now, True
+            self.text_state()
+        elif not self.cw and self.cw_had:
+            self.cw_had = False
+            self.text_state()
+        if self.cw_off and not self.cw and now >= self.cw_off:
+            self.text_stop("asked")
 
     def take(self, kind, seq, p):
         time.sleep(self.pace)
@@ -392,6 +433,16 @@ class Radio:
             return self.say(CHAN_END, struct.pack("<H", min(first + n, len(self.chans))), seq)
         if kind == SET_GET and struct.unpack("<H", p)[0] in ROWS:
             return self.setting(struct.unpack("<H", p)[0], seq)
+        if self.wpm and kind == 0x53:
+            return self.text_state(seq)
+        if self.wpm and kind == 0x51 and p[0] == 1:
+            if p[1] & 2:
+                self.text_stop("asked")
+            if p[2:]:
+                if self.control != 2 or ROWS.get(16553, [0])[0]:
+                    return self.say(ERROR, bytes([9 if self.control == 2 else 4, kind, seq, 0]), seq)
+                self.cw += p[2:].decode()
+            return self.text_state(seq)
         if self.sends and kind in (0x96, 0x9E, 0xB1, 0xDA, 0xD7, 0x51) and p:
             if not p[0] or kind == 0x51 and p[1:] == b"\2" or kind == 0x9E and p[0] == 4:
                 if self.going == kind and (kind, p[0]) != (0x9E, 4):
@@ -503,6 +554,8 @@ class Radio:
         if self.open and int(now) != self.second:
             self.second = int(now)
             self.say(SETTING, struct.pack("<HBiiiB", 4125, 3, self.second % 60, 0, 59, 0))
+        if self.wpm:
+            self.text_tick(now)
         for stream, (rate, points) in list(self.streams.items()) if self.open else ():
             if not rate or now < self.due.get(stream, 0):
                 continue
@@ -539,6 +592,18 @@ class Radio:
                 self.say(ACCESS, bytes([0, 6]))
             self.hand = rest == "1"
             self.key(self.hand)
+        if word == "unsaid":
+            self.said, self.ons = [], []
+        if word == "lock":                      # TX lock, on its own keys: what it sends ends, and it says that the row changed
+            ROWS[16553] = [1, 0, 1]
+            self.text_stop("lock")
+            self.setting(16553)
+        if word == "wpm":
+            self.wpm = int(rest)
+        if word == "press":                     # its own PTT, while it sends by itself: the send ends, and the press keys nothing (pmr171_pttstop_glue.c)
+            self.cw_took = rest == "1"
+            if self.cw_took:
+                self.text_stop("press")
         if word == "take":                      # the operator takes control back while nothing is sent
             self.control, self.off_first = 0, 6
             self.say(ACCESS, bytes([0, 6]))
@@ -547,6 +612,9 @@ class Radio:
                 self.keyed = False
                 self.state()
                 self.keyed = True
+            if self.wpm:                        # with a text, the reason is the protection's own: 34 the TX timer, 33 SWR
+                self.say(PTT_STATE, bytes([0, 1, 34]))
+                return self.text_stop("radio", 1)
             self.key(False, 6, by="radio")
         if word == "decode":                    # one line of FT8, the last part of its slot
             self.say(FT8_LIST, struct.pack("<HBBBbhHBB", 100, 1, 1, 1, -9, 20, 1200, 0, len(rest)) + rest.encode())
@@ -569,7 +637,7 @@ class Radio:
         if word == "dump":
             pathlib.Path(rest).write_bytes(self.flash.image(11 * Flash.SECTOR))
         if word == "show":                      # a line about itself, for a test in another process (webview.py)
-            print(json.dumps({"flash": self.flash and self.flash.show(), "chans": {i: c.hex() for i, c in self.chans.items()}, "rows": {i: r[0] for i, r in ROWS.items()}, "hz": self.hz, "keyed": self.keyed, "offs": self.offs, "row": self.row, "iq_no": self.iq_no, "made": self.made, "streams": {str(k): v[0] for k, v in self.streams.items()}}), flush=True)
+            print(json.dumps({"flash": self.flash and self.flash.show(), "chans": {i: c.hex() for i, c in self.chans.items()}, "rows": {i: r[0] for i, r in ROWS.items()}, "hz": self.hz, "keyed": self.keyed, "ons": self.ons, "said": self.said, "cw": self.cw, "offs": self.offs, "row": self.row, "iq_no": self.iq_no, "made": self.made, "streams": {str(k): v[0] for k, v in self.streams.items()}}), flush=True)
         if word == "quiet":
             self.silent = rest == "1"
         if word == "pull":

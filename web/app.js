@@ -184,7 +184,7 @@
     if (rxKey) rxKey.clear();
     const faults = new Set(); // each failing handler is reported once a session
     startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
-    session.on('state', s => { const was = state; state = s; retuned(was); showState(); })
+    session.on('state', s => { const was = state; if (was && was.flags & 1 && !(s.flags & 1) && cwSender.offAir(performance.now())) cwHalt(true); state = s; retuned(was); showState(); })
       .on('meters', showMeters)
       .on('txstate', f => { showTxState(f); txHub.keyed(); })
       .on('spectrum', f => { spectrum = f; drawSpectrum(f); })
@@ -195,7 +195,8 @@
       .on('drops', showDrops)
       .on('crypt', showSecure)
       .on('hop', showSecure)
-      .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
+      .on('textstate', f => { if (f.target === 1) { if (cwSender.radio(f, performance.now())) cwHalt(true); cwShowQueue(); } })
+      .on('halt', () => cwHalt())
       .on('error', cwRefused)
       .on('error', controlRefused)
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
@@ -1197,7 +1198,8 @@
   const cwLoad = () => { try { return Object.assign({}, cwDefaults, JSON.parse(localStorage.getItem(CW_KEY) || '{}')); } catch (e) { return Object.assign({}, cwDefaults); } };
   const cwSave = () => { try { localStorage.setItem(CW_KEY, JSON.stringify(cwSet)); } catch (e) { /* storage off: kept for this visit */ } };
   const cwSay = t => { $('cw-why').textContent = t; };
-  const cwSet = cwLoad(), cwSender = new Cw.Sender(w => (session ? session.textSend(w, 1) : false));
+  const cwSet = cwLoad(), cwSender = new Cw.Sender(w => (session ? session.textSend(w, 1) : false),
+    () => { if (session && session.has(O.Cap.TEXT_STATE)) session.send(O.T.TEXT_STATE_GET, { target: 1 }); });
   let cwTimer = null, cwAudio = null, kochSent = '', kochPlaying = null;
   function cwSpeed() { cwSender.setSpeed(cwSet.wpm, cwSet.eff); if (demo) { demo.cwWpm = cwSet.wpm; demo.cwEff = cwSet.eff; } }
   function cwEnable() {
@@ -1212,7 +1214,16 @@
     txHub.report('cw', !!(cwSender.queued || cwSender.sending(now)));
   }
   function cwStop() { cwSender.lost(); cwShowQueue(); }
-  function cwRefused(f) {   // the last word this page sent for the keyer, refused: the rest is not sent, and the button lets go
+  // stop-empties: the sending was stopped somewhere else, so the words held here go too. The clear that follows ends one
+  // that was already on its way to the radio. all: the radio dropped its text, so there is something to say in any case.
+  function cwHalt(all) {
+    if (!session || !(cwSender.holds(performance.now()) || (all && cwSender.sending(performance.now())))) return;
+    const n = cwSender.clear();
+    if (session.connected && session.has(O.Cap.TEXT_SEND)) session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' });
+    cwShowQueue();
+    cwSay('The sending was stopped' + (n ? ': ' + n + (n === 1 ? ' word was' : ' words were') + ' not sent.' : '.'));
+  }
+  function cwRefused(f) {   // a word this page sent for the keyer, refused: the rest is not sent, and the button lets go
     if (!session || f.about_type !== O.T.TEXT_SEND || f.code !== O.Err.TX_REFUSED || f.about_seq !== session.textSeq) return;
     cwStop();
     cwSay('The radio refused: it is not in CW, or TX lock or the TX range stops it here.');

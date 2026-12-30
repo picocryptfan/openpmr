@@ -99,9 +99,10 @@ test('nbems: nothing goes to the radio before Send, then pieces fit its room', a
   assert.deepEqual([sent[0].target, sent[0].flags, sent[0].text.length], [3, 1, 50]);
   assert.equal(feed.active, true, 'waits for room');
   room = 126;
-  await feed.state({ target: 3, queued: 0, room });
+  let t = Date.now(); feed.now = () => (t += 5000);   // time to key them: empty with room, or empty too soon, is a stop (stop-empties.test.js)
+  await feed.state({ target: 3, queued: 1, room });
   room = 126;
-  while (feed.active) await feed.state({ target: 3, queued: 0, room: 126 });
+  while (feed.active) { room = 125; await feed.state({ target: 3, queued: 1, room }); }
   assert.equal(feed.error, null);
   assert.equal(sent.map(f => f.text).join(''), w);
   assert.ok(sent.every(f => f.text.length <= 126));

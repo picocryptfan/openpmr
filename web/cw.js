@@ -105,26 +105,76 @@
   // The page's send queue: the page keeps it and hands the radio a word at a time, so Clear stops a long send.
   // A 1.1 radio says what its keyer still holds (TEXT_STATE): then the next word goes when the radio holds LOW
   // characters or fewer, by the radio's own speed. Without it, when the word before is 80% sent by the page's speed.
+  // A stop anywhere ends the words here too. The radio doesn't always say that one came (its own PTT, another program, a
+  // protection), so its queue is held against the clock: characters gone sooner than its keyer can key them were dropped,
+  // and so were those it held when it went off the air. radio() and offAir() answer true then: the caller clears both.
+  // A queue that runs dry because the next word is late has taken its time, and goes on.
+  // send(word) gives the message's number (or true, false); ask() has the radio say its queue once more.
   class Sender {
-    constructor(send) { this.send = send; this.words = []; this.nextAt = 0; this.busyUntil = 0; this.t = times(20); }
+    constructor(send, ask) { this.send = send; this.ask = ask; this.words = []; this.nextAt = 0; this.busyUntil = 0; this.t = times(20); this.forget(); }
     setSpeed(wpm, eff) { this.t = times(wpm, eff); }
-    radio(ts) { this.rq = ts ? { queued: ts.queued, room: ts.room, wpm: ts.wpm } : null; }
+    // nothing known of what the radio holds: base its last word of that, given the text since, seq the message not answered yet
+    forget() { this.base = null; this.given = ''; this.since = 0; this.seq = null; this.gaveAt = -Infinity; this.saidAt = -Infinity; this.heldAt = null; this.waits = false; }
+    // the shortest time the keyer needs for n characters gone from the total it held last, the one it was in left out
+    need(total, left, wpm) {
+      const gone = this.given.slice(Math.max(0, this.given.length - total), this.given.length - left), t = times(Math.max(5, wpm || 20));
+      const one = c => (c === ' ' ? t.word - t.char : duration(c, t));
+      let sum = 0, most = 0;
+      for (const c of gone) { const d = one(c); sum += d; most = Math.max(most, d); }
+      return sum - most;
+    }
+    radio(ts, now) {
+      if (!ts) { this.rq = null; this.forget(); return false; }
+      if (now === undefined) { this.rq = { queued: ts.queued, room: ts.room, wpm: ts.wpm }; return false; }
+      if (this.seq !== null && ts.seq !== undefined && ts.seq !== this.seq && now - this.gaveAt < Sender.ANSWER) return false;   // said before it had the last word
+      const total = this.base ? this.base.queued + this.since : 0, wpm = Math.max(ts.wpm || 0, this.base ? this.base.wpm || 0 : 0);
+      const cut = !!this.base && !this.waits && total > ts.queued && this.need(total, ts.queued, wpm) > (now - this.base.at) * 1.25 + Sender.SLACK;
+      this.rq = { queued: ts.queued, room: ts.room, wpm: ts.wpm };
+      this.seq = null; this.since = 0; this.saidAt = now;
+      this.base = { queued: ts.queued, wpm: ts.wpm, at: now };
+      if (!ts.queued) { this.waits = false; this.heldAt = null; this.given = ''; } else if (this.heldAt === null) this.heldAt = now;
+      return cut;
+    }
+    // the radio went off the air: true when it still held text, by its last word and the clock
+    offAir(now) {
+      if (this.waits) return false;
+      if (!this.rq) return now < this.busyUntil - Sender.SLACK && (this.words.length > 0 || now - this.gaveAt < Sender.ANSWER);
+      const b = this.base;
+      if (!b || !b.queued || this.heldAt === null || now - this.heldAt < Sender.SLACK / 2) return false;   // taken as it went off: that text is still to come
+      return now < b.at + 0.8 * this.need(b.queued + this.since, this.since, b.wpm) - Sender.SLACK / 2;
+    }
+    // words are held here, or one went that the radio has not answered, or only just did: a stop now has something to end
+    holds(now) { return this.words.length > 0 || this.seq !== null || now - this.gaveAt < Sender.ANSWER; }
     add(text) {
       const words = String(text).trim().split(/\s+/).filter(Boolean);
       for (const w of words) this.words.push(w + ' ');
       return words.length > 0;
     }
-    clear() { const n = this.words.length; this.words = []; return n; }
+    // text added after this waits until the radio says that the old one is gone (tick)
+    clear() { const n = this.words.length, old = !!this.rq && (this.rq.queued > 0 || this.seq !== null); this.words = []; this.forget(); this.waits = old; return n; }
     // control or the link gone: the radio drops what it held, and its next TEXT_STATE says what it holds
-    lost() { this.clear(); this.rq = null; this.nextAt = this.busyUntil = 0; }
+    lost() { this.clear(); this.rq = null; this.waits = false; this.nextAt = this.busyUntil = 0; }
     get queued() { return this.words.join('').trim(); }
     sending(now) { return this.words.length > 0 || (this.rq ? this.rq.queued > 0 : now < this.busyUntil); }
     tick(now) {
       if (!this.words.length) return null;
       const w = this.words[0], rq = this.rq;
+      if (rq && rq.queued > 0 && now - this.saidAt > Sender.QUIET) {   // it says so by itself twice a second while it holds text
+        if (this.saidAt !== -Infinity && this.ask) this.ask();
+        this.saidAt = now;
+      }
+      if (this.waits) {
+        if (this.waitsAt === undefined) this.waitsAt = now;
+        if (now - this.waitsAt < Sender.ANSWER) return null;
+        this.waits = false;
+      }
+      this.waitsAt = undefined;
       if (rq ? rq.queued > Sender.LOW || w.length > rq.room : now < this.nextAt) return null;
-      if (!this.send(w)) return null;
+      const seq = this.send(w);
+      if (seq === false || seq === undefined || seq === null) return null;
       this.words.shift();
+      this.gaveAt = now; this.given += w; this.since += w.length;
+      this.seq = typeof seq === 'number' ? seq : null;
       if (rq) { rq.queued += w.length; rq.room -= w.length; return w; }
       const d = duration(w, this.t), start = Math.max(now, this.busyUntil);
       this.busyUntil = start + d; this.nextAt = start + 0.8 * d;
@@ -133,6 +183,9 @@
   }
 
   Sender.LOW = 8;
+  Sender.SLACK = 700;    // ms: a word of the radio's half a second late, and the last one not
+  Sender.QUIET = 700;    // no word of its queue for this long: it is asked
+  Sender.ANSWER = 1500;  // a message not answered by then is lost
 
   // The trainer's sidetone: one oscillator, its gain shaped with 5 ms edges so the keying doesn't click.
   function play(ctx, text, t, hz) {

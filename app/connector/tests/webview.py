@@ -71,6 +71,10 @@ class Radio:
         self.p.stdin.write(line + "\n")
         self.p.stdin.flush()
 
+    def show_all(self):
+        self.order("show")
+        return json.loads(self.p.stdout.readline())
+
     def __getattr__(self, name):
         self.order("show")
         return json.loads(self.p.stdout.readline())[name]
@@ -332,6 +336,66 @@ ok(not radio.keyed and radio.offs[-1][1] == "asked", "a press on it stops the se
 say(type="send", press=1, on=False)
 turn(1)
 ok(until(f"!/Stop|stop/.test({KEY}.textContent)", 2), f"then it is the transmit key again: {js('return ' + KEY + '.textContent')}")
+# ---- a stop from anywhere ends a CW text for good: the page hands it over a word at a time, and must not send the rest
+radio.order(f"caps {sim_radio.CAPS | 1 << 13 | 1 << 9 | 1 << 5 | 1 << 12} {1 << 9}")
+radio.order("wpm 25")
+con.kill()
+con.wait()
+start()
+UP = "!!(pmrApp.session() && pmrApp.session().connected && pmrApp.session().state && pmrApp.session().access === 2)"
+turn(1)
+ok(until(UP, 25), "a radio that takes CW text: the page is back")
+js("location.hash = 'digital/cw'; return 1")
+LONG = "PARIS PARIS PARIS PARIS PARIS PARIS PARIS PARIS"
+
+
+def text(words=LONG):
+    """Puts it in the box and taps Send; true once it is on the air."""
+    global press
+    js(f"document.getElementById('cw-text').value = '{words}'; return 1")
+    tap("cw-send")
+    end = time.monotonic() + 3
+    while not radio.keyed and time.monotonic() < end:
+        turn(0.05)
+    return radio.keyed
+
+
+def ends(stop, what, after=6):
+    """A text is on the air and has words left; `stop` ends it, and the radio stays off."""
+    on = text()
+    turn(2)
+    left = js("return document.getElementById('cw-queue').textContent.length")
+    n = len(radio.said)
+    stop()
+    turn(after)
+    r = radio.show_all()
+    late = [round(t - r["offs"][-1][0], 2) for t in r["ons"] if t > r["offs"][-1][0]]
+    ok(on and n and isinstance(left, int) and left > 12 and not r["keyed"] and not late and len(r["said"]) <= n + 2 and not r["cw"],
+       f"{what}: the text is over, {len(r['said'])} of {len(LONG)} characters went out{', ON THE AIR AGAIN' if late or r['keyed'] else ''}, the page says {js('return document.getElementById(`cw-why`).textContent')!r}")
+    ok(js("return document.getElementById('cw-queue').textContent") == "empty", "and the page holds none of it")
+    radio.order("press 0")
+    turn(0.3)
+    radio.order("unsaid")
+
+
+ends(lambda: say(type="stop", id=60), "Dashboard's Stop")
+ends(lambda: tap("ptt"), "the page's own Stop")
+ends(lambda: radio.order("press 1") or turn(1) or radio.order("press 0"), "the radio's own PTT, a second long")
+ends(lambda: radio.order("press 1") or turn(0.1) or radio.order("press 0"), "the radio's own PTT, a short press")
+ends(lambda: radio.order("trip"), "the TX timer")
+ends(lambda: radio.order("lock"), "TX lock turned on at the radio")
+radio.order("row 16553 0")
+turn(0.5)
+ends(lambda: say(type="page", data={"shown": False}) or say(type="stop", id=61) or turn(1) or say(type="page", data={"shown": True}), "Dashboard's Stop with another of its pages shown")
+ok(text("CQ TEST") and until("document.getElementById('cw-queue').textContent === 'empty'", 12) and "".join(c for _, c in radio.said).strip() == "CQ TEST", "a text started after a Stop goes out whole, and ends by itself")
+radio.order("unsaid")
+ok(text("CQ CQ DE TEST TEST K"), "one whose next word is late")
+turn(0.8)
+js("const t = performance.now(); while (performance.now() - t < 3500); return 1", 8)
+ok(until("document.getElementById('cw-queue').textContent === 'empty'", 20) and "".join(c for _, c in radio.said).strip() == "CQ CQ DE TEST TEST K", f"goes on where it was: {''.join(c for _, c in radio.said)!r}, on the air {len(radio.ons)} times")
+turn(1)
+radio.order("wpm 0")
+js("location.hash = 'radio'; return 1")
 # a channel read before is gone when the connector comes back: it may be another radio
 js("document.getElementById('ch-read').click(); return 1")
 ok(until("pmrChannels.work().length === 4", 5), "the channels are read")
