@@ -40,7 +40,11 @@ Measured on the owner's laptop, one processor, with the coordinator's 60 s recor
 **No packing.** The best one built on such differences saves 38 % (4.95 bits of 8), and the difference to the row before saves nothing: the noise is new in every row. It doesn't halve the bytes, so none is used.
 
 ## Tests
-TESTS
+New ones, by a made-up clock but the thread's and the slow device's: `fine_tests.rs` (12), `pace.rs` (1), `remote_line_tests.rs` (3), `road_tests.rs` (1), and `fine_rows` in `connector/tests/run.py`.
+- 40 kbit/s, 40 ms each way, sound and 15 rows of 1400 points a second asked, a minute: no gap in the sound, the latest frame 729 ms after it was made (the player waits up to 800), 86 of 910 rows went, the oldest 855 ms. 1 Mbit/s: 303 of 304 rows.
+- A first version failed two tests: the bound of 700 ms I had set for that sound (now the player's own 800, `sound::MOST`), and `a_slow_device_loses_spectrum_first...`, as gated rows no longer fill a dead line until a write gives up. A ping without an answer for 15 s ends the line now, and that test passes unchanged but for how it reads a queue entry (`.1`).
+- Runs, each on the commit named:
+RUNS
 
 ## Made out of date, and left to the coordinator
 - `app/connector/tests/run.py` line 278 expects 26 rows at most in 4 s ("thinned to 5 a second"). It asks for 10 a second, which the line now carries: the limit there should be about 44. Not changed by me.

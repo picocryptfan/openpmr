@@ -110,13 +110,16 @@ fn a_row_has_the_points_asked_for_and_says_where_it_is() {
     }
 }
 
-/// Of the columns in a wide point the strongest counts: eight points over 24 kHz still show the carrier well over the noise.
+/// Of the columns in a wide point the strongest counts: eight points over 24 kHz show the carrier as high as 512 do.
 #[test]
 fn a_wide_point_holds_the_strongest() {
-    let r = rows(&band(500, &[]), wish(8, MIDDLE - 9000, 24_000));
-    let mut l = r.last().unwrap()[HEAD..].to_vec();
-    l.sort();
-    assert!(l[7] as i32 - l[3] as i32 > 40, "{l:?}");
+    let l = band(500, &[]);
+    let high = |points: u16| {
+        let r = rows(&l, wish(points, MIDDLE - 9000, 24_000));
+        let p = r.last().unwrap();
+        i16::from_le_bytes([p[10], p[11]]) as f64 / 10.0 + p[12] as f64 / 10.0 * *p[HEAD..].iter().max().unwrap() as f64
+    };
+    assert!((high(8) - high(512)).abs() <= 1.0, "{} and {} dB", high(8), high(512));
 }
 
 #[test]
