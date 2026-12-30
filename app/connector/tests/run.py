@@ -1691,7 +1691,7 @@ def firm_refused(a):
         bent[100_000] ^= 1
         beacon = lambda on: (R.ROWS[4127].__setitem__(0, on), r.radio.setting(4127))
         def hand_on(on):
-            r.radio.order(f"ptt {on}")
+            u.do(lambda: r.radio.order(f"ptt {on}"))     # in its own thread: two that write at once can break a frame
             time.sleep(0.4)
         nothing = lambda: None
         for what, words, before, after, args in (

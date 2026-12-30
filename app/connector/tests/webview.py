@@ -352,10 +352,18 @@ ok(until("pmrChannels.pending() === 1", 5) and radio.chans == was, f"a CSV opene
 js("document.getElementById('ch-write').click(); return 1")
 tap("ch-plan-go")
 ok(until(f"/^Wrote 1 channel/.test({WHY})", 5) and b"BARN".hex() in radio.chans["1"], f"it is written: {js('return ' + WHY)} {radio.chans['1']}")
+def named(record):
+    """A channel's fields that hold anything: a write from the page names the empty ones too (no tone, no flags)."""
+    b, out = bytes.fromhex(record), {}
+    while b:
+        out[b[0]], b = b[2:2 + b[1]], b[2 + b[1]:]
+    return {k: v for k, v in out.items() if any(v)}
+
+
 pick("ch-restore", files / "channels-backup.json")
 ok(until("/writes these 1 channels/.test(document.getElementById('ch-plan-text').textContent) && !document.getElementById('ch-plan').hidden", 5) and b"BARN".hex() in radio.chans["1"], "a restore shows what it writes first")
 tap("ch-plan-go")
-ok(until(f"/^Wrote 1 channel/.test({WHY})", 5) and {k: v.removesuffix("0c0100") for k, v in radio.chans.items()} == was, f"and then the radio holds what it held: {radio.chans}, before {was}")
+ok(until(f"/^Wrote 1 channel/.test({WHY})", 5) and {k: named(v) for k, v in radio.chans.items()} == {k: named(v) for k, v in was.items()}, f"and then the radio holds what it held: {radio.chans}, before {was}")
 # the settings: another volume, TX lock off, VOX on
 now = {**radio.rows}
 new = json.loads(alone or "{}")
