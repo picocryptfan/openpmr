@@ -166,7 +166,7 @@
 
   $('fk-close').addEventListener('click', close);
   // A touch beside it shuts it and does nothing else: the press, the drag and the click all end here
-  for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'touchstart', 'wheel', 'click']) beside.addEventListener(ev, e => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); if (ev === 'click') close(); }, { passive: false });
+  for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'mousedown', 'touchstart', 'wheel', 'click']) beside.addEventListener(ev, e => { e.stopPropagation(); if (e.cancelable) e.preventDefault(); if (ev === 'click' || (ev === 'pointerup' && e.pointerType !== 'mouse')) setTimeout(close); }, { passive: false });   // a finger's press makes no click here: its touch was taken
   // Nor does a scroll in it that runs out go on to the picture
   sheet.addEventListener('wheel', e => e.stopPropagation(), { passive: true });
   const radioPage = () => wide.matches && document.body.dataset.view === 'operate/receive';
