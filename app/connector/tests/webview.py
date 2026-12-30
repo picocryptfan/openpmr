@@ -426,6 +426,7 @@ def write(want, wait=10):
 
 
 port = str(pathlib.Path(keep.name) / "radio-port")
+radio.order("row 16890 0")      # VOX, which the restore above turned on: no firmware is written over it
 radio.order(f"flash {port} {files / 'old.bin'}")
 radio.order(f"caps {sim_radio.CAPS | 1 << 13 | 1 << 9 | sim_radio.UPDATES} {1 << 9}")
 js("window.old = pmrApp.session(); return 1")
