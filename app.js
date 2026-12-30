@@ -194,6 +194,12 @@
           + 'which ends the other program\'s transmission too, except in CW.');
       })
       .on('close', ({ why }) => closed(why));
+    transport.quiet = !!opts.quiet;
+    transport.onLooks = t => {   // a radio at home that isn't on this network: up to a minute, and Disconnect ends it
+      ui.connect.hidden = ui.demo.hidden = true;
+      ui.disconnect.hidden = false;
+      if (!opts.quiet) say(t + ' Disconnect stops it.');
+    };
     hush = !!opts.quiet; // a quiet try that fails closes its session without "Disconnected."
     if (!opts.quiet) say('Connecting to the ' + transport.label + '...');
     try {
@@ -282,7 +288,10 @@
   // app-replug: after a dropped link, the page reconnects by itself (R.rejoin) until the radio is back or the user
   // presses Disconnect, Connect or Demo; auto is that wait ({ stopped }) while it runs
   let auto = null;
-  const stopAuto = () => { if (auto) auto.stopped = true; };
+  const stopAuto = () => {
+    if (auto) auto.stopped = true;
+    if (session && session.t.far) session.t.halt();   // a try that runs is waited for (userTakes): over at once
+  };
   let hush = false;
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   let quietOver = false; // it said that there is no point in trying again (a radio at home)

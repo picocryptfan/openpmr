@@ -54,18 +54,55 @@
     if (st.code) return 'On the other device, type this code within ' + minutes(st.code_s) + ': ' + spaced(st.code) + '. It works once, with both devices on this home network.'
       + (st.code_far ? ' ' + FAR : '');
     return { used: 'Paired. The new device can listen; tick "May tune" to let it do more.',
+      half: 'Paired, for this home network only: what the new device needs to connect from away could not be saved, here or on the device. Is one of the two disks full? Make room, then pair it again.',
       wrong: 'That code is dead: three tries were wrong, or the line broke. If you didn\'t type it wrong, somebody else on this network may have tried it. Show a new one to try again.',
       far: 'That code ran out. ' + FAR,
       old: 'That code ran out. Show a new one to try again.' }[st.code_fate] || '';
   }
-  const deviceText = d => (d.cut ? 'Cut off: it stays out until you let it back in.' : d.here ? 'Connected now.' : 'Last connected: ' + when(d.seen_s) + '.')
+  // From away (app/link/src/far/): all of it only while the app says that it has this road (st.away).
+  const AWAY = ['Devices with "May connect from away" ticked also reach this radio from other networks, such as mobile data. There they may do what they may do at home: listen, tune if "May tune" is ticked, '
+    + 'and stop what the radio is sending. They can never start a sending. A device hears of its tick from this computer: at once when it is connected, otherwise the next time it connects on this home network, so let it do that before you leave. Until then it looks for nobody from away. This computer has to be on and awake, with this app open and sharing on.',
+  'The two find each other through a public lookup network, the one BitTorrent uses, and then speak to each other alone: no server in between, and nothing to set in your router. '
+    + 'While a tick is on, strangers\' computers in that network can see the internet addresses of this computer and of the device, when this computer is on, and when the device looks for it. '
+    + 'Every day other computers of that network are asked, and only the addresses can tell them that it is the same two as the day before. They can also tell that it is OpenPMR that asks. They can\'t read what the two say, and they can\'t get in. '
+    + 'A phone network often gives a device a new way in for every connection: then this computer sends up to 3,500 small packets to that network\'s address to find the right one.',
+  'Whoever has such a device, or a copy of its app\'s folder, can listen and tune from anywhere. If one is lost or stolen, press Remove beside it here at once: its way in ends there and then.',
+  '"Cut them off" takes this tick off every device, also off one that was not here for a long time. Set it again for those that may.'];
+  const AWAY_TROUBLE = 'Connecting from away could not start on this computer. Turn sharing off and on again. If that doesn\'t help, remove the devices that use it and pair them again at home.';
+  const AWAY_OLD = 'Connecting from away: the app on the device has to have this too, so far on Linux only. Then pair it again at home to use this.';
+  // "Stay reachable from away" (book.rs): hours, 0 for always.
+  const STAYS = [[6, '6 hours'], [24, '24 hours'], [168, '7 days'], [0, 'Always']];
+  function stayText(s) {
+    if (!s.hours) return 'Always means until you change it here: ticked devices get in day and night, also after this computer was restarted and the app opened again. All that time computers in the lookup network can see this computer\'s internet address.';
+    if (!s.until) return 'The time begins when you tick the first device.';
+    const end = new Date(s.until * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return s.on ? 'Until ' + end + ' ticked devices may connect as often as they like. Then their connections end, and none gets in until you start the time again.'
+      : (s.until * 1000 > Date.now() ? 'The time is over: it ran out by the app\'s own count, or this computer\'s clock was changed. No device gets in from away. ' : 'The time is over (' + end + '), so no device gets in from away. ')
+        + 'The ticks stay: start the time again to use them.';
+  }
+  const ROUND = 'This computer reaches the internet through a VPN, which can keep your devices out when they are away. With this tick, two things go round the VPN, straight out by this computer\'s own network card: '
+    + 'the connection with your own devices from away, and the questions that find the way for it. Strangers\' computers in the lookup network and your devices then see your own internet address beside the VPN\'s, and that the two belong together. '
+    + 'Everything else stays in the VPN. A VPN that blocks all other ways out is left alone, and then no device gets in from away while it is on.';
+  const ROUNDS = { past: 'Its connection from away goes round the VPN.',
+    blocked: 'The VPN on this computer blocks every other way out, so this device can\'t connect from away while the VPN is on.',
+    nohelp: 'Going round the VPN didn\'t help: this network changes the way in as well, so this device may not get in from away.',
+    nocard: 'No way round the VPN was found: this computer shows no network card of its own that leads out.',
+    nosocket: 'This computer couldn\'t open a network connection for this device, so it can\'t get in from away. The app tries again every half minute.',
+    broke: 'What waits here for this device stopped by a fault in this app. It starts again by itself, within five minutes. Until then this device doesn\'t get in from away.' };
+  // The app's refusals of the two ticks (Remotes::away and go_round), with what to do.
+  const AWAY_NO = { off: 'This app doesn\'t connect devices from away. The device can still connect on the home network.',
+    cut: 'This device was cut off. Press Let back in, then pair it again at home to use this.',
+    'no such pair': 'Nothing is kept for this device to connect from away. Pair it again at home, then tick this.' };
+  const awayNo = e => { const w = e && e.message ? e.message : String(e); return AWAY_NO[w] || 'That was not changed: ' + w + '. Is this computer\'s disk full? Try again once there is room.'; };
+
+  const deviceText = d => (d.cut ? 'Cut off: it stays out until you let it back in.' : d.here ? (d.far ? 'Connected now, from away.' : 'Connected now.') : 'Last connected: ' + when(d.seen_s) + '.')
     + ' Paired ' + when(d.paired_s) + '.';
 
   function setup(doc, core, clock) {
     const $ = id => doc.getElementById(id), box = $('remote');
     if (!box || !core) return null;
     const ui = { on: $('remote-on'), text: $('remote-text'), make: $('remote-code-make'), code: $('remote-code'), list: $('remote-list'),
-      bar: $('remote-bar'), who: $('remote-bar-text'), cut: $('remote-cut'), seen: $('remote-seen'), holds: $('remote-holds') };
+      bar: $('remote-bar'), who: $('remote-bar-text'), cut: $('remote-cut'), seen: $('remote-seen'), holds: $('remote-holds'), away: $('remote-away') };
     const later = clock || ((f, ms) => setTimeout(f, ms));
     box.hidden = false;
     let shown = '', turn = 0;
@@ -83,7 +120,58 @@
         return null;
       }
     }
-    function row(d) {
+    const make = (tag, text) => { const x = doc.createElement(tag); if (text) x.textContent = text; return x; };
+    // One of the two ticks: a refusal puts it back, and stays beside it until the next press or change.
+    function awayTick(on, words, says, cmd, args) {
+      const label = make('label'), tick = make('input');
+      tick.type = 'checkbox';
+      tick.checked = on;
+      tick.addEventListener('change', async () => {
+        const want = tick.checked, mine = ++turn;
+        try {
+          const st = await core.invoke(cmd, { ...args, on: want });
+          if (mine === turn) show(st);
+        } catch (e) { tick.checked = !want; put(says, awayNo(e)); }
+      });
+      label.append(tick, ' ' + words);
+      return label;
+    }
+    function awayRow(d) {
+      if (d.away === undefined) return [make('p', AWAY_OLD)];
+      const says = make('p', d.away && d.round ? ROUNDS[d.round] : '');
+      says.setAttribute('role', 'status');
+      return [awayTick(d.away, 'May connect from away', says, 'remote_away', { who: d.key_hash }), says];
+    }
+    function awayBox(st) {
+      const l = !st.away ? [] : [make('h3', 'Connecting from away'), ...AWAY.map(t => make('p', t))];
+      if (st.away === 'trouble') l.push(make('p', AWAY_TROUBLE));
+      if (st.away && st.stay) {
+        const says = make('p', stayText(st.stay)), label = make('label'), pick = make('select'), again = make('button', 'Start the time again');
+        says.setAttribute('role', 'status');
+        for (const [h, words] of STAYS) { const o = make('option', words); o.value = String(h); pick.append(o); }
+        pick.value = String(st.stay.hours);
+        again.type = 'button';
+        again.hidden = !st.stay.hours || !st.stay.until;
+        const set = async () => {
+          const mine = ++turn;
+          try {
+            const now = await core.invoke('remote_stay', { hours: Number(pick.value) });
+            if (mine === turn) show(now);
+          } catch (e) { pick.value = String(st.stay.hours); put(says, awayNo(e)); }
+        };
+        pick.addEventListener('change', set);
+        again.addEventListener('click', set);
+        label.append('Stay reachable from away ', pick);
+        l.push(label, again, says);
+      }
+      if (st.away && st.round !== undefined) {
+        const says = make('p');
+        says.setAttribute('role', 'status');
+        l.push(awayTick(st.round, 'Go round the VPN for devices from away', says, 'remote_round', {}), make('p', ROUND), says);
+      }
+      return l;
+    }
+    function row(d, away) {
       const li = doc.createElement('li'), name = doc.createElement('strong'), text = doc.createElement('p');
       name.textContent = d.name;
       text.textContent = deviceText(d);
@@ -106,7 +194,7 @@
       gone.setAttribute('aria-label', 'Remove ' + d.name);
       gone.addEventListener('click', () => call('remote_remove', { who: d.key_hash }));
       keys.append(gone);
-      li.append(name, text, label, keys);
+      li.append(name, text, label, ...(away ? awayRow(d) : []), keys);
       return li;
     }
     function show(st) {
@@ -123,10 +211,12 @@
       put(ui.holds, holdsText(st));
       ui.holds.hidden = !ui.holds.textContent;
       put(ui.who, who.trim());
-      const now = JSON.stringify(st.devices);
+      const now = JSON.stringify([st.devices, st.away, st.round, st.stay]);
       if (now !== shown) {
         shown = now;
-        ui.list.replaceChildren(...st.devices.map(row));
+        ui.list.replaceChildren(...st.devices.map(d => row(d, !!st.away)));
+        ui.away.hidden = !st.away;
+        ui.away.replaceChildren(...awayBox(st));
       }
     }
     ui.on.addEventListener('change', () => call('remote_switch', { on: ui.on.checked }));
@@ -142,7 +232,7 @@
     return { show };
   }
 
-  const api = { setup, barText, stateText, codeText, deviceText, holdsText, ROWS };
+  const api = { setup, barText, stateText, codeText, deviceText, holdsText, ROWS, AWAY, AWAY_TROUBLE, AWAY_OLD, AWAY_NO, ROUND, ROUNDS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else setup(document, root.__TAURI__ && root.__TAURI__.core);
 })(typeof window !== 'undefined' ? window : globalThis);

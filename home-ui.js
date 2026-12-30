@@ -71,9 +71,10 @@
       pair.disabled = true;
       if (!move) say('Asking the computer at home...');
       try {
-        show(await core.invoke('home_pair', { name: name.trim(), address: address.trim(), code: digits(code) }));
+        const got = await core.invoke('home_pair', { name: name.trim(), address: address.trim(), code: digits(code) });
+        show(got.homes || got);
         el('home-code').value = '';
-        say(move ? 'Saved. Connect beside its name goes to that address now.' : 'Paired. Press Connect beside its name. To tune from here, tick "May tune" for this device in the app at home.');
+        say(got.note ? got.note : move ? 'Saved. Connect beside its name goes to that address now.' : 'Paired. Press Connect beside its name. To tune from here, tick "May tune" for this device in the app at home.');
       } catch (e) { say(errText(e)); }
       pair.disabled = false;
     }
