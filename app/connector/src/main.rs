@@ -43,6 +43,13 @@ fn a_device_that_was_long_without_a_network_is_back_soon() {
     assert_eq!([0, 1, 2, 9, 10, 99].map(|n| pause(n, reach::NO_LOOKUP)), [3, 5, 10, 10, 30, 30]);
     assert_eq!([0, 3, 9].map(|n| pause(n, reach::NOWHERE)), [3, 30, 60]);
 }
+/// Spectrum rows a second for the wish `per_second`, on the cable and over the line alike: 15 rows of 512 points are about
+/// 65 kbit/s. A line that can't keep up loses rows at home (link/src/remote.rs, STREAM_FRAMES), never sound or words.
+fn rows(wish: Option<f64>) -> f64 { wish.unwrap_or(4.0).clamp(0.5, 15.0) }
+#[test]
+fn the_waterfall_runs_as_fast_as_it_is_asked_for() {
+    assert_eq!([None, Some(0.0), Some(10.0), Some(15.0), Some(30.0)].map(rows), [4.0, 0.5, 10.0, 15.0, 15.0]);
+}
 const HOME: &str = "My radio at home";
 /// The radio's modes (STATE's coding) by the names Hamlib gives them. CW reverse reads as CW (docs/protocol.md §5).
 const MODES: [&str; 8] = ["LSB", "USB", "CW", "CW", "AM", "FM", "PKTLSB", "PKTUSB"];
@@ -621,11 +628,7 @@ impl Con {
             u.streams = l;
         }
     }
-    /// Spectrum rows a second: over the line 5 at most.
-    fn rows_a_second(&self) -> f64 {
-        let w = self.want.get("spectrum").and_then(|w| w.get("per_second")).and_then(Value::as_f64).unwrap_or(4.0);
-        w.clamp(0.5, if self.set.home { 5.0 } else { 15.0 })
-    }
+    fn rows_a_second(&self) -> f64 { rows(self.want.get("spectrum").and_then(|w| w.get("per_second")).and_then(Value::as_f64)) }
 
     /// Asks for control, unless it was asked a moment ago.
     fn ask_control(&mut self) {
