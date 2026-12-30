@@ -94,17 +94,26 @@
   const STILL = 500, MOVED = 'The keys had just moved, so nothing was sent. Tap it again.', watched = [];
   const clock = () => (root.performance && root.performance.now ? root.performance.now() : Date.now());
   function place(k) {
-    const r = k.key.getClientRects().length ? k.key.getBoundingClientRect() : { left: -1e4, top: -1e4 };
+    const r = !(k.page && k.page.hidden) && k.key.getClientRects().length ? k.key.getBoundingClientRect() : { left: -1e4, top: -1e4 };
     if (Math.abs(r.left - k.x) > 4 || Math.abs(r.top - k.y) > 4) { k.x = r.left; k.y = r.top; k.at = k.now(); }
   }
   // steady(key, tell, now): what the key's onclick asks first. A press of Enter or Space on the key always counts.
   function steady(key, tell, now) {
     if (!key || !key.addEventListener || !key.getClientRects) return () => true;
-    const k = { key, x: -1e4, y: -1e4, at: -Infinity, ok: true, now: now || clock };
+    const k = { key, page: key.closest && key.closest('.view'), x: -1e4, y: -1e4, at: -Infinity, ok: true, now: now || clock };
     watched.push(k); place(k);
     if (watched.length === 1 && root.setInterval) { const h = root.setInterval(() => watched.forEach(place), 250); if (h && h.unref) h.unref(); }
     key.addEventListener('pointerdown', () => { place(k); k.ok = k.now() - k.at >= STILL; });
     return e => { if (!e || !e.detail || k.ok) return true; tell(MOVED); return false; };
+  }
+
+  // --- nothing is drawn for a page nobody sees -------------------------------------------------------------------
+  // whenSeen(el, draw): draw, but while el's page is hidden only noted, and done once when the page opens, before it shows.
+  function whenSeen(el, draw) {
+    const page = root.MutationObserver && el && el.closest && el.closest('.view'); if (!page) return draw;
+    let due = false;
+    new root.MutationObserver(() => { if (due && !page.hidden) { due = false; draw(); } }).observe(page, { attributes: true, attributeFilter: ['hidden'] });
+    return () => { if (page.hidden) due = true; else draw(); };
   }
 
   // --- the two choices -----------------------------------------------------------------------------------------
@@ -132,7 +141,7 @@
     return { now, flip, show };
   }
 
-  const api = { centre, way, kmText, far, high, fast, kms, unit, toKm, fromKm, onUnits, degText, fill, keep, rove, once, hold, steady, STILL, MOVED, wire, KEYS, SPEED };
+  const api = { centre, way, kmText, far, high, fast, kms, unit, toKm, fromKm, onUnits, degText, fill, keep, rove, once, hold, steady, whenSeen, STILL, MOVED, wire, KEYS, SPEED };
   if (typeof document !== 'undefined' && root.document === document && document.querySelectorAll) api.wired = wire(document, root);
   root.PmrLists = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

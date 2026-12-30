@@ -220,7 +220,7 @@
   const control = () => { const s = session(); put($('fk-ctl'), !s ? 'Not connected' : s.access === O.Access.CONTROL ? $('dash-ctl').textContent : 'Ask for control'); };
   // The controls the keys mirror say when they change: one drawing a frame, however many did
   let due = false;
-  const later = () => { if (!due) { due = true; requestAnimationFrame(() => { due = false; keep(); control(); draw(); }); } };
+  const later = () => { if (!due) { due = true; setTimeout(() => { due = false; keep(); control(); draw(); }, 16); } };
   const watch = new MutationObserver(later);
   for (const id of ['tun-t', 'rx-rfg-v', 'rx-sql-v', 'mode', 'filter', 'sideband', 'dash-ctl', 'dsp-mode', 'power-label']) if ($(id)) watch.observe($(id), { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['data-t'] });
   new MutationObserver(later).observe($('ptt'), { attributes: true, attributeFilter: ['aria-pressed', 'disabled'] });

@@ -38,7 +38,8 @@
 
   // --- the radio line and the slot timer ---------------------------------------------------------------
   const sending = () => !!(tx && tx.run === 3);
-  function drawLine() {
+  const drawLine = window.PmrLists && window.PmrLists.whenSeen ? window.PmrLists.whenSeen($('js8-meter'), lineNow) : lineNow;
+  function lineNow() {
     const st = state || (session && session.state) || null;
     $('js8-f').textContent = st ? mhz(st.rx_hz) : '-';
     $('js8-rmode').textContent = st ? (O.MODES[st.mode] || 'mode ' + st.mode) + (ctl && ctl.mode ? ', JS8 ' + O.JS8_MODES[ctl.mode] : '') : '';
@@ -62,7 +63,7 @@
     $('js8-slot').classList.toggle('tx', sending());
     loadWords();
     if (++ticks % 60 === 0) drawHeard();   // the ages, every 15 s
-    if (!ctl || !ctl.mode) { p.textContent = 'Not decoding'; bar.style.width = '0%'; sec.textContent = ''; return; }
+    if (!ctl || !ctl.mode) { if (p.textContent !== 'Not decoding') { p.textContent = 'Not decoding'; bar.style.width = '0%'; sec.textContent = ''; } return; }
     const ms = J.SLOT_MS[ctl.mode - 1], now = radioMs(), into = now % ms;
     p.textContent = O.JS8_MODES[ctl.mode];
     bar.style.width = Math.round(into * 100 / ms) + '%';

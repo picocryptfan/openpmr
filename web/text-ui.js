@@ -34,7 +34,8 @@
   const on = (id, ev, f) => { const e = $(id); if (e && e.addEventListener) e.addEventListener(ev, f); };
 
   // --- the radio line --------------------------------------------------------------------------------------
-  function drawLine() {
+  const drawLine = window.PmrLists && window.PmrLists.whenSeen ? window.PmrLists.whenSeen($('txt-meter'), lineNow) : lineNow;
+  function lineNow() {
     const st = state || (session && session.state) || null;
     $('txt-f').textContent = st ? mhz(st.rx_hz) : '-';
     $('txt-rmode').textContent = st ? (O.MODES[st.mode] || 'mode ' + st.mode) : '';

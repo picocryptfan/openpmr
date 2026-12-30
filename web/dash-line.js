@@ -13,7 +13,8 @@
 
     const wf = window.PmrFall ? window.PmrFall.audio(p + '-wf', p === 'cwd' ? { size: 1024, speed: 20, fft: 4096 } : {}) : null;   // CW: shorter looks and faster, so the dits show
 
-    function draw() {
+    const draw = window.PmrLists && window.PmrLists.whenSeen ? window.PmrLists.whenSeen($(p + '-meter'), lineNow) : lineNow;
+    function lineNow() {
       const st = state || (session && session.state) || null;
       $(p + '-f').textContent = st ? mhz(st.rx_hz) : '-';
       $(p + '-rmode').textContent = st ? (O.MODES[st.mode] || 'mode ' + st.mode) : '';

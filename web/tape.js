@@ -29,6 +29,7 @@
     return { side, at: x, left: side ? 0 : Math.max(ends, Math.min(width - ends - body, x - body / 2)) };
   }
 
+  const size = cv => (root.PmrFall && root.PmrFall.box ? root.PmrFall.box(cv) : cv);
   class Tape {
     // el: #tape with its canvas and three keys. o: view() gives { x(hz), hz(x), dial, wide } or null; drag(hz, done), tap(x),
     // tune(n), home(), step() in words, may() whether it can tune now.
@@ -61,24 +62,31 @@
         e.preventDefault(); e.stopPropagation(); if (n) o.tune(n); else { o.home(); this.draw(); }
       });
     }
-    // Four times a second (app.js): draws only when what it shows has changed, so a view that settled without a last
+    look() { this.css = null; this.draw(); }   // other colours, or the letters have come
+    // At each row of the spectrum and four times a second (app.js): draws only when what it shows has changed, so a view that settled without a last
     // word from the waterfall, or came before its first size, is never left blank.
     tick() {
-      const v = this.o.view(), w = this.cv.clientWidth, key = [v && v.x(v.dial), v && v.hz(0), v && v.wide, w, this.cv.clientHeight, this.o.step(), this.o.may()].join();
+      const v = this.o.view(), b = size(this.cv), w = b.clientWidth, key = [v && v.x(v.dial), v && v.hz(0), v && v.wide, w, b.clientHeight, this.o.step(), this.o.may()].join();
       if (key !== this.shown) { this.draw(); if (!v || (w && this.flag)) this.shown = key; }
+    }
+    dress(w) {   // what a drawing needs of the page's style, asked once and not at each row
+      const css = root.getComputedStyle(this.el), d = { w, ends: this.down.offsetWidth, words: css.fontFamily };
+      for (const n of ['--edge', '--ink', '--fill', '--on-fill']) d[n] = css.getPropertyValue(n).trim();
+      return d;
     }
     draw() {
       const v = this.o.view(), may = this.o.may(), cv = this.cv, doc = this.el.ownerDocument;
-      const step = this.o.step(); if (step !== this.step) { this.step = step; this.down.textContent = '‹ ' + step; this.up.textContent = step + ' ›'; }
+      const step = this.o.step(); if (step !== this.step) { this.step = step; this.css = null; this.down.textContent = '‹ ' + step; this.up.textContent = step + ' ›'; }
       if (this.down.disabled === may) this.down.disabled = this.up.disabled = !may;
       if (!v) { if (!this.back.hidden) this.back.hidden = true; return; }
-      const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h || (doc && doc.hidden)) return;
+      const { clientWidth: w, clientHeight: h } = size(cv); if (!w || !h || (doc && doc.hidden)) return;
       const r = root.devicePixelRatio || 1; if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
-      const g = cv.getContext('2d'), css = root.getComputedStyle(this.el), c = n => css.getPropertyValue(n).trim(), ends = this.down.offsetWidth;
+      const g = cv.getContext('2d'); if (!this.css || this.css.w !== w) this.css = this.dress(w);
+      const c = n => this.css[n], ends = this.css.ends;
       if (!(v.wide > 0) || !Number.isFinite(v.x(v.dial))) return;   // no spectrum has come yet
       const x = v.x(v.dial), text = kilo(v.dial), big = stepFor(v.wide, w, 110);
       g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h); g.textAlign = 'center'; g.textBaseline = 'middle';
-      const words = css.fontFamily; g.font = '700 18px ' + words; const body = Math.ceil(g.measureText(text).width) + 22, f = flag(x, w, body, ends);
+      const words = this.css.words; g.font = '700 18px ' + words; const body = Math.ceil(g.measureText(text).width) + 22, f = flag(x, w, body, ends);
       g.font = '600 14px ' + words;
       for (const [hz, long] of marks(v.hz(0), v.hz(w), big)) {
         const at = v.x(hz); g.fillStyle = c('--edge'); g.fillRect(Math.round(at), h - (long ? 14 : 7), 1, long ? 14 : 7);

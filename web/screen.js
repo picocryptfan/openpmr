@@ -172,7 +172,7 @@
       return hz;
     }
     function meters(m) {
-      const dbm = m.signal_dbm_x10 / 10, s = sUnits(dbm, hz || 0), t = (id, x) => { const e = g(id); if (e) e.textContent = x; };
+      const dbm = m.signal_dbm_x10 / 10, s = sUnits(dbm, hz || 0), t = (id, x) => { const e = g(id); if (e && e.textContent !== x) e.textContent = x; };
       t('s-units', s.text); t('s-dbm', dbm.toFixed(0) + ' dBm');
       const fill = g('s-fill'); if (fill && fill.style) fill.style.width = (s.frac * 100).toFixed(1) + '%';
       const mt = g('smeter'); if (mt) mt.setAttribute('aria-valuetext', s.text + ', ' + dbm.toFixed(0) + ' dBm');

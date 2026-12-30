@@ -143,3 +143,12 @@ test('FT8: the six messages stand two a row only where the longest shows whole, 
   assert.match(read('ft8-ui.js'), /setProperty\('--msg', String\(Math\.max\(\.\.\.msgs\.map\(m => m\.length\)\)\)\)/);
   assert.match(html, /<ol class="ft8-msgs" id="ft8-msgs">/); assert.match(html, /^#app \.ft8-msgs \{ grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, max\(50% - 1px, var\(--msg, 18\)/m);
 });
+
+test('a hidden page is not drawn: the last word is kept and drawn once, when it opens', () => {
+  let seen = null, n = 0; globalThis.MutationObserver = class { constructor(f) { seen = f; } observe() {} };
+  try {
+    const page = { hidden: true }, draw = require('../lists.js').whenSeen({ closest: () => page }, () => n++);
+    draw(); draw(); assert.equal(n, 0, 'nobody sees it'); page.hidden = false; seen(); assert.equal(n, 1, 'opened'); seen(); assert.equal(n, 1, 'nothing new to draw');
+    draw(); assert.equal(n, 2); page.hidden = true; seen(); assert.equal(n, 2);
+  } finally { delete globalThis.MutationObserver; }
+});

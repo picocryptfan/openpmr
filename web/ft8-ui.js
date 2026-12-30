@@ -38,7 +38,8 @@
 
   // --- the radio line and the slot timer ---------------------------------------------------------------
   const sending = () => !!(tx && tx.run === 3);
-  function drawLine() {
+  const seen = d => (window.PmrLists && window.PmrLists.whenSeen ? window.PmrLists.whenSeen($('ft8-meter'), d) : d), drawLine = seen(lineNow), tick = seen(tickNow);
+  function lineNow() {
     const st = state || (session && session.state) || null;
     $('ft8-f').textContent = st ? mhz(st.rx_hz) : '-';
     $('ft8-rmode').textContent = st ? (O.MODES[st.mode] || 'mode ' + st.mode) + (ft8 && ft8.mode ? ', ' + F.modeName(ft8.mode) : '') : '';
@@ -58,10 +59,10 @@
     band.value = hit ? String(hit[col] * 1000) : '';
   }
   const radioMs = () => ((F.dayMs(Date.now()) + clockOff) % 86400000 + 86400000) % 86400000;
-  function tick() {
+  function tickNow() {
     const p = $('ft8-slot-p'), bar = $('ft8-slot-bar'), sec = $('ft8-slot-s');
     $('ft8-slot').classList.toggle('tx', sending());
-    if (!ft8 || !(ft8.mode === 1 || ft8.mode === 2)) { p.textContent = 'Not decoding'; bar.style.width = '0%'; sec.textContent = ''; return; }
+    if (!ft8 || !(ft8.mode === 1 || ft8.mode === 2)) { if (p.textContent !== 'Not decoding') { p.textContent = 'Not decoding'; bar.style.width = '0%'; sec.textContent = ''; } return; }
     const ms = F.SLOT_MS[ft8.mode], now = radioMs(), into = now % ms, n = sending() ? rowOf(tx.text) : 0;
     p.textContent = Math.floor(now / ms) % 2 ? '2nd' : '1st';
     bar.style.width = Math.round(into * 100 / ms) + '%';

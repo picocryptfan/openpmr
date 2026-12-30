@@ -25,7 +25,7 @@
   const put = (e, t) => { if (e.textContent !== t) e.textContent = t; };   // a text is written only when it changed: each writing lays the page out again
   const control = () => session && session.connected && session.access === O.Access.CONTROL;
   const fmtHz = hz => { const s = String(Math.round(hz)).padStart(7, '0'); return (s.slice(0, -6) + '.' + s.slice(-6, -3) + '.' + s.slice(-3)); };
-  const kHz = hz => (hz / 1000).toLocaleString('en-CA', { maximumFractionDigits: 1 }) + ' kHz';
+  const tenth = new Intl.NumberFormat('en-CA', { maximumFractionDigits: 1 }), kHz = hz => tenth.format(hz / 1000) + ' kHz';
 
   // --- browser support -------------------------------------------------------------------------------
   const native = NativeTransport.supported(); // in the OpenPMR app: its own serial bridge, no browser needed
@@ -734,8 +734,9 @@
     const dial = (state && performance.now() - tunedAt < 400 ? state.rx_hz : state && sameFor <= 10 ? f.centre_hz - offMiddle : state ? state.rx_hz : f.centre_hz) + offMiddle;
     return { span, centre: window.PmrZoom ? window.PmrZoom.inside(dial + seen.off, span, mid + (h && performance.now() - tunedAt < 400 && state ? state.rx_hz - heardAt : 0), half) : dial };
   }
+  const wide = () => window.PmrFall.box(ui.waterfall).clientWidth; let marksAt = '';
   // Spots stand over the picture: they move with it while it glides to a new frequency.
-  const marksFollow = () => { if (tape) tape.draw(); if (middle) $('wf-marks').style.transform = 'translateX(' + (fall.x(middle) - ui.waterfall.clientWidth / 2).toFixed(1) + 'px)'; };
+  const marksFollow = () => { if (tape) tape.tick(); const to = middle ? 'translateX(' + (fall.x(middle) - wide() / 2).toFixed(1) + 'px)' : marksAt; if (to !== marksAt) $('wf-marks').style.transform = marksAt = to; };
   // Tuned here or on the radio: the picture moves at once, the frames for it come a moment later.
   function retuned(was) {
     if (!fall || !was || state.rx_hz === was.rx_hz) return;
@@ -785,13 +786,13 @@
   if (hands) { hands.listen(ui.spectrum); hands.listen(ui.waterfall); }
   // The tuning tape (tape.js): the same drag, tap and step as the waterfall and the dial, so the same rules
   if (window.PmrTape) {
-    tape = new window.PmrTape.Tape($('tape'), { view: () => (fall && spectrum && state && ui.waterfall.clientWidth ? { x: hz => fall.x(hz), hz: x => fall.hz(x), wide: fall.wide,
+    tape = new window.PmrTape.Tape($('tape'), { view: () => (fall && spectrum && state && wide() ? { x: hz => fall.x(hz), hz: x => fall.hz(x), wide: fall.wide,
       dial: state.rx_hz + (Math.abs(offMiddle) < spectrum.span_hz / 2 ? 0 : offMiddle) } : null),
     drag: dragBy, tap: tapAt, tune, may: () => !!(state && control()), step: () => ui.step.selectedOptions[0].textContent,
     home() { if (!fall || !spectrum || !state) return; seen.off = 0; const l = lookAt(spectrum); fall.view(l.centre, l.span); middle = l.centre; } });
     tape.draw(); ui.step.addEventListener('change', () => tape.draw()); setInterval(() => { if (!document.hidden) tape.tick(); }, 250);
-    new MutationObserver(() => tape.draw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-look', 'data-colour', 'style'] });
-    if (document.fonts) document.fonts.ready.then(() => tape.draw());
+    new MutationObserver(() => tape.look()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-look', 'data-colour', 'style'] });
+    if (document.fonts) document.fonts.ready.then(() => tape.look());
   }
   function zoomKey(k) {   // + and -, about the pointer or the dial; 0 as it started
     if (!fall || !spectrum || !state || !ui.waterfall.clientWidth) return false;
