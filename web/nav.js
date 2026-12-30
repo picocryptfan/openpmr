@@ -54,7 +54,7 @@
     { name: 'Text', addr: 'digital/keyboard' }, { name: 'CW', addr: 'operate/cw' }, { name: 'Pictures', addr: 'digital/pictures' },
   ];
   // look-frame: the bar below adds the two pages opened most; the rest are the menu's.
-  const BAR = DASH_TABS.concat([{ name: 'Channels', addr: 'channels/channels' }, { name: 'Settings', addr: 'settings/radio' }]);
+  const BAR = DASH_TABS.concat([{ name: 'Channels', addr: 'channels/channels' }, { name: 'Log', addr: 'log/log' }, { name: 'Settings', addr: 'settings/radio' }]);
   // dash-menu: a page (any view but the dashboards, the front panel and the decoders) takes the area under the bar
   // wider than 40rem, as Settings takes the radio's whole screen (docs/app-dashboard.md § 3): body[data-page="on"].
   const SCREEN_VIEWS = DASH_TABS.map(t => t.addr).concat(['operate/panel', 'digital/decoders']);

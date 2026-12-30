@@ -22,6 +22,7 @@
   let session = null, demo = null, state = null, spectrum = null, busy = false, wanted = null, ticker = null;
 
   const say = text => { ui.status.textContent = text; };
+  const put = (e, t) => { if (e.textContent !== t) e.textContent = t; };   // a text is written only when it changed: each writing lays the page out again
   const control = () => session && session.connected && session.access === O.Access.CONTROL;
   const fmtHz = hz => { const s = String(Math.round(hz)).padStart(7, '0'); return (s.slice(0, -6) + '.' + s.slice(-6, -3) + '.' + s.slice(-3)); };
   const kHz = hz => (hz / 1000).toLocaleString('en-CA', { maximumFractionDigits: 1 }) + ' kHz';
@@ -694,12 +695,13 @@
   // --- meters -------------------------------------------------------------------------------------------
   function showMeters(m) {
     const dbm = m.signal_dbm_x10 / 10;
-    ui['m-sig'].textContent = dbm.toFixed(1) + ' dBm';
+    put(ui['m-sig'], dbm.toFixed(1) + ' dBm');
     ui['m-bar'].value = Math.max(0, Math.min(100, (dbm + 130) * 100 / 90));
-    ui['m-fwd'].textContent = (m.fwd_dw / 10).toFixed(1) + ' W';
-    ui['m-swr'].textContent = m.swr_x100 ? (m.swr_x100 / 100).toFixed(2) : '–';
-    ui['m-bat'].textContent = (m.battery_mv / 1000).toFixed(2) + ' V';
-    ui['m-pa'].textContent = (m.pa_temp_x10 / 10).toFixed(1) + ' °C';
+    put(ui['m-fwd'], (m.fwd_dw / 10).toFixed(1) + ' W');
+    put(ui['m-swr'], m.swr_x100 ? (m.swr_x100 / 100).toFixed(2) : '–');
+    put(ui['m-bat'], (m.battery_mv / 1000).toFixed(2) + ' V');
+    put(ui['m-pa'], (m.pa_temp_x10 / 10).toFixed(1) + ' °C');
+    if (window.pmrKeys) window.pmrKeys.meters(m);
     if (window.PmrScreen) window.PmrScreen.meters(m);   // dash-screen: the S-meter, Forward and SWR, the battery
   }
 
@@ -757,9 +759,9 @@
     }
     fall.push({ centre: f.centre_hz, span: f.span_hz, points: f.points, floor: f.floor_dbm_x10 / 10, step: f.step_x10 / 10 || 1 });
     marksFollow();
-    ui.lo.textContent = fmtHz(Math.round(centre - span / 2));
-    ui.span.textContent = kHz(Math.round(span / 100) * 100) + ' wide';
-    ui.hi.textContent = fmtHz(Math.round(centre + span / 2));
+    put(ui.lo, fmtHz(Math.round(centre - span / 2)));
+    put(ui.span, kHz(Math.round(span / 100) * 100) + ' wide');
+    put(ui.hi, fmtHz(Math.round(centre + span / 2)));
     if (window.pmrMarks) window.pmrMarks.frame({ centre_hz: Math.round(centre), span_hz: Math.round(span) });
   }
   // Hands on it (zoom.js): sideways tunes, two fingers or the wheel zoom about where they are, a tap tunes there.
@@ -796,6 +798,7 @@
     if (k === '0') { seen.span = seen.off = 0; const l = lookAt(spectrum); fall.view(l.centre, l.span); middle = l.centre; return true; }
     const x = hands && hands.over !== undefined ? hands.over : Math.max(0, Math.min(ui.waterfall.clientWidth, fall.x(state.rx_hz))); zoomTo(fall.wide * (k === '-' ? 1.5 : 1 / 1.5), x, fall.hz(x)); return true;
   }
+  window.pmrZoom = zoomKey;   // the sheet of the small key on the tape (facekeys-ui.js)
   let resizeTimer = 0;
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (session && session.connected && session.has(O.Cap.SPECTRUM)) subscribeSpectrum().catch(() => {}); }, 400); });
 

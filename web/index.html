@@ -1085,6 +1085,94 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   .dash-whole #app .ft8-act :is(.m-cols, .dec) { grid-template-columns: 3.9em 2em minmax(0, 1fr) auto; } .dash-whole #app .ft8-act :is(.m-cols, .dec) > :is(:nth-child(3), :nth-child(4), :nth-child(7)) { display: none; }
 }
 </style>
+<style>
+/* The page's face (facekeys-ui.js), the same in our own app and in Dashboard's tab. Off a phone: the head, 88 px; the
+   picture with the radio's keys at its right; the bar, 64 px. Settings cover the picture and the keys. It comes after the
+   older rules of the frame and stands over them: F is a part of each of its selectors that outweighs theirs. */
+#fk, #fk-vol, #fk-sheet, #fk-beside, #fk-say, #fk-state, #fk-ctl, #fk-picture, #set-head, #set-list { display: none; }
+@media (min-width: 40.0625rem) {
+  :root { --side-w: 0px; --side-n: 0px; --col: 25rem; }
+  body[data-view] :is(#app, #F#F#F).shell { grid-template: "strip strip ptt" 88px "col col col" minmax(0, 1fr) "foot foot foot" 64px / minmax(0, 1fr) 0 13rem; background: var(--sheet); }
+  :is(#app, #F#F#F) :is(.dash-top, .side, #dash-look, #dash-menu, #menu, #strip .sheet-btns, #strip .scr-status, #strip .scr-sub, #strip .sheet, .strip-meters, #face, #nav-tabs, .scale) { display: none; }
+  /* the head */
+  body[data-view] :is(#app, #F#F#F) #strip { grid-area: strip; display: flex; align-items: center; height: 88px; min-height: 0; padding: 0 10px 0 14px; gap: 14px; border-bottom: 1px solid var(--edge); }
+  body[data-view] :is(#app, #F#F#F) #strip .tune { display: contents; }
+  body[data-view] :is(#app, #F#F#F) #strip .tune button { flex: none; width: 54px; height: 54px; font: 600 28px/1 var(--semi); }
+  :is(#app, #F#F#F) #strip #down { order: 1; } :is(#app, #F#F#F) #strip #up { order: 3; }
+  :is(#app, #F#F#F) #strip .dial { order: 2; flex: none; padding: 0; margin: 0; cursor: pointer; } :is(#app, #F#F#F) #strip .dial > .unit { display: none; }
+  :is(#app, #F#F#F) #dial { font-size: clamp(2.25rem, 4.6vw, 3.75rem); }
+  body[data-view] :is(#app, #F#F#F) #strip #smeter { order: 4; flex: 0 1 21rem; min-width: 0; margin-left: 14px; padding: 0; border: 0; cursor: pointer; }
+  :is(#app, #F#F#F) #strip .slot { order: 5; }
+  #fk-state { order: 9; margin-left: auto; flex: none; display: grid; grid-template-columns: auto auto; column-gap: 14px; font: 600 15px/1.42 var(--semi); }
+  #fk-state p { display: contents; } #fk-state p[hidden] { display: none; } #fk-state span { color: var(--ink2); font-weight: 500; } #fk-state #fk-air { color: var(--live); font-weight: 600; } #fk-state #fk-air.tx { color: var(--alarm-ink); }
+  /* the bar */
+  body[data-view] :is(#app, #F#F#F) .dash-foot { grid-area: foot; gap: 8px; padding: 7px 10px; height: 64px; border-top: 1px solid var(--edge); background: var(--sheet); }
+  :is(#app, #F#F#F) .dash-foot .dash-tabs { gap: 8px; min-width: 0; }
+  :is(#app, #F#F#F) .dash-foot .dash-tabs a { flex: 1 1 0; min-width: 0; padding: 0 4px; border: 1px solid var(--rule); border-radius: 2px; background: var(--field); font: 600 18px var(--semi); justify-content: center; }
+  :is(#app, #F#F#F) .dash-foot .dash-tabs a[aria-current] { background: var(--fill); border-color: var(--fill); color: var(--on-fill); } :is(#app, #F#F#F) .dash-foot .ic { display: none; }
+  :is(#app, #F#F#F) .dash-foot #dash-ctl { display: none; }
+  #fk-ctl { display: block; flex: 0 0 116px; padding: 0 4px; border: 0; background: none; color: var(--ink2); font: 500 15px/1.2 var(--semi); }
+  :is(#app, #F#F#F) .dash-foot #tx-lock:not([hidden]) { display: block; flex: 0 0 90px; min-height: 0; padding: 0 4px; border: 1px solid var(--rule); border-radius: 2px; background: var(--field); color: var(--ink); font: 600 15px/1.15 var(--semi); white-space: normal; }
+  body[data-view] :is(#app, #F#F#F) > .col { grid-area: col; border: 0; }
+  /* the Radio page */
+  body[data-view="operate/receive"] :is(#app, #F#F#F).shell { grid-template: "strip strip strip" 88px "scope keys keys" minmax(0, 1fr) "scope vol ptt" 71px "foot foot foot" 64px / minmax(0, 1fr) calc(var(--col) - 194px) 194px; }
+  body[data-view="operate/receive"] :is(#app, #F#F#F) .scope-col { grid-area: scope; display: flex; height: auto; margin: 0; padding: 0; border: 0; border-right: 1px solid var(--edge); overflow: hidden; }
+  body[data-view="operate/receive"] :is(#app, #F#F#F) .scope-col .scope { flex: 1; height: 100%; grid-template-rows: 92px 44px minmax(0, 1fr); }
+  body[data-view="operate/receive"] :is(#app, #F#F#F) > .col { grid-area: scope; align-self: start; z-index: 5; max-height: 60%; min-height: 0; padding: 0; overflow-y: auto; border: 0; background: var(--sheet); }
+  body[data-view="operate/receive"] :is(#app, #F#F#F) > .col > .view { display: none; }
+  body[data-view="operate/receive"] #fk { grid-area: keys; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(48px, 1fr); gap: 6px; max-height: 410px; min-height: 0; padding: 8px 10px 0; overflow-y: auto; }
+  :is(#fk, #fk-body .fk-grid) button { min-width: 0; min-height: 48px; border: 1px solid var(--rule); border-radius: 2px; background: var(--field); color: var(--ink); font-family: var(--semi); }
+  #fk button { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 1px; padding: 0 6px 0 9px; text-align: left; touch-action: manipulation; }
+  #fk button span { font: 500 14px/1.15 var(--semi); color: var(--ink2); white-space: nowrap; } #fk button b { font: 600 18px/1.15 var(--semi); max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #fk button.one { align-items: center; text-align: center; } #fk button.one span { font: 600 17px/1.1 var(--semi); color: var(--ink); white-space: normal; } #fk button.one b { display: none; }
+  #fk button.on { box-shadow: inset 4px 0 0 var(--info); } #fk button.on b { color: var(--info); }
+  #fk button[aria-disabled="true"], #fk button[aria-disabled="true"] :is(span, b) { color: var(--off, var(--ink2)); } #fk button[aria-disabled="true"] { background: none; }
+  #fk button[aria-expanded="true"], #fk button[aria-expanded="true"] :is(span, b) { background: var(--fill); color: var(--on-fill); }
+  /* TX lock is app.js's own key and its words: shown as the others are, whole while it asks for a second tap */
+  #fk #tx-lock:not([hidden]) { display: flex; margin: 0; font-size: 0; height: auto; } #fk #tx-lock::before { content: "TX lock"; font: 500 14px/1.15 var(--semi); color: var(--ink2); } #fk #tx-lock::after { content: "Off"; font: 600 18px/1.15 var(--semi); }
+  #fk #tx-lock[aria-pressed="true"] { background: var(--field); color: var(--info); box-shadow: inset 4px 0 0 var(--info); } #fk #tx-lock[aria-pressed="true"]::after { content: "On"; } #fk #tx-lock.asks { font: 600 14px/1.1 var(--semi); } #fk #tx-lock.asks::before, #fk #tx-lock.asks::after { display: none; }
+  body[data-view="operate/receive"] #fk-vol { grid-area: vol; display: flex; align-items: center; gap: 6px; margin: 6px 0 10px 10px; padding: 0 10px 0 0; border: 1px solid var(--rule); border-radius: 2px; background: var(--field); font: 500 15px var(--semi); min-width: 0; }
+  #fk-vol #fk-sound { flex: none; min-height: 100%; padding: 0 0 0 10px; border: 0; background: none; color: var(--ink2); font: inherit; }
+  :is(#app, #F#F#F) #fk-vol label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0; } #fk-vol input { flex: 1; min-width: 0; width: 0; padding: 0; accent-color: var(--info); } #fk-vol output { font: 600 17px var(--semi); color: var(--ink); min-width: 1.4em; text-align: right; }
+  body[data-view] :is(#app, #F#F#F) .ptt-row { grid-area: ptt; border-bottom: 1px solid var(--edge); padding: 7px 10px 7px 6px; }
+  body[data-view="operate/receive"] :is(#app, #F#F#F) .ptt-row { position: relative; width: auto; border: 0; padding: 6px 10px 10px 6px; }
+  body[data-view] :is(#app, #F#F#F) .ptt-row #ptt { width: 100%; height: 100%; min-height: 0; padding: 0 4px; border-radius: 2px; font: 600 18px/1.1 var(--semi); }
+  body[data-view="operate/receive"] :is(#app, #F#F#F) .ptt-row #ptt-why:not(:empty) { position: absolute; left: auto; right: 100%; bottom: 8px; width: max-content; max-width: 24rem; margin-right: calc(var(--col) - 180px); padding: 6px 10px; background: var(--fill); color: var(--on-fill); z-index: 6; }
+  .in-dash:not(.dash-whole) body[data-view="operate/receive"] #fk-vol { grid-column: vol / ptt; margin-right: 10px; }
+  #fk-say:not([hidden]) { grid-area: scope; display: block; align-self: end; justify-self: start; z-index: 9; margin: 0 12px 12px; padding: 8px 12px; max-width: 28rem; border-radius: 2px; background: var(--fill); color: var(--on-fill); font: 600 16px/1.3 var(--semi); }
+  #ptt-why.idle, :is(#app, #F#F#F) .tape :is(.t-down, .t-up) { display: none !important; }   /* the head has these two keys */
+  /* the sheet, and what takes a touch beside it */
+  #fk-beside:not([hidden]) { grid-area: scope; display: block; z-index: 7; touch-action: none; }
+  #fk-sheet:not([hidden]) { grid-area: scope; display: flex; flex-direction: column; justify-self: end; width: min(400px, 100%); min-height: 0; z-index: 8; border-left: 1px solid var(--edge); background: var(--sheet); box-shadow: 0 0 16px rgb(0 0 0 / 0.25); }
+  .fk-head, body[data-set="on"] #set-head { display: flex; flex: none; align-items: center; justify-content: space-between; height: 51px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--rule); font: 600 20px var(--semi); }
+  :is(.fk-head, #set-head) button { min-width: 84px; min-height: 40px; border: 1px solid var(--rule); border-radius: 2px; background: var(--field); font: 600 17px var(--semi); }
+  :is(#app, #F#F#F) #fk-body { display: block; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px; font-family: var(--semi); }
+  #fk-body h3 { margin: 14px 0 6px; font: 600 17px var(--semi); } #fk-body > button, #fk-body > .fk-grid ~ button { width: 100%; min-height: 48px; margin-top: 8px; }
+  #fk-body .fk-grid { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 8px; }
+  #fk-body .fk-grid button { min-height: 58px; padding: 4px; } #fk-body .fk-grid b { display: block; font: 600 19px/1.15 var(--semi); } #fk-body .fk-grid small { font: 500 14px/1.15 var(--semi); color: var(--ink2); }
+  #fk-body .fk-grid button[aria-pressed="true"], #fk-body .fk-grid button[aria-pressed="true"] small { background: var(--fill); color: var(--on-fill); }
+  #fk-body .lab { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font: 500 16px var(--semi); } #fk-body .lab input { flex: 1; min-width: 0; min-height: 48px; font-size: 18px; } #fk-body .lab output { font-weight: 600; }
+  #fk-body .fk-typed { margin: 0 0 8px; min-height: 1.2em; font: 600 34px/1.2 var(--tall); text-align: right; } #fk-body .fk-go { background: var(--fill); color: var(--on-fill); font: 600 20px var(--semi); min-height: 54px; } #fk-body .fk-go[aria-disabled="true"] { opacity: 0.6; }
+  body[data-view="operate/receive"] #fk-picture { display: block; position: absolute; right: 0; top: 0; z-index: 2; min-height: 44px; height: 44px; padding: 0 10px; border: 0; border-left: 1px solid var(--rule); border-radius: 0; background: var(--sheet); color: var(--ink2); font: 600 14px var(--semi); }
+  /* Settings: the list at the left, the page at the right, over the picture and the keys */
+  body[data-set="on"] :is(#app, #F#F#F).shell { grid-template: "strip strip strip" 88px "seth seth seth" 51px "setl col col" minmax(0, 1fr) "foot foot foot" 64px / 250px minmax(0, 1fr) 0; }
+  body[data-set="on"] #set-head { grid-area: seth; }
+  body[data-set="on"] #set-list { grid-area: setl; display: block; overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 8px; border-right: 1px solid var(--rule); }
+  #set-list :is(a, button) { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 2px; background: none; color: var(--ink); text-align: left; text-decoration: none; font: 600 17px var(--semi); } #set-list a[aria-current] { background: var(--fill); color: var(--on-fill); }
+  #set-list button { margin-top: 8px; border: 1px solid var(--rule); background: var(--field); }
+  body[data-set="on"] :is(#app, #F#F#F) .ptt-row { display: none; } body[data-set="on"] :is(#app, #F#F#F) .scope-col { display: none; }
+}
+@media (min-width: 85rem) { :root { --col: 28.75rem; } }
+/* upright, or narrow: the keys under the picture */
+@media (min-width: 40.0625rem) and (orientation: portrait), (min-width: 40.0625rem) and (max-width: 60rem) {
+  body[data-view="operate/receive"] :is(#app, #F#F#F).shell { grid-template: "strip strip" 88px "scope scope" minmax(0, 1fr) "keys keys" auto "vol ptt" 71px "foot foot" 64px / minmax(0, 1fr) 194px; }
+  body[data-view="operate/receive"] #fk { grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: 52px; align-content: start; border-top: 1px solid var(--edge); }
+  body[data-view="operate/receive"] :is(#app, #F#F#F) .ptt-row #ptt-why:not(:empty) { margin-right: 0; }
+  :is(#app, #F#F#F) .dash-foot .dash-tabs a { font-size: 16px; } #fk-ctl { flex-basis: 84px; font-size: 14px; }
+  body[data-view] :is(#app, #F#F#F) #strip #smeter { flex: 1 1 6rem; margin-left: 0; }
+}
+@media (min-width: 40.0625rem) and (max-width: 60rem) and (orientation: landscape) { body[data-view="operate/receive"] #fk { grid-template-columns: repeat(8, minmax(0, 1fr)); grid-auto-rows: 48px; } #fk button span { font-size: 12px; } #fk button b { font-size: 16px; } #fk button.one span { font-size: 14px; } }
+</style>
 </head>
 <body>
 <main id="app" class="shell">
@@ -1099,6 +1187,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   <div class="dash-foot frame">
   <nav id="dash-tabs" class="dash-tabs" aria-label="Dashboards"></nav>
   <button type="button" id="dash-menu" aria-controls="menu" aria-expanded="false" aria-haspopup="dialog" title="Menu (F9)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/></svg>Menu</button>
+  <button type="button" id="fk-ctl" title="Ask for control, or give it back">Not connected</button>
   <button type="button" id="dash-look" aria-label="Dark or Light" title="Dark or Light"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button>
   </div>
   <div class="ptt-row">
@@ -1129,6 +1218,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
     <div class="sm-read"><b id="s-units">S&ndash;</b><span id="s-dbm">&ndash; dBm</span></div></div>
     <div class="sm-tx"><span>Forward <b id="s-fwd">&ndash;</b></span><span>SWR <b id="s-swr">&ndash;</b></span></div>
   </div>
+  <div id="fk-state" role="group" aria-label="The radio now"><p><span id="fk-air">No radio</span><b id="fk-utc"></b></p><p hidden><span>Battery</span><b id="fk-bat"></b></p><p hidden><span>Power stage</span><b id="fk-pa"></b></p></div>
   <div class="slot ft8-slot" id="ft8-slot" role="group" aria-label="Time in this period"><span id="ft8-slot-p">Not decoding</span><span class="t" aria-hidden="true"><i id="ft8-slot-bar"></i></span><span id="ft8-slot-s"></span></div>
   <div class="slot js8-slot" id="js8-slot" role="group" aria-label="Time in this period"><span id="js8-slot-p">Not decoding</span><span class="t" aria-hidden="true"><i id="js8-slot-bar"></i></span><span id="js8-slot-s"></span></div>
   <div class="scr scr-sub"><span>VFO <b id="sub-vfo">A</b></span><button type="button" class="sheet-btn" id="sub-step" aria-controls="sheet-freq" aria-haspopup="true">step</button><span>split <b id="sub-split">off</b></span></div>
@@ -1192,11 +1282,18 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 <section class="scope-col" aria-label="Spectrum and waterfall">
   <div class="scope">
     <canvas id="spectrum" aria-label="Spectrum; tap or drag sideways to tune, two fingers, the wheel or the + and - keys zoom, 0 shows it as it was"></canvas>
-    <div id="tape" class="tape"><canvas role="spinbutton" tabindex="0" aria-label="Tuning tape: drag it sideways, or use the wheel or the arrow keys; Home returns to the dial"></canvas><button type="button" class="t-down" aria-label="Tune down one step" disabled></button><button type="button" class="t-up" aria-label="Tune up one step" disabled></button><button type="button" class="t-back" title="Back to the dial" hidden></button></div>
+    <div id="tape" class="tape"><canvas role="spinbutton" tabindex="0" aria-label="Tuning tape: drag it sideways, or use the wheel or the arrow keys; Home returns to the dial"></canvas><button type="button" class="t-down" aria-label="Tune down one step" disabled></button><button type="button" class="t-up" aria-label="Tune up one step" disabled></button><button type="button" class="t-back" title="Back to the dial" hidden></button><button type="button" id="fk-picture" aria-haspopup="dialog" aria-controls="fk-sheet">View</button></div>
     <div class="wf-wrap"><canvas id="waterfall" aria-label="Waterfall"></canvas><div id="wf-marks" class="wf-marks" aria-label="Spots on the waterfall"></div></div>
   </div>
   <div class="scale"><span id="lo"></span><span id="span"></span><span id="hi"></span></div>
 </section>
+<section id="fk" aria-label="The radio's keys"></section>
+<div id="fk-vol"><button type="button" id="fk-sound" aria-haspopup="dialog" aria-controls="fk-sheet" title="Volume and sound">Volume</button></div>
+<div id="fk-beside" hidden></div>
+<div id="fk-sheet" role="dialog" aria-labelledby="fk-title" hidden><div class="fk-head"><span id="fk-title"></span><button type="button" id="fk-close">Close</button></div><div id="fk-body"></div></div>
+<p id="fk-say" role="status" aria-live="polite" hidden></p>
+<div id="set-head"><span>Settings</span><button type="button" id="set-close">Close</button></div>
+<nav id="set-list" aria-label="Settings"></nav>
 <div id="face" role="group" aria-label="Front panel: the radio's keys around the screen"><div id="face-l"></div><div id="face-r"></div></div>
 
 <div class="col">
@@ -2301,6 +2398,8 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 <script src="stockrestore.js"></script>
 <script src="stockrestore-ui.js"></script>
 <script src="nav.js"></script>
+<script src="facekeys.js"></script>
+<script src="facekeys-ui.js"></script>
 <script src="menu.js"></script>
 </body>
 </html>
