@@ -539,7 +539,7 @@ const SHEET = (n, step) => `(() => {
   if (theirs.length) { loaded = null; await both(); }
   return over();
   async function both() { for (const cable of [false, true]) if (theirs.some(s => !!s[7] === cable)) { loaded = null; await inside(cable); } }
-  async function inside(cable) {   // from away; or on the cable, where all but what sends is there
+  async function inside(cable) {   // from away; or on the cable, where the page sends too
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.doorWhole = ${cable};` + DOOR.script });
     const there = new Promise((resolve, reject) => { loaded = resolve; setTimeout(() => reject(new Error('no load event in 45 s')), 45000); });
     await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
@@ -563,6 +563,10 @@ const SHEET = (n, step) => `(() => {
         if (shots) await shot(`${prefix}-door-${name}-${theme}-${view.replace('/', '-')}.png`);
       }
       for (const f of (await evaluate(cable ? DOOR.cable : DOOR.keys)).value || ['inside Dashboard: keys measure failed']) fails.push(name + ' 16px ' + theme + ' keys: ' + f);
+      if (cable) for (const lw of w === 980 ? [w, 800] : [w]) {   // the TX lock stands in the bar below there
+        await send('Emulation.setDeviceMetricsOverride', { width: lw, height: h, deviceScaleFactor: 1, mobile: true }); await wait(200);
+        for (const f of (await evaluate(LOCK)).value || ['measure failed']) fails.push(name + ' 16px ' + theme + ' TX lock at ' + lw + ': ' + f);
+      }
     }
   }
   async function over() {

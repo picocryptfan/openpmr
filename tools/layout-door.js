@@ -2,8 +2,8 @@
 // way Dashboard makes it (app/connector/src/page.rs is the real other end), with the demo radio behind it. The radio
 // answers as the connector lets it: page_rule's list of what the page may send, HELLO_ACK without what it may not use,
 // control from the start. The root wears Dashboard's words (data-look, data-units) before anything is drawn.
-// With window.doorWhole it is the connector on this computer's cable: near_rule, HELLO_ACK without SHUT and SHUT2, and a
-// change held back while a row that sends by itself is on.
+// With window.doorWhole it is the connector on this computer's cable: near_rule, and HELLO_ACK without SHUT. The page may
+// send there: all but the encryption keys and the firmware's own messages goes through.
 // LISTS, HAND, REMOTE_CAPS: page.rs and hub.rs. Model 1, board 0 is the pretended radio's: one we have no front panel for.
 'use strict';
 const door = () => {
@@ -14,7 +14,7 @@ const door = () => {
   const start = () => {
     const O = root.Oproto, R = root.OprotoDemo.DemoRadio;
     const whole = root.doorWhole, r = radio = new R(whole ? {} : { model: 1, variant: 0 }); dec = new O.Decoder();
-    if (whole) { for (const b of [2, 5, 11, 14, 18, 19]) if (Math.floor(r.caps / 2 ** b) % 2) r.caps -= 2 ** b; r.caps2 = (r.caps2 | O.Cap2.HAND | O.Cap2.WATTS) & ~0x48; }
+    if (whole) { if (Math.floor(r.caps / 2 ** 19) % 2) r.caps -= 2 ** 19; r.caps2 |= O.Cap2.HAND | O.Cap2.WATTS; }
     else r.caps &= O.Cap.STATE | O.Cap.METERS | O.Cap.SPECTRUM | O.Cap.TEXT | O.Cap.MEMORIES | O.Cap.AUDIO | O.Cap.CHANNELS | O.Cap.FT8 | O.Cap.JS8;
     if (!whole) { r.caps |= O.Cap.AUDIO; r.caps2 = O.Cap2.HAND; }
     const reply = r.reply;
@@ -26,18 +26,8 @@ const door = () => {
     r.connect(b => say(b64(b)));
     setInterval(() => r.tick(performance.now()), 10);
   };
-  // page.rs near_rule: what sends is refused, its stops are not; a change waits for a row left on. 0, or the refusal
-  const SELF = [4127, 16928, 16932, 16890, 16793];
-  const near = (O, f) => {
-    const T = O.T, p = f.payload, u16 = p[0] | p[1] << 8, set = [T.SET_STEP, T.SET_VALUE, T.SET_TEXT].includes(f.type);
-    if ([T.PTT, T.TUNER_CTL, T.FT8_SEND, T.JS8_SEND, T.SSTV_SEND, T.WSPR_CTL].includes(f.type)) return p[0] === 0 ? null : [O.Err.NOT_ON_LINK, 2];
-    if (f.type === T.TEXT_SEND) return p[1] === O.TS.CLEAR ? null : [O.Err.NOT_ON_LINK, 2];
-    if (f.type === T.KEY) return [O.Err.NOT_ON_LINK, 2];
-    if (set && SELF.concat(16822).includes(u16)) return f.type === T.SET_VALUE && !(p[2] | p[3] | p[4] | p[5]) ? null : [O.Err.NOT_ON_LINK, 2];
-    if (!set && ![T.STATE_SET, T.MEM_SET, T.CHAN_SET, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.JS8_CTL, T.VFO_CTL, T.SCAN_CTL, T.SAT_SET, T.SAT_CTL, T.TIME_SET, T.LOG_ADD, T.SAT_CLEAR, T.TUNER_MEM_CLEAR, T.RESTART].includes(f.type)) return null;
-    const on = SELF.findIndex(i => { const m = radio.menu.find(x => x.item === i); return !!m && !!m.value; });
-    return on < 0 ? null : [O.Err.BUSY, 0xE8 + on];
-  };
+  // page.rs near_rule: true where it says no
+  const near = f => f.type >= 0xA0 && f.type <= 0xA2 || f.type >= 0xB6 && f.type <= 0xBC;
   // hub.rs remote_rule with sending off
   const may = (O, f) => {
     const T = O.T, p = f.payload, u16 = p[0] | p[1] << 8;
@@ -56,8 +46,7 @@ const door = () => {
     if (typeof m === 'object') { if (m.open) { if (!open) { open = true; start(); } say({ up: true, home: !!root.doorHome, whole: !!root.doorWhole, writes: !!root.doorWhole, model: 6 }); } return; }
     if (!open) return;
     for (const f of dec.feed(Uint8Array.from(atob(m), c => c.charCodeAt(0)), performance.now())) {
-      const no = root.doorWhole && near(O, f);
-      if (no) radio.error(no[0], f.type, f.seq, no[1]);
+      if (root.doorWhole && near(f)) radio.error(O.Err.NOT_ON_LINK, f.type, f.seq, 2);
       else if (root.doorWhole || may(O, f)) radio.handle(f, performance.now());
       else radio.error(O.Err.NOT_ON_LINK, f.type, f.seq, 4);
     }
@@ -111,29 +100,23 @@ exports.page = view => String.raw`(() => {
   return out;
 })()`;
 
-// On the cable: the menu's pages, channels to change, and a change held back by a row left on, with the key that turns it off.
+// On the cable: the menu's pages, the keys that send, the TX lock, channels to change.
 exports.cable = String.raw`(async () => {
-  const out = [], $ = id => document.getElementById(id), later = () => new Promise(r => setTimeout(r, 150)), r = window.demoRadio, seen = e => e.checkVisibility();
+  const out = [], $ = id => document.getElementById(id), later = () => new Promise(r => setTimeout(r, 150)), seen = e => e.checkVisibility();
   const tiles = [...document.querySelectorAll('.menu-tile')];
   if (tiles.length !== 12 || tiles.some(t => PmrNav.away(t.dataset.addr))) out.push('the menu has ' + tiles.map(t => t.textContent).join(', '));
+  const SENDS = { 'operate/receive': ['#ptt', '#tx-lock'], 'digital/ft8': ['#ft8-enable', '#ft8-msgs'], 'operate/panel': ['#ptt', '#face'] };
   for (const [view, ids] of [['operate/receive', []], ['operate/satellites', ['sats']], ['operate/panel', ['pn-keys']], ['digital/pictures', ['pic']], ['digital/ft8', ['ft8-mode', 'ft8-clock', 'ft8-call', 'ft8-station-set']],
     ['digital/js8', ['js8-mode', 'js8-set']], ['settings/radio', ['set-read']], ['radio/gps', ['gps']], ['radio/sweep', ['sweep']], ['channels/channels', ['ch-write', 'ch-world-open']]]) {
     location.hash = '#' + view; await later();
     for (const id of ids) if (!seen($(id))) out.push(id + ' does not show');
-    for (const s of ['.picd-send', '#kbd-form', '#cw-form', '#ft8-enable', '#ft8-msgs', '#face', '#ptt:not(.on)']) for (const e of document.querySelectorAll(s)) if (seen(e)) out.push(view + ' offers a sending: ' + s);
+    for (const s of SENDS[view] || []) if (!document.querySelector(s) || !seen(document.querySelector(s))) out.push(view + ' does not offer its sending: ' + s);
   }
   if (!document.querySelector('#ch-table tbody tr')) { $('ch-read').click(); for (let i = 0; i < 80 && !document.querySelector('#ch-table tbody tr'); i++) await later(); }
   if (![...document.querySelectorAll('#ch-table tbody tr:first-child input')].some(e => seen(e) && !e.disabled)) out.push('the channels take no change');
   location.hash = '#operate/receive'; await later();
-  const row = r.menu.find(m => m.item === 4127), hz = r.state ? r.state.rx_hz : 0; row.value = 1;
-  $('up').click(); for (let i = 0; i < 10 && $('left-on').hidden; i++) await later();
-  if (!seen($('left-on')) || !/CW beacon/.test($('left-on-say').textContent)) out.push('nothing says that the CW beacon is on');
-  const b = $('left-on').getBoundingClientRect(), foot = document.querySelector('.dash-foot').getBoundingClientRect();
-  if (b.right > innerWidth + 1 || b.bottom > foot.top + 1) out.push('the line about the beacon stands on the bar');
-  $('left-on-off').click(); for (let i = 0; i < 10 && row.value; i++) await later();
-  if (row.value) out.push('Turn it off leaves the CW beacon on');
-  await later(); $('left-on-close').click(); await later();
-  if (seen($('left-on'))) out.push('the line about the beacon does not close');
+  const k = $('ptt').getBoundingClientRect(), foot = document.querySelector('.dash-foot').getBoundingClientRect();
+  if (k.right > innerWidth + 1 || k.bottom > innerHeight + 1 || Math.min(k.bottom, foot.bottom) - Math.max(k.top, foot.top) > 1) out.push('Hold to transmit stands on the bar, or past the edge');
   return out;
 })()`;
 
