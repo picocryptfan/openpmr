@@ -250,7 +250,7 @@
     updRun(() => updWrite(() => upd.write(s.image, onStep, { model: s.model, variant: s.variant, release: s.name, stock: true, erase })));
   });
 
-  $('dfu-start').addEventListener('click', () => { if (serialReady()) openSerial(); });
+  $('dfu-start').addEventListener('click', () => { if (serialReady() || (upd && waits())) openSerial(); });   // waits: no session, as the radio is in its own writer
 
   $('dfu-other').addEventListener('click', ev => { ev.preventDefault(); $('dfu-file').click(); });
   $('dfu-file').addEventListener('change', async ev => {
