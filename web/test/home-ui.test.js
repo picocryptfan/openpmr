@@ -197,3 +197,13 @@ test('how long control stays at home is read from the answer and counted down', 
   assert.match(said.at(-1), /^Your radio was used at home, so control went back there\. Press Ask for control/);
   assert.equal(next, null);
 });
+test('in Dashboard, where home-ui.js is null, a far radio\'s access and its refusal still show', () => {
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
+  assert.equal(H.setup({ getElementById: () => null }, null, () => null), null, 'nothing of ours outside the app');
+  const cut = /function controlRefused\(f\) \{[\s\S]*?\n  \}/.exec(app)[0], ui = { 'access-text': {} };
+  const session = { t: { far: true }, refusal: () => ({ message: 'Another app has control.' }) };
+  new Function('window', 'session', 'O', 'ui', cut + '; controlRefused({ about_type: O.T.CONTROL });')({ pmrHome: null }, session, O, ui);
+  assert.equal(ui['access-text'].textContent, 'Another app has control.');
+  const line = app.split('\n').find(l => l.includes('window.pmrHome.count({ access'));
+  new Function('window', 'session', 'access', 'reason', 'wait', line)({ pmrHome: null }, session, 1, 0, 0);
+});

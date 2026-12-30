@@ -401,7 +401,7 @@
   // Over the line to a radio at home, the app there may refuse control and say why; no ACCESS comes then.
   function controlRefused(f) {
     if (!session || !session.t.far || f.about_type !== O.T.CONTROL) return;
-    window.pmrHome.count(null);
+    if (window.pmrHome) window.pmrHome.count(null);   // null but in the app: in Dashboard's tab a radio is far too
     ui['access-text'].textContent = session.refusal(f.about_type, f).message;
   }
   // look-build-3: with control and nothing wrong, the note on control takes no room: "You have control" in the strip on
@@ -474,7 +474,7 @@
     if (access !== O.Access.CONTROL) { releasePtt(); cwStop(); }
     askLock();
     talks();
-    if (session && session.t.far) window.pmrHome.count({ access, reason, wait });
+    if (session && session.t.far && window.pmrHome) window.pmrHome.count({ access, reason, wait });
     showOperator();
     enableControls();
   }
