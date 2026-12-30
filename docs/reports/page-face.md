@@ -1,6 +1,6 @@
 # page-face: the Radio page's new layout
 
-Branch `page-face`, from `page-send` (fc833cd92). Two passes so far, each stopped at its
+Branch `page-face`, from `page-send` (fc833cd92). Three passes so far, each stopped at its
 context limit; the parts under Next are not done. No firmware, no Rust, no radio used.
 
 ## What is built (27104046f)
@@ -24,7 +24,7 @@ context limit; the parts under Next are not done. No firmware, no Rust, no radio
 - A finger beside the sheet did not close it (b66aa0953): the sheet takes the touch, so Chromium makes no click, and only a click closed it. The first pass had tried it with a made-up click only.
 - "Cannot read properties of null (reading 'count')" (d09a65549): `showAccess` in `web/app.js` called the list of radios at home, which is null outside our app. A refused control request had the same fault and showed nothing. The new test in `home-ui.test.js` failed on the old code with the same words.
 - Scrolls: `tools/face-check.js` sweeps the sheet, the settings list and a page past both ends with real touches and the wheel, at 1280x568, 820x1180 and 390x844. Frequency, span and zoom stay as they were. The same finger on the picture does move the frequency. The old layout's zoom was not made to happen again, so what caused it there is not known.
-- `tools/face-check.js` also holds item 7's standing checks. On a copy with nothing beside the sheet to take the touch and with 40 px keys it failed 21 of 60. It is not yet called by `tools/merge-check.sh`.
+- `tools/face-check.js` also holds item 7's standing checks. On a copy with nothing beside the sheet to take the touch and with 40 px keys it failed 21 of 60.
 
 ## Where I chose
 
@@ -36,27 +36,38 @@ context limit; the parts under Next are not done. No firmware, no Rust, no radio
 
 ## Tests
 
+- On 76278e3aa (third pass), with the last two small commits half in place: all of `web/test`, the files left out before included: 1171 passed, 0 failed. `tools/face-check.js` just before that commit, same page: 178 checks, 0 failed. On 653739b73, the last code commit, both are queued: result not known yet.
 - On f749662d9 (second pass; the same files left out): 930 passed, 0 failed; `tools/face-check.js` on b66aa0953's code: 178 checks, 0 failed, twice.
 - On 27104046f: 929 passed, 0 failed, in `web/test` without `stop-random`, `stop-empties`, `stop-takes-back`, `serial-update`, the `stock*` files and `layout-jobs`, which were not run.
 - New: `web/test/facekeys.test.js`, 6 tests. Six broken copies each failed it: a hold lost, a key with nothing behind it, silence without control, VFO while transmitting, kHz taken as Hz, a digit that can't be deleted.
 - Changed: `dash-held.test.js` expects Log in the bar from away, because the bar has it now.
 - `tools/layout-check.js` was not run. Its rules describe the old layout (the menu, `sb-rx`, the waterfall's full width) and will fail until they are changed.
 
-## Main thread, `page-tap.js`, per cent busy, three runs each
+## Third pass: how busy the page is
 
-| | Runs | Load of the computer |
-|---|---|---|
-| Before, first set | 5, 32, 25 | 4 to 6 |
-| After | 19, 33, 3 | 12 to 13 |
-| Before, second set | 9, 7, 7 | 9 to 11 |
+`tools/page-busy.js`, 30 s, demo radio, 1280x568, both pages at the same moment, processor time of the main thread in per cent; load of the computer 3.3 to 6.7. Old is fc833cd92, new is 0443c4803.
 
-The spread inside one set is wider than any difference, so these show no gain and no loss. The aim of half is not shown.
-Done so far: the meters' and scale's texts are written only when they change, and the keys are drawn at most once a frame.
+| | Run 1 | Run 2 | Run 3 | Middle | Drawings a second |
+|---|---|---|---|---|---|
+| Old | 16.5 | 22.4 | 20.2 | 20.2 | 3 to 12 |
+| New | 5.2 | 6.9 | 7.6 | 6.9 | 25 to 26 |
+
+- So a third of the old page's time, where half was asked. The demo radio's own work is in both.
+- The old page drew less than it asked for: headless Chromium 155 gave it a frame up to a second late. Its figure is thus low, not high. The same stalls are the likely reason for the first pass's spread (3 to 33); that wasn't checked. Whether a real screen or the tablet's page view stalls too is not known: a look at the tablet would settle it.
+- What took the time: `fall.js` and `app.js` asked for the canvas's size at every spectrum row, hidden pages included, and each question made the browser work out the whole page's style.
+- `fall.js` (ebdc7ffa2): the waterfall is copied once a line, on whole pixels, and sleeps by a timer between lines, 24 drawings a second; the curve is drawn with it. While tuned or zoomed it moves at every frame. The fine lines (I/Q on the cable) are drawn at every frame as before.
+- The others (0443c4803): FT8, JS8, Text, CW and Pictures don't write their meter line while hidden, and write the last one when opened; the tape draws only when it changed.
+- A test changed with the brief's rule: `fall.test.js` wanted the waterfall to land between pixels at each frame; it now wants whole lines, evenly. New tests: no empty frame, one copy a line, a hidden page not drawn. All three failed on the old code (ca593197c).
+- `steady` in `lists.js` (the guard of keys that send) no longer reads where a key stands while its page is hidden; the answer there was already "nowhere".
+
+## Third pass: the look
+
+- All nine pages at the five sizes, night and day, measured by a script for keys under 44 px, words cut and anything past the edge; looked at by eye: 1280x568, 820x1180 by day, 390x844. In that first set CW, Text, Channels and Log had wrong addresses and showed Radio; they were taken again at 1280x568 and 390x844 only.
+- Mended (76278e3aa): the phone's Keys key stood in the head of every page and pushed it onto two lines (a fault of the second pass); a phone's fields, tabs and small keys were 40 px high; the file fields had the browser's own key. Text's "My call" row touched the edge (653739b73, not looked at again).
 
 ## Next, in this order
 
-1. Lighter (item 4), not started: first a measure over 30 s with the rows drawn counted, load under 4. Then `nav.js`'s observers, `fall.js`'s waterfall, and views that are hidden. `keys`' `draw` still runs once a second on every page.
-2. Look at each page and size (item 5). Looked at so far, by day only: FT8 and JS8, Log, CW and Channels at one or two sizes, and the phone's Radio, FT8, SWR sweep and settings list. Seen and not mended: the file fields of Log, Radio settings and SWR sweep show the browser's own "Choose File"; on a phone the Digital tabs are low for a finger.
-3. The old layout out (item 6): the menu, `#face`, the number side, `.sheet-btns`, `.scr-status`, `strip-meters` and the `data-held` rules that only moved things. At 800x600 an old rule still hides the S-meter. `strip.test.js`, `menu.test.js`, `face.test.js` and `screen.test.js` describe parts of it.
-4. `tools/layout-check.js` and `tools/layout-door.js` to the new face (item 7), `face-check.js` into the merge check, then the web tests listed under Tests as not run, and all of `web/test` once.
-5. The manual's app chapter, CHANGELOG, hidden settings if a control went (item 8), then the draft pull request to `page-send`.
+1. The rest of the look: CW, Text, Channels and Log at 1280x800, 1366x768 and 820x1180; every colour theme (only orange at night was opened); not connected; from away; the transmitting head. The script is `~/.cache/tmp/page-face/p3/looks.js OUT SIZES LOOKS MODE` (MODE cable, away, none or tx).
+2. The old layout out (item 6), not started: the menu (`#menu`, `menu.js`), `#face` and `face.js`, the number side, `.sheet-btns`, `.scr-status`, `strip-meters` and the `data-held` rules that only moved things. At 800x600 an old rule still hides the S-meter. `strip`, `menu`, `face`, `screen`, `ask`, `panel-keys` and `vfo.test.js` describe parts of it. The meter readings are still written into hidden parts of it.
+3. `tools/layout-check.js` and `tools/layout-door.js` to the new face. Not run in this pass either; it will fail in the merge check until it is changed. `tools/face-check.js` is in the merge check now, as "web keys"; the merge check itself was not run with it.
+4. The manual's app chapter (08: the bar, the Radio dashboard, the front panel, Menu and pages), CHANGELOG, hidden settings if a control went; then the draft pull request to `page-send`.
