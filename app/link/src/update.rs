@@ -647,6 +647,14 @@ impl Writer<'_> {
         if let Err(why) = check(&self.image, &self.job, radio, self.known) {
             return Ok(Err(if radio.updater() { End::Stopped(why) } else { End::Refused(why) }));
         }
+        if !radio.updater() { // the radio's own word, now: what it pushed before may be old, or was lost on its way
+            let n = l.send(t::STATE_GET, &[])?;
+            match l.answer(n, &[t::STATE, t::ERROR], self.times.answer)? {
+                Some(f) if f.ty == t::STATE && f.payload.get(9).map_or(false, |b| b & 1 == 0) => {}
+                Some(f) if f.ty == t::STATE => return Ok(Err(End::Refused("The radio is sending. Nothing was written.".into()))),
+                _ => return Ok(Err(End::Refused("The radio didn't say whether it is sending. Nothing was written.".into()))),
+            }
+        }
         let mut p = (self.job.size as u32).to_le_bytes().to_vec();
         p.extend_from_slice(&unhex(&self.job.sha256).unwrap_or_default());
         p.extend_from_slice(&[self.job.model, 0xFF]);

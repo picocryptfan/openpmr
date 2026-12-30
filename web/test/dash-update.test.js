@@ -92,6 +92,17 @@ test('no backup, a lost piece, another model: nothing starts', async () => {
   p.done();
 });
 
+test('while the radio sends the page starts nothing; once it is off the next tap does', async () => {
+  const p = await page();
+  p.s.state = { flags: 1 };
+  await assert.rejects(p.u.write(NEW, null, { sure: true, older: true }), e => e.kind === 'refused' && e.message === 'The radio is sending. Nothing was written.');
+  assert.ok(!p.con.sent.some(m => m.image || m.write));
+  p.s.state = { flags: 0 };
+  await p.u.write(NEW, null, { sure: true, older: true });
+  assert.ok(p.con.wrote);
+  p.done();
+});
+
 test('what the connector says at a bad end is what the person reads; silence too has words', async () => {
   let p = await page({ tells: [{ end: 'stopped', why: 'The update stopped: x.' }] });
   await assert.rejects(p.u.write(NEW, null, { sure: true, older: true }), e => e.kind === 'stopped' && e.message === 'The update stopped: x.');

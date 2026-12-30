@@ -201,11 +201,13 @@ struct Fake {
     lose_end: bool,
     /// It loses the link at each start, and knows nothing of that start after.
     forgets: bool,
+    /// Whether it transmits, as its STATE says; None: it doesn't answer that.
+    sends: Option<bool>,
 }
 impl Fake {
     fn new() -> Fake {
         Fake { flash: vec![0xFF; MOST], next: 0, size: 0, sha: vec![0; 32], state: st::IDLE, updater: false, release: "old".into(), begins: 0,
-            chunks: 0, cut: None, refuse: 0, noise: None, stock: false, heard_by_stock: 0, lose_end: false, forgets: false }
+            chunks: 0, cut: None, refuse: 0, noise: None, stock: false, heard_by_stock: 0, lose_end: false, forgets: false, sends: Some(false) }
     }
     fn status(&self, sha: &[u8]) -> (u8, Vec<u8>) {
         let mut p = vec![self.state, self.refuse];
@@ -236,6 +238,7 @@ impl Fake {
                 (said, false)
             }
             t::CONTROL => (vec![(t::ACCESS, vec![CONTROL, 0])], false),
+            t::STATE_GET => (self.sends.map(|on| (t::STATE, [&[0; 9][..], &[on as u8, 0, 0, 0, 0, 0]].concat())).into_iter().collect(), false),
             t::UPDATE_GET if p.len() == 4 => {
                 let sha = ring::digest::digest(&ring::digest::SHA256, &self.flash[..u32le(p, 0) as usize]);
                 self.size = u32le(p, 0) as usize;
@@ -411,6 +414,12 @@ fn a_refusal_and_a_leaving_before_it_began_change_nothing() {
     let end = write(&r, &d, Some((job(&b), b.clone())), &Flags::default(), &[], || true, |_| {});
     assert!(matches!(&end, End::Refused(w) if w.contains("battery")), "{end:?}");
     assert_eq!((r.lock().unwrap().updater, kept(&d)), (false, None));
+    for (sends, word) in [(Some(true), "is sending"), (None, "whether it is sending")] {
+        let r = Arc::new(Mutex::new(Fake { sends, ..Fake::new() }));
+        let end = write(&r, &d, Some((job(&b), b.clone())), &Flags::default(), &[], || true, |_| {});
+        assert!(matches!(&end, End::Refused(w) if w.contains(word) && w.contains("Nothing was written")), "{end:?}");
+        assert_eq!((r.lock().unwrap().begins, kept(&d)), (0, None));
+    }
     let r = Arc::new(Mutex::new(Fake::new()));
     let flags = Flags { leave: true.into(), ..Flags::default() };
     let end = write(&r, &d, Some((job(&b), b.clone())), &flags, &[], || true, |_| {});

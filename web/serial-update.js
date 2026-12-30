@@ -311,6 +311,7 @@
       }
       this.job = { image, sha, size: image.length, model: opts.model, variant: opts.variant, release: opts.release, stock: !!opts.stock,
         erase: !!(opts.stock && opts.erase) };
+      if (there && s0 && s0.connected && s0.state && s0.state.flags & 1) throw new UpdateError('The radio is sending. Nothing was written.', 'refused');   // the connector asks the radio again, and the radio itself refuses
       if (there) return this.byConnector(progress, radio);
       this.mark = Object.assign({ time: this.now(), backup: stuck ? this.mark.backup : this.backupId, path: 'serial' }, this.job);
       await this.o.store.setMark(this.mark);
