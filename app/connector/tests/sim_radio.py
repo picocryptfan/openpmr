@@ -536,6 +536,7 @@ class Radio:
             self.gone = True
 
     def run(self, orders=None):
+        told = b""                              # orders, read past Python's own buffer: select sees nothing of what is in there
         while not self.gone:
             ready = select.select(([] if self.master is None else [self.master]) + ([orders] if orders else []), [], [], 0.02)[0]
             while self.todo:
@@ -546,10 +547,12 @@ class Radio:
                 except OSError:
                     time.sleep(0.05)
             if orders in ready:
-                line = orders.readline()
-                if not line:
+                got = os.read(orders.fileno(), 65536)
+                if not got:
                     return
-                self.order(line)
+                *lines, told = (told + got).split(b"\n")
+                for line in lines:
+                    self.order(line.decode())
             self.tick()
         if self.master is not None:
             os.close(self.master)
