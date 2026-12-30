@@ -400,8 +400,12 @@ impl Con {
         } else {
             json!({"up": false, "why": if self.why.is_empty() { "The radio is being looked for." } else { &self.why }})
         };
-        if self.firm_can() {
+        if let Some(r) = self.firm_radio().filter(|_| self.firm_can()) {
             v["writes"] = true.into(); // the radio's firmware, over this cable (firmware.rs)
+            v["model"] = r.model.into();
+            if r.updater() {
+                v["waits"] = true.into(); // no firmware runs there: the page can't open, and writes one all the same
+            }
         }
         self.page_flush(true);
         self.tell(json!({"type": "page", "data": v}));

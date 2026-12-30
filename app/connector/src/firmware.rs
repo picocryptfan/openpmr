@@ -43,7 +43,7 @@ impl Con {
     fn firm_folder(&self) -> Option<PathBuf> { self.set.folder.as_ref().filter(|_| self.whole()).map(|f| f.join("firmware")) }
     pub fn flashing(&self) -> bool { self.firm.run.is_some() }
     /// The radio on this cable, if it can take a firmware over it.
-    fn firm_radio(&self) -> Option<Radio> {
+    pub fn firm_radio(&self) -> Option<Radio> {
         self.up.as_ref().filter(|_| self.whole()).and_then(|u| Radio::read(&u.ack)).filter(Radio::writes)
     }
     /// For the page: this program can write the radio's firmware now.
