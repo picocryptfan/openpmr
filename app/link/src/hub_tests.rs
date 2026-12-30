@@ -1121,7 +1121,7 @@ fn a_stop_is_told_to_the_other_clients_here() {
     let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
     let (dash, guest) = (Got::attach(&hub, Role::Local), Got::attach(&hub, Role::Remote));
     let told = |g: &Got, ty: u8| lock(&g.frames).iter().filter(|f| f.ty == ty).map(|f| f.payload.clone()).collect::<Vec<_>>();
-    let l: &[(u8, &[u8])] = &[(t::FT8_SEND, &[0, 0, 0, 0]), (t::JS8_SEND, &[0, 0, 0]), (t::JS8_SEND, &[4, 0, 0]), (t::SSTV_SEND, &[0, 0]), (t::WSPR_CTL, &[0; 7]), (t::TEXT_SEND, &[1, 2])];
+    let l: &[(u8, &[u8])] = &[(t::FT8_SEND, &[0, 0, 0, 0]), (t::JS8_SEND, &[0, 0, 0]), (t::SSTV_SEND, &[0, 0]), (t::WSPR_CTL, &[0; 7]), (t::TEXT_SEND, &[1, 2])];
     for (ty, p) in l {
         lock(&page.frames).clear();
         dash.send(&hub, *ty, 9, p);

@@ -347,6 +347,8 @@ UP = "!!(pmrApp.session() && pmrApp.session().connected && pmrApp.session().stat
 turn(1)
 ok(until(UP, 25), "a radio that takes CW text: the page is back")
 js("location.hash = 'digital/cw'; return 1")
+ok(until("!document.getElementById('cw-send').disabled", 10), "Send can be tapped")
+beat = GLib.timeout_add(1000, lambda: say(type="ping") or True)     # as Dashboard does while the radio sends
 LONG = "PARIS PARIS PARIS PARIS PARIS PARIS PARIS PARIS"
 
 
@@ -380,7 +382,7 @@ def ends(stop, what, after=6):
 
 
 ends(lambda: say(type="stop", id=60), "Dashboard's Stop")
-ends(lambda: tap("ptt"), "the page's own Stop")
+ends(lambda: js("document.getElementById('ptt').dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerId: 1, bubbles: true, cancelable: true })); return 1"), "the page's own Stop")
 ends(lambda: radio.order("press 1") or turn(1) or radio.order("press 0"), "the radio's own PTT, a second long")
 ends(lambda: radio.order("press 1") or turn(0.1) or radio.order("press 0"), "the radio's own PTT, a short press")
 ends(lambda: radio.order("trip"), "the TX timer")
@@ -389,6 +391,7 @@ radio.order("row 16553 0")
 turn(0.5)
 ends(lambda: say(type="page", data={"shown": False}) or say(type="stop", id=61) or turn(1) or say(type="page", data={"shown": True}), "Dashboard's Stop with another of its pages shown")
 ok(text("CQ TEST") and until("document.getElementById('cw-queue').textContent === 'empty'", 12) and "".join(c for _, c in radio.said).strip() == "CQ TEST", "a text started after a Stop goes out whole, and ends by itself")
+turn(2)
 radio.order("unsaid")
 ok(text("CQ CQ DE TEST TEST K"), "one whose next word is late")
 turn(0.8)
@@ -396,6 +399,7 @@ js("const t = performance.now(); while (performance.now() - t < 3500); return 1"
 ok(until("document.getElementById('cw-queue').textContent === 'empty'", 20) and "".join(c for _, c in radio.said).strip() == "CQ CQ DE TEST TEST K", f"goes on where it was: {''.join(c for _, c in radio.said)!r}, on the air {len(radio.ons)} times")
 radio.order("unsaid")
 turn(1)
+GLib.source_remove(beat)
 radio.order("wpm 0")
 radio.order("row 16553 1")
 js("location.hash = 'radio'; return 1")
