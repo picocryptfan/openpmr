@@ -1,14 +1,14 @@
 # page-face: the Radio page's new layout
 
-Branch `page-face`, from `page-send` (fc833cd92). The first of two passes: the job stopped at its context limit, with the
-parts under Next not done. No firmware, no Rust, no radio used.
+Branch `page-face`, from `page-send` (fc833cd92). Two passes so far, each stopped at its
+context limit; the parts under Next are not done. No firmware, no Rust, no radio used.
 
 ## What is built (27104046f)
 
 | Part | Where | State |
 |---|---|---|
 | The 24 keys, by model and variant; why one can't be used; the pad's rule; what became of each front-panel key | `web/facekeys.js` | done |
-| Keys, sheet, pad, head's values, settings list | `web/facekeys-ui.js` | done, wider than a phone |
+| Keys, sheet, pad, head's values, settings list | `web/facekeys-ui.js` | done, the phone too |
 | Layout | the second `<style>` in `web/index.html` | 1280x568, 820x1180, 800x600, 1920x1080 looked at |
 | Log in the bottom bar | `web/nav.js`, `BAR` | done |
 
@@ -16,6 +16,15 @@ parts under Next not done. No firmware, no Rust, no radio used.
 - The keys use the page's own controls (Volume, DSP, scan, tuner and so on), borrowed by the sheet while it is open.
 - TX lock: `#tx-lock` with its own code, moved among the keys on Radio, in the bar on the other pages. The transmit key is moved by style only. `Sender`, `halt()`, `barred`, `ontalk` and the PTT handling are not touched.
 - F9 and F10 open Settings, since the menu is gone; F1, F2, F3 and F6 open Power, Band, Filter and Mode on the Radio page.
+
+## Second pass
+
+- Head (eb463ddcf): Band, Mode, Filter and Power as small keys on every page but Radio and Settings, with the same sheet. In upright or narrow windows Band and Mode only; there FT8 and JS8 show the period in place of the S-meter. Hold to transmit is 10.5rem wide on those pages, not 13rem, to make the room.
+- Phone (6060fbcd0): the four keys under the frequency, and on Radio a fifth, Keys, with the rest in a sheet, 3 across, 50 px high. TX lock stays beside Hold to transmit, so the sheet has 23. A tap on the frequency opens the pad. The last tab is now Settings: a list, then a page with Back. The list has an address of its own, `settings/list`.
+- A finger beside the sheet did not close it (b66aa0953): the sheet takes the touch, so Chromium makes no click, and only a click closed it. The first pass had tried it with a made-up click only.
+- "Cannot read properties of null (reading 'count')" (d09a65549): `showAccess` in `web/app.js` called the list of radios at home, which is null outside our app. A refused control request had the same fault and showed nothing. The new test in `home-ui.test.js` failed on the old code with the same words.
+- Scrolls: `tools/face-check.js` sweeps the sheet, the settings list and a page past both ends with real touches and the wheel, at 1280x568, 820x1180 and 390x844. Frequency, span and zoom stay as they were. The same finger on the picture does move the frequency. The old layout's zoom was not made to happen again, so what caused it there is not known.
+- `tools/face-check.js` also holds item 7's standing checks. On a copy with nothing beside the sheet to take the touch and with 40 px keys it failed 21 of 60. It is not yet called by `tools/merge-check.sh`.
 
 ## Where I chose
 
@@ -43,16 +52,10 @@ parts under Next not done. No firmware, no Rust, no radio used.
 The spread inside one set is wider than any difference, so these show no gain and no loss. The aim of half is not shown.
 Done so far: the meters' and scale's texts are written only when they change, and the keys are drawn at most once a frame.
 
-## Found on the way
+## Next, in this order
 
-- In one run of the page as it was before this job, the status line said "The page failed to show a access update: Cannot read properties of null (reading 'count')". Seen once; cause not known.
-
-## Next
-
-1. A phone: the 24 keys as a sheet from its Radio row. `facekeys-ui.js` draws only when `wide` matches, and the sheet's styles are in the wide block. Settings there are still the old tabs.
-2. The load: a steadier measure first (longer, the computer quiet, a check that the page is really drawing), then `nav.js`'s observers, `fall.js`'s waterfall and views that are hidden.
-3. `tools/layout-door.js` and `tools/layout-check.js`: rules for the new face, and the sheet's four ways to close as a standing check.
-4. A scroll in the sheet or in Settings that runs out: held by `overscroll-behavior`, not yet tested with a finger.
-5. Remove the old layout's rules and the `data-held` ones that only moved things; they are still there, overridden. Also the menu and `#face` markup.
-6. Look at: JS8, Text, Pictures, Channels and Log under the new head; 1280x800 and 1366x768; not connected; a real transmit's head; every colour theme. Mode, Filter and Power are no longer in the head on those pages.
-7. The manual's app chapter and the CHANGELOG. Then the draft pull request.
+1. Lighter (item 4), not started: first a measure over 30 s with the rows drawn counted, load under 4. Then `nav.js`'s observers, `fall.js`'s waterfall, and views that are hidden. `keys`' `draw` still runs once a second on every page.
+2. Look at each page and size (item 5). Looked at so far, by day only: FT8 and JS8, Log, CW and Channels at one or two sizes, and the phone's Radio, FT8, SWR sweep and settings list. Seen and not mended: the file fields of Log, Radio settings and SWR sweep show the browser's own "Choose File"; on a phone the Digital tabs are low for a finger.
+3. The old layout out (item 6): the menu, `#face`, the number side, `.sheet-btns`, `.scr-status`, `strip-meters` and the `data-held` rules that only moved things. At 800x600 an old rule still hides the S-meter. `strip.test.js`, `menu.test.js`, `face.test.js` and `screen.test.js` describe parts of it.
+4. `tools/layout-check.js` and `tools/layout-door.js` to the new face (item 7), `face-check.js` into the merge check, then the web tests listed under Tests as not run, and all of `web/test` once.
+5. The manual's app chapter, CHANGELOG, hidden settings if a control went (item 8), then the draft pull request to `page-send`.
