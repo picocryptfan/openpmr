@@ -70,12 +70,11 @@ Notes of page-mend-3 and 4, on the Update page and on a firmware written while t
 ### What has run for it
 On **33f499d83**, the commit Dashboard can try: `webview.py` 85, cargo 235 (4 ignored), `run.py` page_held 86, page_stops 13, page_taps 135, no failure. Web 1012, 0 failed, on 2ead4b492; later commits change tests in `app/` alone. Not run since: layout and `run.py` whole.
 On `stop-empties` 63e369158: cargo 339 of 341. `cut_off_it_has_to_be_paired_again_at_home` and `cutting_off_takes_the_tick_off_every_device` failed (the line, not the hub), passed in the run before and pass alone. 17 web test files on 7a8d8c3a0: 265, 0 failed. Its merge check hasn't run.
-**Before the mend:** all 8 tests of `stop-empties.test.js` fail on `master`'s page. The new rows of `webview.py` against the page as it was: not run (`f.sh`), a merge check came first.
-**Found, not touched:** when two programs here each start a text before the radio has answered the first, the hub forgets the second one's (`send_seen`, `retain`), and doesn't stop it when that program goes.
+**Before the mend:** all 8 tests of `stop-empties.test.js` fail on `master`'s page. The new rows of `webview.py` against the page as it was: not run (`f.sh`), a merge check came first. **Found, not touched:** when two programs here each start a text before the radio has answered the first, the hub forgets the second one's (`send_seen`, `retain`), and doesn't stop it when that program goes.
 ## Next: page-mend-6, points 2 to 10, none begun
 The brief: `~/.local/state/openpmr/briefs/page-mend-6.md`. Runs: `~/.cache/tmp/page-mend-6/w.sh LABEL COMMIT STEP...`.
 - **2:** `mousedown` on a key, tick or radio button in `.view`, while a text field there has the focus and `data-held` is set: `preventDefault`, so nothing moves. Needs real mouse events in `webview.py`.
 - **3:** the lock's row is known in `link.js` (`TX_LOCK`): keep its value there, refuse a start in words. In `sim_radio.py` CW text refuses by it now; PTT and the others not yet.
 - **4:** note the time of each `page` message with `data` in `page_said`, and end by it in `page_tick`. The page's PING goes every 2 s (`pttTick`), from a worker; every 0.5 s with `t.whole` would do. Measure it hidden first.
 - **5:** `pttHeld` in `app.js` and `used`/`down` in `page.rs` are the places to look. **6:** `finger`: `touched` only when `own`; `tap()` in `webview.py` must then say the touch itself.
-- **7:** Enter or Space since the last `pointerdown`, with `t.whole`: refuse each start (`startOf`, TUNER_CTL, KEY) and `cwQueue`, but not a text's later pieces. **8:** `connector.json`. **9, 10:** as in the brief; #567 to be looked for then.
+- **7:** Enter or Space since the last `pointerdown`, with `t.whole`: refuse each start (`startOf`, TUNER_CTL, KEY) and `cwQueue`, but not a text's later pieces. **8:** `connector.json`. **9, 10:** as in the brief; #567 is on `origin/master` now, so `master` comes in before the last proof.
