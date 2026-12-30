@@ -57,9 +57,9 @@ test('the CRC is CCITT-FALSE', () => {
 
 test('every good vector both ways', () => {
   const all = VECTORS.filter(v => v.expect === 'ok');
-  assert.equal(all.length, 131 + 7 + 4 + 1 + 2 + 2 + 1 + 7 + 3 + 2 + 1 + 2 + 6);   // 2 of the I/Q; 1 of app-hand; 2 of hell-send; 3 of wspr-send-3; 7 of watts; 1.5: 15 serial update vectors; 1.6: 5 tuner memory vectors; tuner_state_end_top; link-keyed-2: TX_STATE; 7 diag-link; 4 with stock mode: its BEGIN, that with the erase flag, the refusal without the flag, and a chunk at sector 11's end; AUDIO format 2; 2 VFO_CTL; scan_ctl, scan_state, 1 TUNER_CTL
+  assert.equal(all.length, 131 + 7 + 4 + 1 + 2 + 2 + 1 + 7 + 3 + 2 + 1 + 2 + 6 + 1);   // the last 1: stop-empties' count of stops; 2 of the I/Q; 1 of app-hand; 2 of hell-send; 3 of wspr-send-3; 7 of watts; 1.5: 15 serial update vectors; 1.6: 5 tuner memory vectors; tuner_state_end_top; link-keyed-2: TX_STATE; 7 diag-link; 4 with stock mode: its BEGIN, that with the erase flag, the refusal without the flag, and a chunk at sector 11's end; AUDIO format 2; 2 VFO_CTL; scan_ctl, scan_state, 1 TUNER_CTL
   const ok = all.filter(v => !RAW_TYPES.has(v.type));
-  assert.equal(ok.length, 131 + 7 + 4 + 1 + 2 + 2 + 1 + 7 + 3 + 2 - 12 + 1 + 2 + 6);
+  assert.equal(ok.length, 131 + 7 + 4 + 1 + 2 + 2 + 1 + 7 + 3 + 2 - 12 + 1 + 2 + 6 + 1);
   for (const v of ok) {
     const fields = Object.fromEntries(Object.entries(v.fields).map(([k, x]) => [k, BYTE_FIELDS.has(k) && typeof x === 'string' ? O.fromHex(x) : x]));
     assert.equal(O.toHex(O.encode(v.type, v.seq, fields)), v.frame, v.name);
