@@ -37,44 +37,42 @@ The review: `~/.local/state/openpmr/reviews/review-page-send-2.md`. In 40f3949ee
 - **F2:** the page's first press after the radio ended Dashboard's key-up sends. Beside the patch: that PTT off waits while something else sends.
 - **F3:** a second tap on TX lock within 0.5 s of the first counts for nothing.
 - **F4:** Dashboard's Stop turns the APRS beacon off only while the radio sends or a key is held. Between two beacons it stays on, so Stop there doesn't end the beacon: the manual says to turn it off in Settings.
-- **F5:** a start counts once UPDATE_BEGIN goes out. A link lost before it ends with "Nothing was written": once 8 s have gone by since the writer began; if the link is back sooner, the start is tried again.
-- **F6** is left: lift and press again.
-- **The two rows `j.log` lost were the test's fault.** It took the connector's word of the run before for the new one, and cleared the made-up radio's run before its stop came. With that radio slowed by 0.02 s a message the old steps lose the same two rows and the new ones none (`race.log`).
-- **Broken copy 6** hung because its test had no end: with nobody there the writer waits for the cable for ever. The test ends after 20 s now, and every copy runs under `timeout`. Cargo's failure in `h.log` is the one the last broken copy gives, built in the same folder just before; on a clean build it passes.
-## The Update page inside Dashboard (page-mend-3)
-- **Shown** while the connector can write the radio's firmware (`writes`), and as long as its steps are open: `writer()` in `nav.js`. `#stock-backup`, the stick's steps and GitHub's choices are hidden there. Files need a Dashboard that has them; a line says so.
-- **The connector says two more things** beside `writes`: `model`, and `waits` when the radio's own writer is there and no firmware. Then there is no session: the page skips the backup and writes all the same. The image goes over ahead of the tap, again when another file is chosen.
-- **Refused:** in the page, another model's firmware and no backup; in the connector, a send in hand, no finger, a file not whole; in the radio, too little supply. `webview.py` has a row for the model, the send, the supply, a cable out at a third, a page closed meanwhile, and a radio left in its writer.
-## A firmware written while the radio sent (page-mend-4)
-- **It was the made-up radio.** Its answer to a start left out whether it sends (`writer.c`, `w_ask`: all zeros), so it never refused for that. The connector knows of a send only from what the radio pushes, and such a word can be lost: two threads wrote to a port that doesn't wait (31 and 32 broken frames in 400 key-ups before, 0 after). Which frames were lost on `e8f67ec09` is not known.
-- **The radio refuses** at the start and again at the end of its notice (`fu_why` in `firmware/fwupdate/fwupdate.c`). Host tests: `test_serupd.c` ("transmitting: 1"), `test_fwupdate.c`, `test_fwupdate_glue.c` ("keyed in the notice: refused, reason 1"); all three pass. The made-up radio asks the same `fu_why` now.
-- **Mended in the connector and the page too (`aef048050`):** the connector asks the radio for its state just before each start, and starts nothing when it sends or doesn't say; the page starts nothing while its state says so. New rows: the word lost, keyed as the start gets there, keyed in the notice.
-## Other mends (page-mend-4)
-- **A dead key (`318029ab1`):** with the radio left in its own writer, "Update the radio" was there and did nothing. `webview.py` had hidden that by tapping the next key unseen.
-- **Wrong words (`2a134fc2a`):** a page opened while the connector writes said "Nothing was written". It now follows the update to its end.
-- **Out of sight on the cable (`c7ecebb96`):** Text's field and Send, and Pictures' Arm, were cut off at the tablet's sizes; JS8's tools took two rows. On a phone with large text the TX lock's words take two lines (`bbebc1607`).
-- **The layout check** had stopped at the cable's sizes, as its door looked for the bar "left on". It follows `near_rule` now, and asks that each key that sends is in sight.
-- **Tests:** a flash read near its end took the made-up radio 180 ms, and it refused sectors 10 and 11 (`0af6e001b`); the settings row left VOX on; the page's question came later than one look; the row "nothing that sends" was from before this branch; a "hand" on the radio's key was none, so that key-up ended at once (page_taps).
-- **`#ch-restore`** is Restore's file field in Channels, which `webview.py` uses. Nothing in `tools/` ever named it: dropped.
-## What has run
-All on **79a083040**, the commit Dashboard can try. Later commits change this file alone.
-
-| Run | Right | Failed |
-|---|---|---|
-| cargo (`openpmr-link`, `openpmr-connector`) | 234, 4 ignored | 0 |
-| `webview.py` | 66 | 0 |
-| web | 1003 | 0 |
-| layout: 1280x568, 1280x624, 980x600, 390x844 | 200 cases | 0 |
-| `run.py` whole | 618 | 0 |
-| broken copies of what this job added | 18 caught | 0 missed |
-
-A 19th copy, the connector's PTT off just after the radio ended the page's key-up, goes unnoticed alone: the next press sends one itself now. Without both, a row fails. The earlier job's 22 copies ran on older commits (`m.log`); its 13 (`--listen-only`) was missed and needs no row, as `firm_radio` asks the same `whole()` again. 6, 16, 18 and 21 ran again here. Logs: `~/.cache/tmp/page-mend-5/` (`z.log`).
+## What had run before page-mend-6
+On **79a083040**: cargo 234 (4 ignored), `webview.py` 66, web 1003, layout 200 cases at four sizes, `run.py` 618, nothing failed; 18 broken copies caught. A 19th, the connector's PTT off just after the radio ended the page's key-up, goes unnoticed alone.
 ## For the security reader, first
 1. `page_ptt`, `finger`, `page_off` and `used`: can any order of messages key the radio after a hold has ended?
 2. `begin` in `update.rs`: STATE_GET, then UPDATE_BEGIN. A key-up between the two is the radio's to refuse.
 3. `near_rule`: all but `KEYS` and `UPDATES` goes to the radio. `stop` and `beacon`: a Stop changes a setting now.
 4. `page-update.md`, its own five.
-## Next
-1. Dashboard tries the commit named above on the made-up radio, by finger and by mouse.
-2. `master` is not merged in: after #567. It brings the radio's half of M2 (a KEYER clip ends at any stop).
-3. Before a send on a real radio with TX lock off: an image that has 7fc727120, or KEYER left alone.
+## A stop from anywhere ends what the page still holds (page-mend-6, point 1)
+Notes of page-mend-3 and 4, on the Update page and on a firmware written while the radio sent: this file at 9e265c398.
+**The fault** (Dashboard measured it): after its Stop the rest of a CW text went on the air again. The page hands the words over one by one, and nobody told it. **`master` has it too:** its `cw.js` and `nbems.js` were the same; with master's sender the radio's own PTT let 22 characters more out (13 wpm, a press of 0.1 s).
+**The mend** is 6409fa328 (`stop-empties` for `master`: 7a8d8c3a0). Three things tell the page, and any of them drops what it holds, takes back starts that wait, and sends the radio's clear behind it, for a word already on its way (`halt` in `link.js`, `cwHalt` in `app.js`):
+1. **The hub** (`tell_stop`) hands each stop of a client, or its own, to this computer's other clients, in the stop's own bytes. An older page ignores them.
+2. **The radio's words:** PTT_STATE off by a protection, the timer, the operator or a lapse; TX lock turned on; control gone; a refusal.
+3. **The radio's queue against the clock** (`Sender.radio`, `offAir`): the firmware doesn't say that its own PTT, or another program, dropped a text. Characters gone sooner than the keyer can key them were dropped, and so were those held as it went off the air. A queue run dry by a late word took its time, and goes on.
+
+| Feeder | What it holds | Who ends it, and how it was tried |
+|---|---|---|
+| CW text, contest, presets | words, in the page | all of the above: `stop-empties.test.js` (5 speeds, a stop every 0.13 s of a text), seven stops in `webview.py` |
+| NBEMS form | pieces, in the page | the same three; `stop-empties.test.js`; not in the web view |
+| RTTY and PSK, Olivia, Hell | nothing: the radio has the text whole | the radio; a start on the wire has its stop sent behind it (test) |
+| FT8, FT4, JS8, WSPR | nothing: the radio's runs | TX gone, a refusal or its PTT ends the run (`fx_run.c`, `js8_run.c`, `wspr_tx.c`); a trip or its PTT turns JS8's replies off. Read, not tried |
+| Pictures | rows, given as the radio asks | after its stop it asks for none, and a row starts nothing. Read |
+| A-CALL, beacon texts | nothing | a clear, its key or TX lost ends the run (`pmr171_acall_glue.c`). Read |
+| Voice files (KEYER) | nothing | end at any stop only with 7fc727120, which `master` has and this branch hasn't |
+| Tuner | nothing | the page never starts a tune again by itself. Read |
+| Connector | no start | its key-up goes with every stop (`unkey`); its waiting changes are dial and rows alone |
+
+- **Not seen by the page:** a stop by a program on another link (Bluetooth, LAN) in the gap before a late word, with under about 0.7 s of text left in the radio. Nothing on this cable says that it came. The end of that is one bit in the firmware's TEXT_STATE: for the coordinator to decide.
+- **Changed tests:** `nbems.test.js` had a radio that was empty with room in the middle of a form and went on, which is the fault itself; it now holds one character. `stop-random.test.js` follows `app.js`'s new line.
+- **`by`** (Dashboard's nets, beta 14): the words are in `design.md` with what hangs on them, and `dash-page.test.js` fails when one changes. A tapped send always comes after a touch, which Dashboard counts at `down`, so its net doesn't cut one off. **Enter in a send box or on a key has no touch:** started so after a Stop, it is cut off until the next touch. Point 7 ends that.
+### What has run for it
+18 web test files that touch it, on 2ead4b492: 285 right, 0 failed; 17 of them on `stop-empties` 7a8d8c3a0: 265, 0 failed. **Not run yet:** the new rows of `webview.py`, cargo (the hub's new test) and `run.py`: a merge check held the computer. They wait in `w.sh c` (log `~/.cache/tmp/page-mend-6/c.log`), on 2ead4b492.
+## Next: page-mend-6, points 2 to 10, none begun
+The brief: `~/.local/state/openpmr/briefs/page-mend-6.md`. Runs: `~/.cache/tmp/page-mend-6/w.sh LABEL COMMIT STEP...`.
+- **2:** `mousedown` on a key, tick or radio button in `.view`, while a text field there has the focus and `data-held` is set: `preventDefault`, so nothing moves. Needs real mouse events in `webview.py`.
+- **3:** the lock's row is known in `link.js` (`TX_LOCK`): keep its value there, refuse a start in words. In `sim_radio.py` CW text refuses by it now; PTT and the others not yet.
+- **4:** note the time of each `page` message with `data` in `page_said`, and end by it in `page_tick`. The page's PING goes every 2 s (`pttTick`), from a worker; every 0.5 s with `t.whole` would do. Measure it hidden first.
+- **5:** `pttHeld` in `app.js` and `used`/`down` in `page.rs` are the places to look. **6:** `finger`: `touched` only when `own`; `tap()` in `webview.py` must then say the touch itself.
+- **7:** Enter or Space since the last `pointerdown`, with `t.whole`: refuse each start (`startOf`, TUNER_CTL, KEY) and `cwQueue`, but not a text's later pieces. **8:** `connector.json`. **9, 10:** as in the brief; #567 to be looked for then.
