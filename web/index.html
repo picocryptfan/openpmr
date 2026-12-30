@@ -1013,11 +1013,11 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 .in-dash :is(.side, .menu-foot, #face, .scr-status, #look-held, #gh-access, body[data-view="operate/receive"] #nav-tabs) { display: none !important; }
 :root.in-dash:not(.dash-whole) :is(.no-dash, #txt-rline, #txt-macros, #kbd-form, #kbd > p, #nbems > :not(h2, #nbems-partial, #nbems-got), #olivia-form, #olivia > p, #hell-tx, #cw-form, #cw > p, #cw-side,
   .picd-send, #pn-turn, #js8-ask) { display: none !important; }
-.in-dash :is(p:has(> #sat-fetch), #sat-fetched) { display: none !important; }
+.in-dash :is(p:has(> #sat-fetch), #sat-fetched, #upd-stick, p:has(> #fw-github), p:has(> label > #fwn-on)) { display: none !important; }
 .in-dash label:has(> #look-theme) { display: none !important; }
 /* .saves: what saves or opens a file. There it works on the cable, in a Dashboard that says so (.dash-files, app.js onWhole);
    on the cable in an older one .no-files says what is missing. */
-:root.in-dash:not(.dash-files) .saves, :root:not(.dash-whole) .no-files, .dash-files .no-files { display: none !important; }
+:root.in-dash:not(.dash-files) :is(.saves, #upd-stock), :root:not(.dash-whole, .dash-writes) .no-files, .dash-files .no-files { display: none !important; }
 :root.in-dash:not(.dash-whole) :is(#rx-pre-lab, #dsp, #scan, #ft8-clock, #js8-rline, #olivia-ctl, #ch-write, #ch-world-open, #ch-tools > .ch-gap, #ch-tools > .ch-gap ~ *) { display: none !important; }
 :root.in-dash:not(.dash-whole) label:has(> :is(#rx-rfg, #ft8-mode)) { display: none !important; }
 .dash-whole p.dash-only { display: none !important; }
@@ -2080,7 +2080,8 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
     <p><label><input id="fwn-on" type="checkbox"> When the app connects, tell me (once a day at most) when newer</label> <select id="fwn-channel" aria-label="Which firmware to watch"><option value="stable">stable</option><option value="testing">testing</option></select> firmware is out on GitHub</p>
     <p id="fw-say" role="status" aria-live="polite"></p>
   </fieldset>
-  <p class="hint"><a href="#" id="dfu-other">Use another file</a> (a backup of yours, or another version). <input id="dfu-file" type="file" accept=".bin,application/octet-stream" hidden></p>
+  <p class="no-files hint">Saving and opening files here needs a newer Dashboard.</p>
+  <p class="saves hint"><a href="#" id="dfu-other">Use another file</a> (a backup of yours, or another version). <input id="dfu-file" type="file" accept=".bin,application/octet-stream" hidden></p>
   <div id="stick" hidden>
     <h3>Make an update stick</h3>
     <p class="hint">For a radio still on the stock firmware, or one that won't start: the radio's own bootloader installs <code>FW-NEW.bin</code> from a USB stick. The app writes the firmware chosen below to a stick, checks that the radio can read the stick (FAT32 or FAT16, no GPT, 512-byte sectors) and reads the file back. Only removable USB drives are listed, and only those of 64 GB or less that the radio can read get a button. A format asks again first, naming the drive and what is on it.</p>

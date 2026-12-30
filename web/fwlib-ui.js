@@ -16,7 +16,8 @@
 
   function list() {
     const h = host();
-    return L.choices({ builtIn: h && h.builtIn(), builtInWhy: h && h.builtInWhy(), gh, got, kept: h ? h.kept() : [] });
+    return L.choices({ builtIn: h && h.builtIn(), builtInWhy: h && h.builtInWhy(), gh, got, kept: h ? h.kept() : [] })
+      .filter(c => !window.radioPage || !(c.kind === 'github' || (c.kind === 'file' && window.radioPage.files !== true)));   // no internet inside Dashboard, and files only in a new one
   }
   function draw() {
     const items = list();
@@ -61,6 +62,7 @@
   }
   // the list from GitHub, then the newest stable downloaded and checked, so it can be the default
   async function look() {
+    if (window.radioPage) return;
     try { gh = await L.listReleases(fx, tokens.get()); got = {}; }
     catch (e) { gh = null; fwSay(e.message, e.link); draw(); return; }
     draw();

@@ -64,18 +64,25 @@
   // reaches no internet (spots). No tab, tile or key leads to them; an address of one opens Radio.
   const AWAY = ['operate/spots', 'operate/satellites', 'operate/panel', 'digital/wspr', 'digital/pictures', 'settings/radio',
     'radio/connection', 'radio/update', 'radio/gps', 'radio/sweep', 'radio/keys'];
-  // On this computer's cable ({"up"}'s "whole", dash() below) all but these: the update, the encryption keys, which
-  // would pass Dashboard in plain text, and the connection, which is Dashboard's.
+  // On this computer's cable ({"up"}'s "whole", dash() below) all but these: the encryption keys, which would pass
+  // Dashboard in plain text, and the connection, which is Dashboard's. The update shows while the connector can write the
+  // radio's firmware, and as long as its steps are open: during an update it can't, for one is on (writer() below).
   const AWAY_NEAR = ['radio/connection', 'radio/update', 'radio/keys'];
-  let whole = false;
+  let whole = false, writes = false, steps = false;
   const told = [];
   const inDash = () => !!root.radioPage && typeof root.radioPage.send === 'function';
-  const away = addr => inDash() && (whole ? AWAY_NEAR : AWAY).includes(addr);
+  const away = addr => inDash() && (addr === 'radio/update' ? !(writes || steps) : (whole ? AWAY_NEAR : AWAY).includes(addr));
   // A list of keys or tiles without those; Settings leads to This app.
   const kept = list => (inDash() ? list.map(t => (t.addr === 'settings/radio' && away(t.addr) ? Object.assign({}, t, { addr: 'settings/app' }) : t)).filter(t => !away(t.addr)) : list);
 
   // The page's rights as the connector says them: every list of keys is drawn again when they change.
   function dash(on) { if (whole === !!on) return; whole = !!on; for (const f of told) f(whole); }
+  function writer(can, open) {
+    const had = writes || steps;
+    if (can !== undefined) writes = !!can;
+    if (open !== undefined) steps = !!open;
+    if (inDash() && (writes || steps) !== had) for (const f of told) f(whole);
+  }
   const onDash = f => told.push(f);
 
   const VIEWS = [];
@@ -212,7 +219,7 @@
     return { show, route, current: () => current };
   }
 
-  const api = { AWAY, AWAY_NEAR, dash, onDash, away, kept, PICS, PHONE_PICS, GROUPS, PHONE_TABS, SCOPE_ON_PHONE, DASH_TABS, BAR, SCREEN_VIEWS, isPage, HOME, FIRST, VIEWS, parse, start, view, tabOf, viewsOfTab, sectionOwner, init };
+  const api = { AWAY, AWAY_NEAR, dash, writer, onDash, away, kept, PICS, PHONE_PICS, GROUPS, PHONE_TABS, SCOPE_ON_PHONE, DASH_TABS, BAR, SCREEN_VIEWS, isPage, HOME, FIRST, VIEWS, parse, start, view, tabOf, viewsOfTab, sectionOwner, init };
   root.PmrNav = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document !== 'undefined' && typeof window !== 'undefined' && document.getElementById('nav-list'))

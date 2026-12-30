@@ -613,9 +613,10 @@
     static supported() { return !!PageTransport.door(); }
     // The radio's firmware, which the connector writes ({"up"}'s "writes"; app/connector/src/firmware.rs): its words go to
     // whoever listens, or to `stray`, whatever became of this page's session, for the radio restarts twice meanwhile.
+    // waits: the radio's own writer is there and no firmware, so there is no session; model: that radio's.
     static firmware() {
       const door = PageTransport.writes ? PageTransport.door() : null;
-      return door && { send: m => door.send(m), listen: f => { PageTransport.firm = f; } };
+      return door && { waits: PageTransport.waits, model: PageTransport.model, send: m => door.send(m), listen: f => { PageTransport.firm = f; } };
     }
     constructor(door, doc, now) {
       this.door = door || PageTransport.door(); this.doc = doc || root.document; this.now = now || clockNow;
@@ -641,7 +642,11 @@
     }
     heard(m, ok) {
       if (m && typeof m === 'object') {
-        if ('up' in m) PageTransport.writes = m.writes === true;
+        if ('up' in m) {
+          const w = m.writes === true, waits = w && m.waits === true, same = w === PageTransport.writes && waits === PageTransport.waits;
+          Object.assign(PageTransport, { writes: w, waits, model: w ? m.model : undefined });
+          if (!same && PageTransport.onWrites) PageTransport.onWrites(w);
+        }
         else if (m.image || m.update || 'piece' in m) { const f = PageTransport.firm || PageTransport.stray; if (f) f(m); }
       }
       if (this.over) return;

@@ -1301,13 +1301,20 @@
   cwEnable();
   $('sb-rx').onclick = () => $('sb-rx').setAttribute('aria-expanded', String(document.body.classList.toggle('rx-open')));   // inside Dashboard: Receive's controls, under the waterfall while open
   if (inDash) {
-    for (const id of ['connection', 'home-radio', 'dfu', 'sweep', 'no-serial', 'no-secure']) { const e = $(id); if (e) e.hidden = true; }   // the connector has the radio's port; no update, no restore, no carrier from here
+    for (const id of ['connection', 'home-radio', 'stock-backup', 'sweep', 'no-serial', 'no-secure']) { const e = $(id); if (e) e.hidden = true; }   // the connector has the radio's port, and a stock radio's backup wants one of its own
     ui['ptt-why'].textContent = LATER;
     $('js8-count').after($('js8-band'), $('js8-autoflag'));   // of the decoder's row these two are left: they stand with the list's keys
     // Dashboard's back key: an open menu closes, then the page goes back a step, and from the first page it leaves
     const been = [];
     let here = window.location.hash, back = false;
     window.addEventListener('hashchange', () => { if (!back && here && here !== window.location.hash && !here.endsWith('/connection')) been.push(here); back = false; here = window.location.hash; });
+    // the radio's firmware can be written now, or no longer; with its own writer there no session says that files work
+    PageTransport.onWrites = on => {
+      const c = document.documentElement.classList;
+      c.toggle('dash-writes', on);
+      if (!c.contains('dash-whole')) c.toggle('dash-files', on && window.radioPage.files === true);
+      window.PmrNav.writer(on);
+    };
     PageTransport.door().onback = () => {
       const menu = $('dash-menu');
       if (menu && menu.getAttribute('aria-expanded') === 'true') { menu.click(); return true; }

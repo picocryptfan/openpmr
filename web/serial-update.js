@@ -283,13 +283,15 @@
       opts = opts || {};
       if (!this.o.store) throw new UpdateError('This browser\'s storage isn\'t open yet.', 'refused');
       const stuck = this.stuck();                            // the flash is part-written: the backup from before it is the one
-      if (!this.backupId && !this.noBackup && !stuck) throw new UpdateError('Back up the radio first.', 'refused');
       const s00 = this.o.session(), m0 = opts.stock && s00 && s00.connected && s00.radio ? s00.radio.model : null;
+      const there = this.o.door ? this.o.door() : null;      // inside Dashboard: what the connector says of the radio
       const c = I.checkImage(img, m0 === null ? undefined : Stock().stockEnd(m0));   // stock: the model's row, else 1-11
+      const own = !!there && there.waits && !(s00 && s00.connected);   // its own writer has the radio: nothing there to back up
+      if (!this.backupId && !this.noBackup && !stuck && !own) throw new UpdateError('Back up the radio first.', 'refused');
       if (!c.ok) throw new UpdateError('This firmware can\'t be written: ' + c.errs.join('; ') + '.', 'refused');
       const image = c.padded, sha = await sha256(image);
       // every write asks the stock list: a stock image goes only through the stock path, for the connected model
-      const k = await Stock().match(image, { known: this.o.known }), s0 = this.o.session(), radio = s0 && s0.connected ? s0.radio : null;
+      const k = await Stock().match(image, { known: this.o.known }), s0 = this.o.session(), radio = s0 && s0.connected ? s0.radio : own ? { model: there.model } : null;
       if (opts.stock) {
         if (!k || !radio || k.model !== radio.model) throw new UpdateError('The page writes the stock firmware only from a ' +
           'file it knows as a stock release for the connected radio' + (radio && typeof radio.model === 'number' ? ' (it ' +
@@ -309,7 +311,7 @@
       }
       this.job = { image, sha, size: image.length, model: opts.model, variant: opts.variant, release: opts.release, stock: !!opts.stock,
         erase: !!(opts.stock && opts.erase) };
-      if (this.o.door && this.o.door()) return this.byConnector(progress, radio);
+      if (there) return this.byConnector(progress, radio);
       this.mark = Object.assign({ time: this.now(), backup: stuck ? this.mark.backup : this.backupId, path: 'serial' }, this.job);
       await this.o.store.setMark(this.mark);
       this.ended = false;
@@ -352,10 +354,10 @@
     }
     // the image handed over ahead of the tap; what is wrong with it is said at the tap
     async prepare(img, opts) {
-      const s = this.o.session(), c = I.checkImage(img, undefined);
-      if (!this.o.door || !this.o.door() || !c.ok || !s || !s.radio) return;
+      const s = this.o.session(), c = I.checkImage(img, undefined), there = this.o.door ? this.o.door() : null;
+      if (!there || !c.ok) return;
       const j = { image: c.padded, sha: await sha256(c.padded), size: c.padded.length, release: (opts || {}).release, stock: false, erase: false };
-      await this.hearing(door => this.give(door, j, s.radio.model)).catch(() => {});
+      await this.hearing(door => this.give(door, j, s && s.connected && s.radio ? s.radio.model : there.model)).catch(() => {});
     }
     async byConnector(progress, radio) {
       const j = this.job, model = j.stock ? j.model : radio ? radio.model : undefined;
