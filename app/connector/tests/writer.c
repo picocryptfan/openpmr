@@ -42,10 +42,10 @@ static void f_send(void *c, uint8_t link, const uint8_t *p, size_t n)
 static const fw_ops_t OPS = { f_erase, f_program, f_read, f_now, NULL, f_changed, NULL };
 
 /* The running firmware's answer to an UPDATE_BEGIN's payload: UPDATE_STATE's reason, 0 when it goes on; -1: no such message. */
-int w_ask(const uint8_t *p, uint16_t n, uint32_t mv, int in_use)
+int w_ask(const uint8_t *p, uint16_t n, uint32_t mv, int in_use, int tx)
 {
     struct oproto_msg m;
-    const fu_env_t e = { 0, 0, 0 };
+    const fu_env_t e = { (uint8_t)tx, 0, 0 };
     if (oproto_msg_decode(OP_UPDATE_BEGIN, p, n, &m) != OPE_OK) return -1;
     memset(&asked, 0, sizeof asked);
     asked.size = m.u.upd_begin.size;
@@ -66,9 +66,11 @@ static int store_erase(void *c, uint32_t sectors)
     for (uint32_t s = 0; s < 16; s++) if (sectors >> s & 1u) f_erase(c, s);
     return 0;
 }
-/* The hand-over to the writer: su_go's answer, or the writer's. */
-int w_go(uint32_t mv, int in_use)
+/* The notice's end, where fu_notice_poll asks fu_why again; then the hand-over to the writer: su_go's answer, or the writer's. */
+int w_go(uint32_t mv, int in_use, int tx)
 {
+    const fu_env_t e = { (uint8_t)tx, 0, 0 };
+    if (fu_why(&e) != FU_W_NONE) return fu_why(&e);
     static fw_handoff_t h;
     fw_config_t cfg;
     const int r = su_go(&h, &asked, FW_LINK_USB, FW_MODEL_PMR171, 0, mv, 1, store_erase, NULL);

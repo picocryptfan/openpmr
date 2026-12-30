@@ -1180,14 +1180,14 @@ def page(a):
     for home in (False, True):
         where = "over the line" if home else "on the cable"
         with Row(f"our own page, {where}", a, home=home) as r:
-            r.radio.caps, r.radio.caps2 = R.CAPS | 1 << 13, 1 << 9
+            r.radio.caps, r.radio.caps2 = R.CAPS | 1 << 13 | 1 << 19, 1 << 9
             c = r.paired() if home else r.talk()
             c.radio()
             p = Page(c)
             ack = p.open()
             r.ok(bool(ack), "it connects by itself")
             caps, caps2 = S.unpack_from("<I", ack, 6)[0], S.unpack_from("<I", ack, 12 + ack[11])[0]
-            r.ok(not caps & (1 << 2 | 1 << 5 | 1 << 14 | 1 << 18 | 1 << 23) and caps & 1 << 13 and bool(caps2 >> 9 & 1) != home and caps2 & ~(1 << 9) == 0, "it is offered nothing that sends, and the I/Q on the cable alone")
+            r.ok(bool(caps & 1 << 2) != home and not caps & 1 << 19 and caps & 1 << 13 and caps2 == (0 if home else 1 << 9), f"it is offered {'nothing that sends and no I/Q' if home else 'the PTT and the I/Q'}, and never the encryption keys: {caps:#x} {caps2:#x}")
             r.ok(p.want(*VIEW, SOUND, *([] if home else [FINE])), "the streams are taken")
             tunes(r, p, 7_076_000, 0)
             time.sleep(1.5)
@@ -1691,8 +1691,13 @@ def firm_refused(a):
         bent[100_000] ^= 1
         beacon = lambda on: (R.ROWS[4127].__setitem__(0, on), r.radio.setting(4127))
         def hand_on(on):
-            u.do(lambda: r.radio.order(f"ptt {on}"))     # in its own thread: two that write at once can break a frame
+            r.radio.order(f"ptt {on}")
             time.sleep(0.4)
+        def unsaid():
+            """It sends, and its word of it was lost on the way: `state` goes on saying that nothing is sent."""
+            r.radio.hand = r.radio.keyed = True
+        def in_notice():
+            threading.Thread(target=lambda: (soon(lambda: u.f.go_at, 10), hand_on(1)), daemon=True).start()
         nothing = lambda: None
         for what, words, before, after, args in (
             ("for another model", "another model of radio", nothing, nothing, dict(image=firm(len(NEW), "tbr", 4, 0x20))),
@@ -1706,6 +1711,9 @@ def firm_refused(a):
             ("said to be a stock release", "isn't a stock release", nothing, nothing, dict(image=NEW, stock=True)),
             ("no finger on the page", "finger on the page", lambda: time.sleep(1.2), nothing, dict(image=NEW, finger=False)),
             ("the radio sends", "The radio is sending. Nothing was written", lambda: hand_on(1), lambda: hand_on(0), dict(image=NEW)),
+            ("it sends, and its word of that was lost", "The radio is sending. Nothing was written", unsaid, lambda: hand_on(0), dict(image=NEW)),
+            ("keyed as the start gets there", "it is transmitting", lambda: setattr(u.f, "asked", lambda: r.radio.order("ptt 1")), lambda: hand_on(0), dict(image=NEW)),
+            ("keyed during its notice", "it is transmitting", in_notice, lambda: hand_on(0), dict(image=NEW)),
             ("a beacon is on", "beacon", lambda: beacon(1), lambda: beacon(0), dict(image=NEW)),
             ("a full disk", "No space left", lambda: ((r.folder / "far/firmware").mkdir(exist_ok=True), (r.folder / "far/firmware/update.bin.new").symlink_to("/dev/full")), nothing, dict(image=NEW)),
             ("the radio's battery too low", "too low for an update", lambda: setattr(u.f, "mv", 10_000), lambda: setattr(u.f, "mv", 14_000), dict(image=NEW)),

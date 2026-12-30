@@ -7,6 +7,7 @@
 import binascii
 import ctypes
 import fcntl
+import functools
 import json
 import math
 import os
@@ -17,6 +18,7 @@ import struct
 import subprocess
 import sys
 import termios
+import threading
 import time
 import tty
 
@@ -68,6 +70,20 @@ def firm(size, name, seed, mark=0x40):
     return bytes(b)
 
 
+def own(does):
+    """What a test has the radio do is done in the radio's own thread. Two threads at one port that doesn't wait (O_NONBLOCK) lose
+    frames, as the second gets EAGAIN; and a STATE made before a key-up could go out after it, and say that nothing is sent."""
+    @functools.wraps(does)
+    def there(self, *a, **k):
+        if self.thread in (None, threading.current_thread()) or self.gone:
+            return does(self, *a, **k)
+        done, got = threading.Event(), []
+        self.todo.append(lambda: (got.append(does(self, *a, **k)), done.set()))
+        done.wait(5)
+        return got[0] if got else None
+    return there
+
+
 class Flash:
     """A radio that takes a firmware over its cable: the firmware's own rules and its own writer (writer.c), on a made-up flash.
     One to a process. What runs is what is in the flash: `release` is the name a test's image has at NAME."""
@@ -96,20 +112,24 @@ class Flash:
         self.mv, self.in_use, self.go_at, self.back_at, self.next = 14_000, 1, None, None, 0.0
         self.strays = b""                       # what came while a stock firmware ran, which would read it as commands
         self.pulled = False                     # the cable is out; the radio is on
+        self.asked = None                       # what happens at the radio just before it reads an UPDATE_BEGIN, once
         self.starts = 0
 
     def others(self):
-        return bytes(self.mem[:self.SECTOR]) + bytes(self.mem[12 * self.SECTOR:])
+        return self.bytes(0, self.SECTOR) + self.bytes(12 * self.SECTOR, 4 * self.SECTOR)
 
     def image(self, size):
-        return bytes(self.mem[self.SECTOR:self.SECTOR + size])
+        return self.bytes(self.SECTOR, size)
+
+    def bytes(self, at, n):                     # a slice of the array itself makes a list first, 1.4 million numbers for one read near its end
+        return ctypes.string_at(ctypes.addressof(self.mem) + at, n)
 
     def show(self):
         return {"runs": self.runs(), "writer": self.writer, "erased": list(self.erased), "kept": self.others() == self.kept}
 
     def runs(self):
         """What the flash holds: a release's name, "" for the stock's, None for nothing that starts."""
-        head = bytes(self.mem[self.SECTOR:self.SECTOR + self.NAME + 33])
+        head = self.bytes(self.SECTOR, self.NAME + 33)
         if head[:4] == b"\xff" * 4:
             return None
         return head[self.NAME + 1:self.NAME + 1 + head[self.NAME]].decode() if head[0x1D:0x20] == b"OPM" else ""
@@ -129,6 +149,8 @@ class Radio:
         self.streams, self.due, self.control, self.keyed, self.hand, self.last_ptt, self.heard = {}, {}, 0, False, False, 0.0, 0.0
         self.open, self.silent, self.seq, self.row = False, False, 0, 0
         self.gone = False                       # the cable is out
+        self.thread = None                      # its own, once it runs
+        self.full = False                       # nobody took its last frame within a second
         self.pace = 0.0                         # seconds it takes over each frame before it answers
         self.mute = set()                       # the kinds of frame that it never answers
         self.lapse = LAPSE                      # longer than the firmware's: to see what a program does by itself
@@ -148,18 +170,28 @@ class Radio:
         self.todo = []                          # what a test has it do between two ticks, in its own thread
         self.cut_at = None                      # (what, done): the first is done once so many bytes of an image are written
 
+    @own
     def say(self, kind, payload=b"", seq=None):
         if self.silent or self.master is None:
             return
         self.seq += 1
-        try:
-            os.write(self.master, frame(kind, self.seq if seq is None else seq, payload))
-        except OSError:
-            pass
+        b, end = frame(kind, self.seq if seq is None else seq, payload), time.monotonic() + (0 if self.full else 1)
+        while b:                                # whole: a port that doesn't wait takes a part of a frame, or none, when it is full
+            try:
+                b = b[os.write(self.master, b):]
+            except BlockingIOError:
+                if time.monotonic() >= end:
+                    break
+                time.sleep(0.001)
+            except OSError:
+                return
+        self.full = bool(b)
 
+    @own
     def state(self, seq=None):
         self.say(STATE, struct.pack("<IIBBHHB", self.hz, self.tx or self.hz, self.mode, int(self.keyed), self.width, 0, 5), seq)
 
+    @own
     def setting(self, item, seq=None):
         self.say(SETTING, struct.pack("<HBiiiB", item, 1 if seq is not None else 3, *ROWS[item], 0), seq)
 
@@ -172,7 +204,10 @@ class Radio:
         if kind == UPDATE_BEGIN:
             if self.control != 2:
                 return self.say(ERROR, bytes([4, kind, seq, 0]), seq)
-            why = f.c.w_ask(p, len(p), f.mv, f.in_use)
+            if f.asked:
+                what, f.asked = f.asked, None
+                what()
+            why = f.c.w_ask(p, len(p), f.mv, f.in_use, self.keyed)
             if why < 0:
                 return self.say(ERROR, bytes([3, kind, seq, 0]), seq)
             if not why:                         # the stock's question waits for a finger on the radio: the order "yes"
@@ -185,9 +220,9 @@ class Radio:
         if kind == UPDATE_GET:
             return self.upd(1 if f.go_at else 0, 0, seq)
         at, n = struct.unpack("<IH", p)
-        if at + n > 9 * f.SECTOR:
+        if at + n > 11 * f.SECTOR:              # sectors 1 to 11, as the firmware (oproto.c, upd_span_ok)
             return self.say(ERROR, bytes([3, kind, seq, 0]), seq)
-        return self.say(FLASH_DATA, p[:4] + f.image(at + n)[at:], seq)
+        return self.say(FLASH_DATA, p[:4] + f.bytes(f.SECTOR + at, n), seq)
 
     def unplug(self):
         if self.master is not None:
@@ -233,7 +268,7 @@ class Radio:
             f.back_at = None
             self.plug()
         if f.go_at and now >= f.go_at:
-            why = f.c.w_go(f.mv, f.in_use)
+            why = f.c.w_go(f.mv, f.in_use, self.keyed)
             f.go_at = None
             if why:
                 return self.upd(2, why)
@@ -294,6 +329,7 @@ class Radio:
             self.key(False, 5, by=by)
         self.open, self.control, self.streams, self.off_first, self.going = False, 0, {}, 0, None
 
+    @own
     def key(self, on, why=0, seq=None, by="asked"):
         if on != self.keyed:
             self.keyed = on
@@ -478,6 +514,7 @@ class Radio:
             if stream == 4:
                 self.say(TEXT, bytes([1, 1]) + b"NOBODY SENT THIS")
 
+    @own
     def order(self, line):
         word, _, rest = line.strip().partition(" ")
         if word == "knob":
@@ -536,6 +573,7 @@ class Radio:
             self.gone = True
 
     def run(self, orders=None):
+        self.thread = threading.current_thread()
         told = b""                              # orders, read past Python's own buffer: select sees nothing of what is in there
         while not self.gone:
             ready = select.select(([] if self.master is None else [self.master]) + ([orders] if orders else []), [], [], 0.02)[0]
