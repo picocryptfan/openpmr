@@ -1122,7 +1122,10 @@ class Page:
                         n += len(m["data"])
             if (n != told or asked != beats) and not self.asleep:
                 told, beats = n, asked
-                self.c.say(type="page", data={"got": n})
+                try:
+                    self.c.say(type="page", data={"got": n})
+                except (OSError, ValueError):       # the connector ended meanwhile
+                    return
 
     def frames(self, since=None):
         """(time, kind, number, payload) of every frame that came, in order. A message holds whole frames only."""
