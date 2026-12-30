@@ -543,7 +543,7 @@ class Radio:
             if self.open and not self.keyed and self.streams.get(7, (0, 0))[0]:
                 self.iq_no += 1
                 self.say(IQ, struct.pack("<HBBI8x", self.iq_no & 0xFFFF, 1, 0, self.hz) + WAVE)
-        if self.keyed and not self.hand and not self.going and now - self.last_ptt >= self.lapse:
+        if self.keyed and not self.hand and not self.going and not self.cw_off and now - self.last_ptt >= self.lapse:
             self.key(False, 3, by="repeats")    # the radio ends a held key by itself
         if self.open and now - self.heard >= SILENT:
             self.drop("silence")

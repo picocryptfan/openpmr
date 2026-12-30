@@ -339,6 +339,7 @@ ok(until(f"!/Stop|stop/.test({KEY}.textContent)", 2), f"then it is the transmit 
 # ---- a stop from anywhere ends a CW text for good: the page hands it over a word at a time, and must not send the rest
 radio.order(f"caps {sim_radio.CAPS | 1 << 13 | 1 << 9 | 1 << 5 | 1 << 12} {1 << 9}")
 radio.order("wpm 25")
+radio.order("row 16553 0")   # TX lock, which the order "stores" turned on
 con.kill()
 con.wait()
 start()
@@ -393,8 +394,10 @@ ok(text("CQ CQ DE TEST TEST K"), "one whose next word is late")
 turn(0.8)
 js("const t = performance.now(); while (performance.now() - t < 3500); return 1", 8)
 ok(until("document.getElementById('cw-queue').textContent === 'empty'", 20) and "".join(c for _, c in radio.said).strip() == "CQ CQ DE TEST TEST K", f"goes on where it was: {''.join(c for _, c in radio.said)!r}, on the air {len(radio.ons)} times")
+radio.order("unsaid")
 turn(1)
 radio.order("wpm 0")
+radio.order("row 16553 1")
 js("location.hash = 'radio'; return 1")
 # a channel read before is gone when the connector comes back: it may be another radio
 js("document.getElementById('ch-read').click(); return 1")
