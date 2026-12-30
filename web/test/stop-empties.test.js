@@ -238,6 +238,69 @@ test('app.js: the count moved ends the words here; the clear goes behind it only
   }
 });
 
+// ---- what must not be taken for a stop, and what must not be missed: a test for each line that has one word to say
+test('off the air just as the next word comes in: that word is still to come, and no stop', () => {
+  const s = new Cw.Sender(() => 5);
+  s.radio({ queued: 0, room: 128, wpm: 20 }, 0);
+  s.add('PARIS PARIS PARIS'); s.tick(10); s.radio({ queued: 6, room: 122, wpm: 20, seq: 5 }, 40);
+  assert.equal(s.offAir(100), false, 'the pause before it ended after the radio took it');
+  assert.equal(s.offAir(900), true, 'off the air with that word in its keyer for a while');
+});
+test("the page's own clear: the next text waits for its answer, so that going off the air, told late, is not taken for that text's end", () => {
+  let tried = 0;
+  for (const behind of [0, 300, 500]) for (const gap of [0, 100, 700]) for (let at = 2000; at < 6000; at += 70) {
+    const r = rig({ late: 300 }, TEXT), air = r.k.onAir;
+    r.k.onAir = on => { r.k.wire.push([r.k.t + behind, () => air(on)]); };   // STATE goes by a clock of its own, behind TEXT_STATE
+    r.run(at); if (!r.s.words.length) continue;
+    tried++; r.s.clear(); r.k.clear(); r.run(gap);
+    r.s.add('NEXT TEXT K'); r.run(30000);
+    assert.equal(r.cuts, 0, `STATE ${behind} ms behind, clear at ${at}, the next text ${gap} ms later`);
+    assert.match(r.k.keyed.map(k => k[1]).join('').trim(), /NEXT TEXT K$/, `clear at ${at}`);
+  }
+  assert.ok(tried > 300, String(tried));
+});
+test('a radio whose own reports are lost is asked, and the text goes on', () => {
+  for (const stops of [undefined, 3]) {
+    const r = rig({ stops }), say = r.k.say;
+    r.k.say = seq => { if (seq) say.call(r.k, seq); };   // it answers, and says nothing by itself
+    r.s.add(TEXT); r.run(120000);
+    assert.equal(r.k.keyed.map(k => k[1]).join('').trim(), TEXT);
+    assert.equal(r.cuts, 0);
+  }
+});
+test('the speed turned down in a text of short letters: the clock goes by the speed it began with', () => {
+  for (const [from, to] of [[60, 5], [40, 5]]) for (let at = 300; at < 3000; at += 90) {
+    const r = rig({ wpm: from }, SHORT);
+    r.run(at); r.k.wpm = to; r.run(60000);
+    assert.deepEqual([r.k.keyed.map(k => k[1]).join('').trim(), r.cuts], [SHORT, 0], `${from} to ${to} wpm at ${at} ms`);
+  }
+});
+test('app.js: a report sent before the radio had the word is no stop; the number of the message tells', () => {
+  const p = page(), say = (q, seq) => p.from(T.TEXT_STATE, { target: 1, wpm: 20, queued: q, room: 128 - q }, seq);
+  say(0, 0); p.tick(100); assert.ok(p.cwQueue('PARISPARIS PARIS PARIS PARIS'));
+  const seq = p.texts()[0][2]; assert.ok(seq > 0);
+  p.tick(50); say(0, 0);
+  assert.deepEqual([p.cwSender.queued, p.clears()], ['PARIS PARIS PARIS', 0]);
+  say(11, seq); p.tick(50); say(0, 0);
+  assert.deepEqual([p.cwSender.queued, p.clears()], ['', 0], 'said after it, the same is a stop');
+});
+test('app.js: a stop that finds nothing held here sends the radio nothing and says nothing', () => {
+  const p = page();
+  p.from(T.TEXT_STATE, { target: 1, wpm: 20, queued: 0, room: 128 }, 0);
+  for (const f of [[T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }], [T.PTT_STATE, { on: 0, reason: 1, txcheck: 34 }], [T.SETTING, { item: 16553, flags: 3, value: 1, min: 0, max: 1, text: '' }]]) p.from(...f);
+  assert.equal(p.s.halts, 3, 'the page was told');
+  assert.deepEqual([p.clears(), p.els['cw-why'] ? p.els['cw-why'].textContent : ''], [0, '']);
+});
+test('a form: empty with room while a piece is on its way is a stop, also when its answer is slow', async () => {
+  let t = 0, answer; const sent = [];
+  const f = new N.Feeder((target, text) => { sent.push(text); return new Promise(r => { answer = r; }); }, () => t);
+  f.start(3, 'x'.repeat(400), 0); answer({ queued: 126, room: 0 }); await flush();
+  t += 500; f.state({ target: 3, queued: 116, room: 10 }); await flush(); assert.equal(sent.length, 2);
+  f.state({ target: 3, queued: 0, room: 126 });
+  t += 4000; answer({ queued: 10, room: 116 }); await flush();   // 4 s: time enough for the keyer to have sent it all, so the clock says nothing
+  assert.deepEqual([f.active, f.error, sent.length], [false, 'ended', 2]);
+});
+
 // ---- a form, given to the radio in pieces
 test('a form stopped while pieces are left ends there, with the clear behind it', async () => {
   let t = 0; const sent = []; let answer;
