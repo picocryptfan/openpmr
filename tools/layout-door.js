@@ -14,7 +14,7 @@ const door = () => {
   const start = () => {
     const O = root.Oproto, R = root.OprotoDemo.DemoRadio;
     const whole = root.doorWhole, r = radio = new R(whole ? {} : { model: 1, variant: 0 }); dec = new O.Decoder();
-    if (whole) { for (const b of [2, 5, 11, 14, 18, 19, 28, 31]) if (Math.floor(r.caps / 2 ** b) % 2) r.caps -= 2 ** b; r.caps2 = (r.caps2 | O.Cap2.HAND | O.Cap2.WATTS) & ~0x48; }
+    if (whole) { for (const b of [2, 5, 11, 14, 18, 19]) if (Math.floor(r.caps / 2 ** b) % 2) r.caps -= 2 ** b; r.caps2 = (r.caps2 | O.Cap2.HAND | O.Cap2.WATTS) & ~0x48; }
     else r.caps &= O.Cap.STATE | O.Cap.METERS | O.Cap.SPECTRUM | O.Cap.TEXT | O.Cap.MEMORIES | O.Cap.AUDIO | O.Cap.CHANNELS | O.Cap.FT8 | O.Cap.JS8;
     if (!whole) { r.caps |= O.Cap.AUDIO; r.caps2 = O.Cap2.HAND; }
     const reply = r.reply;
@@ -53,7 +53,7 @@ const door = () => {
   };
   d.send = m => setTimeout(() => {
     const O = root.Oproto;
-    if (typeof m === 'object') { if (m.open) { if (!open) { open = true; start(); } say({ up: true, home: !!root.doorHome, whole: !!root.doorWhole }); } return; }
+    if (typeof m === 'object') { if (m.open) { if (!open) { open = true; start(); } say({ up: true, home: !!root.doorHome, whole: !!root.doorWhole, writes: !!root.doorWhole, model: 6 }); } return; }
     if (!open) return;
     for (const f of dec.feed(Uint8Array.from(atob(m), c => c.charCodeAt(0)), performance.now())) {
       const no = root.doorWhole && near(O, f);

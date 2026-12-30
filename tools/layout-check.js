@@ -294,6 +294,23 @@ const CONTRAST = colour => String.raw`(() => {
   de.dataset.colour = was;
   return count ? [...out] : ['contrast: nothing measured'];
 })()`;
+// The TX lock's key with its longest words, the ones that ask for the second tap: none cut off, and all of its row on the screen.
+const LOCK = `(() => {
+  const k = document.getElementById('tx-lock'), W = document.documentElement.clientWidth, out = [];
+  if (!k) return ['no TX lock key'];
+  const was = [k.hidden, k.textContent];
+  k.hidden = false; k.textContent = 'Tap again: TX lock off';
+  const r = k.getBoundingClientRect(), row = [...k.parentElement.children].filter(e => e.getClientRects().length).map(e => [e.id || e.tagName, e.getBoundingClientRect()]);
+  if (!r.width) out.push('not shown');
+  if (k.scrollWidth > k.clientWidth + 1 || k.scrollHeight > k.clientHeight + 1) out.push('its words are cut: ' + k.scrollWidth + 'x' + k.scrollHeight + ' in ' + k.clientWidth + 'x' + k.clientHeight);
+  for (const [n, b] of row) {
+    if (b.right > W + 1 || b.left < -1) out.push(n + ' is off the screen: ' + Math.round(b.left) + ' to ' + Math.round(b.right) + ' of ' + W);
+    if (n !== 'tx-lock' && b.width && Math.min(b.right, r.right) - Math.max(b.left, r.left) > 1 && Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top) > 1) out.push('it lies over ' + n);
+  }
+  [k.hidden, k.textContent] = was;
+  return out;
+})()`;
+
 // dash-menu: off a phone, 'open' opens the menu with Menu and measures it (under the bar, inside the screen, 13 tiles,
 // Hold to transmit uncovered); 'keys' checks Esc, F9, 1, Esc back to Radio, ], a digit into the dial, and a page under
 // the bar with no strip. Each key is a keydown on the page; nothing is sent to the radio.
@@ -492,6 +509,11 @@ const SHEET = (n, step) => `(() => {
     for (const a of asked) if (!tabs.has(a)) fails.push(tag + ': no way to ' + a + ': no page has it as a tab, and neither the bar nor the menu has it');
     await evaluate(`location.hash = '#operate/receive'`); await wait(200);   // dash-menu: the last view, Encryption keys, is a page with no strip
     for (const f of (await evaluate(KEYED)).value || ['keyed measure failed']) fails.push(tag + ' keyed: ' + f);
+    for (const lw of w === 820 || w === 980 ? [w, 800] : [w]) {
+      if (lw !== w) { await send('Emulation.setDeviceMetricsOverride', { width: lw, height: h, deviceScaleFactor: 1, mobile }); await wait(200); }
+      for (const f of (await evaluate(LOCK)).value || ['measure failed']) fails.push(tag + ' TX lock' + (lw !== w ? ' at ' + lw : '') + ': ' + f);
+      if (lw !== w) { await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile }); await wait(200); }
+    }
     if (!phone) {
       for (const f of (await evaluate(MENU('open'))).value || ['menu measure failed']) fails.push(tag + ' menu: ' + f);
       if (touch && theme === 'light') for (const f of (await evaluate(TARGETS)).value || ['targets measure failed']) fails.push(tag + ' menu: ' + f);
