@@ -409,13 +409,12 @@
   function openNote(on) { document.body.classList.toggle('ctl-open', on); $('dash-ctl').setAttribute('aria-expanded', String(on)); }
   $('dash-ctl').onclick = () => openNote(!document.body.classList.contains('ctl-open'));
   // Inside another program there is no strip on top: the key that opens the note is in the bar below
-  if (window.PmrLook && window.PmrLook.page) window.PmrLook.page.told(() => { const foot = document.querySelector('.dash-foot'), k = $('dash-ctl');
-    if (!window.PmrLook.page.held() || !foot || k.parentNode === foot) return;
+  if (window.PmrLook && window.PmrLook.page) window.PmrLook.page.told(() => { const foot = document.querySelector('.dash-foot'), k = $('dash-ctl'); if (window.PmrLook.page.held() && foot && k.parentNode !== foot) {
     foot.append(k);
     // on a phone's width there is no bar like that: the lock stands beside the transmit key, which is on every page
     const phone = window.matchMedia('(max-width: 40rem)'), put = () => (phone.matches ? document.querySelector('.ptt-row') : foot).append($('tx-lock'));
     put(); phone.addEventListener('change', put);
-  });
+  } });
   // The radio's own TX lock, on every page: what it says, and a key that turns it. Shown where this page may transmit.
   // Off asks for a second tap within 3 s, as Settings asks before a TX row.
   let locked = null, sure = 0, sureAt = 0;
@@ -908,11 +907,11 @@
   // press while another send is on is its stop; else the pointer is held and pressPtt asks, refused as it refuses.
   function bindPtt(b) {
     pttKeys.add(b);
-    const down = e => { if (stopFirst()) { e.preventDefault(); return; } b.setPointerCapture(e.pointerId); pttHeld = { b, id: e.pointerId }; pressPtt(); e.preventDefault(); };
-    b.addEventListener('pointerdown', e => { if (e.button === 0) down(e); });
+    const hold = e => { b.setPointerCapture(e.pointerId); pttHeld = { b, id: e.pointerId }; pressPtt(); e.preventDefault(); };
+    b.addEventListener('pointerdown', e => { if (e.button !== 0) return; if (stopFirst()) { e.preventDefault(); return; } hold(e); });
     // The web view that never saw the mouse's button let go (another page of Dashboard's came over it), or has another button
     // down, tells the next press as a move with that button's number, and its end too. A move alone has no number (-1).
-    b.addEventListener('pointermove', e => { if (e.button !== 0) return; if (!(e.buttons & 1)) pttPointerEnd(e); else if (!pttHeld) down(e); });
+    b.addEventListener('pointermove', e => { if (e.button !== 0) return; if (!(e.buttons & 1)) pttPointerEnd(e); else if (!pttHeld && !stopFirst()) hold(e); });
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, releasePtt);
     b.addEventListener('contextmenu', e => e.preventDefault());
   }
