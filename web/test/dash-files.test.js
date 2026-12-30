@@ -9,7 +9,7 @@ const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 
 test('every key that saves or opens a file carries .saves, so none shows where files do not work', () => {
   const html = read('index.html');
-  // never shown inside Dashboard at all: the pictures' Send box, the stock radio's backup, the update
+  // not shown there at all: the pictures' Send box, the stock radio's backup; the update's stand in lines that carry it
   const never = ['sstv-file', 'sb-file', 'sr-file', 'upd-stock-file', 'dfu-file', 'upd-file'];
   const fields = [...html.matchAll(/<label([^>]*)>[^<]*<input[^>]*type="file"[^>]*>/g)].map(m => [m[0].match(/id="([^"]+)"/)[1], /\bsaves\b/.test(m[1])]);
   for (const [id, has] of fields) assert.ok(has || never.includes(id), id);

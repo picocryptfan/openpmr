@@ -79,6 +79,7 @@ class Radio:
 radio = Radio()
 radio.order(f"caps {sim_radio.CAPS | 1 << 13 | 1 << 9} {1 << 9}")
 radio.order("stores")
+port = radio.port
 keep = tempfile.TemporaryDirectory()
 con, asked, press = None, [], 0      # press: Dashboard's count of touches in the page
 
@@ -86,7 +87,7 @@ con, asked, press = None, [], 0      # press: Dashboard's count of touches in th
 def start():
     global con
     con = subprocess.Popen([str(a.folder / "openpmr-connector")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    say(type="hello", id=1, speaks=1, program="webview.py", settings={"road": "This computer's cable", "port": radio.port}, folder=keep.name)
+    say(type="hello", id=1, speaks=1, program="webview.py", settings={"road": "This computer's cable", "port": port}, folder=keep.name)
 
     def read(p=con):
         for line in p.stdout:
@@ -316,7 +317,7 @@ js("const e = document.querySelector('#ch-table tr[data-i=\"1\"] [data-k=name]')
 ok(js("return pmrChannels.pending()") == 1, "one is changed and not written")
 js("location.hash = 'system/update'; return 1")
 turn(0.5)
-ok(js("return document.getElementById('dfu').hidden && document.getElementById('connection').hidden && !document.body.innerText.includes('Connect radio')") is True, "no update, no ports, no Connect key")
+ok(js("return PmrNav.away('radio/update') && document.getElementById('stock-backup').hidden && document.getElementById('connection').hidden && !document.body.innerText.includes('Connect radio')") is True, "a radio that takes no firmware over its cable: no update, no ports, no Connect key")
 con.kill()
 con.wait()
 turn(1)
@@ -378,6 +379,126 @@ ok(js(AWAY) == [True, False, True], "from away there are no files, whatever Dash
 js("location.hash = 'operate/radio'; return 1")
 turn(3)
 pictures("with its pictures")
+# ---- the radio's firmware from the Update page: another radio now, with a flash and its own writer
+OLD, NEW = sim_radio.firm(200 * 1024, "old-1", 1), sim_radio.firm(400 * 1024, "new-2", 2)
+for name, b in (("old", OLD), ("new", NEW), ("tbr", sim_radio.firm(400 * 1024, "tbr", 4, 0x20))):
+    (files / (name + ".bin")).write_bytes(b)
+UPD = "document.getElementById('upd-why').textContent"
+SHOWN = "!PmrNav.away('radio/update')"
+READY = "!!(pmrApp.session() && pmrApp.session().connected && pmrApp.session().state)"
+upd = lambda: js("return " + UPD)
+there = lambda i: f"(e => !!e && e.getClientRects().length > 0)(document.getElementById('{i}'))"
+
+
+def back():
+    """The connector again, on the new port."""
+    con.kill()
+    con.wait()
+    start()
+
+
+def holds(image):
+    """The flash holds this image, and nothing else of the radio was touched."""
+    f = files / "flash.bin"
+    f.unlink(missing_ok=True)
+    radio.order(f"dump {f}")
+    s = radio.flash
+    return f.read_bytes()[:len(image)] == image and s["kept"] and not s["erased"][0] and not any(s["erased"][12:])
+
+
+def write(want, wait=10):
+    """The key, and the page's question when it has one; then the words that hold this."""
+    tap("upd-write")
+    turn(0.3)
+    if js("return " + there("ask-yes")) is True:
+        global press
+        press += 1
+        js("document.querySelector('#ask-yes button').click(); return 1")
+    return until(f"{want}.test({UPD})", wait)
+
+
+port = str(pathlib.Path(keep.name) / "radio-port")
+radio.order(f"flash {port} {files / 'old.bin'}")
+radio.order(f"caps {sim_radio.CAPS | 1 << 13 | 1 << 9 | sim_radio.UPDATES} {1 << 9}")
+js("window.old = pmrApp.session(); return 1")
+back()
+ok(until("!window.old.connected", 20) and until(f"{READY} && {SHOWN}", 25), "a radio that takes one over its cable: the Update page is there")
+js("document.getElementById('dash-menu').click(); return 1")
+ways = js("return [...document.querySelectorAll('a[href=\"#radio/update\"], [data-addr=\"radio/update\"]')].length")
+js("document.getElementById('dash-menu').click(); location.hash = 'radio/update'; return 1")
+turn(0.5)
+ok(ways >= 1 and js(f"return [{', '.join(there(i) for i in ('dfu', 'dfu-start', 'dfu-other', 'stock-backup', 'upd-stick', 'fw-github', 'fwn-on'))}]") == [True] * 3 + [False] * 4,
+   f"it opens from the menu ({ways}), without the stick, GitHub and the stock radio's backup")
+shot("dash-update-webview")
+saved.clear()
+tap("dfu-start")
+ok(until(f"/^Backed up|failed/.test({UPD})", 120) and upd().startswith("Backed up"), f"it backs up first: {upd()}")
+end = time.monotonic() + 8
+while not saved and time.monotonic() < end:
+    turn(0.1)
+kept = [n for n in saved if n.endswith(".bin")]
+ok(len(kept) == 1 and (files / kept[0]).read_bytes().startswith(OLD), f"and saves the backup where the person says: {saved}")
+CHOSEN = "document.getElementById('dfu-fw').textContent"
+pick("dfu-file", files / "tbr.bin")
+until(f"{CHOSEN}.includes('tbr.bin')")
+turn(1)
+ok(write("/Nothing was written/") and not any(radio.flash["erased"]), f"a firmware for another model is refused: {upd()}")
+pick("dfu-file", files / "new.bin")
+until(f"{CHOSEN}.includes('new.bin')")
+turn(1)
+radio.order("ptt 1")
+turn(0.5)
+ok(write("/The radio is sending. Nothing was written/") and not any(radio.flash["erased"]), f"while the radio sends: {upd()}")
+radio.order("ptt 0")
+turn(1)
+radio.order("mv 10000")
+ok(write("/too low for an update/", 20) and not any(radio.flash["erased"]), f"with too little supply: {upd()}")
+radio.order("mv 14000")
+ok(until(READY, 25) and js("return location.hash") == "#radio/update", "the page is with the radio again, and on the same page")
+turn(1)
+radio.order("slow 0.12")
+radio.order(f"cut {len(NEW) // 3}")
+ok(write("/^Writing/", 25), f"then it is written: {upd()}")
+turn(8)
+ok(js(f"return {SHOWN} && {there('upd-flow')}") is True and not radio.flash["runs"], f"the cable comes out at a third: the steps stay, and say {upd()}")
+radio.order("in")
+ok(until(f"/^Writing/.test({UPD})", 40), f"in again, it carries on without a tap: {upd()}")
+view.reload()
+turn(1)
+ok(until(f"!!window.PmrNav && {SHOWN} && !document.getElementById('upd-flow').hidden", 25), "the page is closed and opened meanwhile: it shows the update that is on")
+js("window.radioPage.files = true; location.hash = 'radio/update'; return 1")
+ok(until(f"/^Done\\. The radio runs new-2/.test({UPD})", 60) and holds(NEW), f"and its end; the flash holds the file, byte for byte: {upd()}")
+ok(until(f"{READY} && {SHOWN}", 25), "the page is with the new firmware")
+# the radio left in its own writer, and nothing kept to carry on with: the page writes one without a session
+tap("upd-close")
+pick("dfu-file", files / "old.bin")
+until(f"{CHOSEN}.includes('old.bin')")
+tap("dfu-start")
+until(f"/^Backed up|failed/.test({UPD})", 120)
+turn(3)
+ok(write("/^Writing/", 25), f"another is written: {upd()}")
+turn(2)
+con.kill()
+con.wait()
+for f in (pathlib.Path(keep.name) / "firmware").iterdir():
+    f.unlink()
+radio.order("slow 0")
+view.reload()
+start()
+ok(until(f"!!window.PmrNav && {SHOWN} && OprotoLink.PageTransport.waits === true", 40) and js(f"return {READY}") is not True, f"the radio waits in its own writer: {js('return ' + STATUS)}")
+js("window.radioPage.files = true; location.hash = 'radio/update'; return 1")
+turn(0.5)
+pick("dfu-file", files / "new.bin")
+until(f"{CHOSEN}.includes('new.bin')")
+ok(js(f"return !document.getElementById('dfu-start').disabled && {there('dfu-start')}") is True, "the page offers the update with no session")
+tap("dfu-start")
+turn(2)
+ok(js(f"return {there('upd-backup')}") is False and "nothing to back up" in upd(), f"without a backup: {upd()}")
+ok(write("/^Done\\. The radio runs/", 60) and holds(NEW) and radio.flash["runs"] == "new-2", f"and it is written: {upd()}")
+tap("upd-close")
+ok(until(READY, 25), "the page is with the radio at the end")
+js("location.hash = 'operate/radio'; return 1")
+turn(1)
 wrong = js("return window.wrong")
 ok(wrong == [], f"nothing failed in the page: {wrong}")
 con.kill()

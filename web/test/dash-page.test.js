@@ -140,7 +140,7 @@ test('a press is told before its first PTT on, and a page that stood still sends
   await s.close();
 });
 
-test('what a page on the cable shows: all but the update, the encryption keys and the connection', () => {
+test('what a page on the cable shows: all but the encryption keys and the connection, and the update while it can be written', () => {
   const had = global.radioPage;
   global.radioPage = { send() {} };
   try {
@@ -154,7 +154,19 @@ test('what a page on the cable shows: all but the update, the encryption keys an
     assert.equal(told, 1);
     assert.deepEqual(gone(), ['radio/connection', 'radio/keys', 'radio/update']);
     assert.ok(bar().includes('settings/radio') && bar().includes('digital/pictures'));
+    N.writer(true); N.writer(true);
+    assert.equal(told, 2);
+    assert.deepEqual(gone(), ['radio/connection', 'radio/keys']);
+    N.writer(undefined, true); N.writer(false);
+    assert.ok(!N.away('radio/update'), 'during the update nothing else can be written, and its page stays');
+    assert.equal(told, 2);
+    N.writer(undefined, false);
+    assert.ok(N.away('radio/update'));
+    assert.equal(told, 3);
     N.dash(false);
     assert.equal(gone().length, 11);
+    N.writer(true);
+    assert.ok(!N.away('radio/update'), 'no session: the radio waits in its own writer');
+    N.writer(false);
   } finally { global.radioPage = had; }
 });

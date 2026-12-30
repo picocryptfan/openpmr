@@ -1581,16 +1581,9 @@ def page_rules(a):
                 r.ok(soon(lambda: not r.radio.keyed) and soon(lambda: c.state().get("ended") == "stop"), "and the page's Stop ends it")
 
 
-def firm(size, name, seed, mark=0x40):
-    """A made-up firmware that the radio could start, for the PMR-171: its name is where sim_radio.Flash looks for it."""
-    b = bytearray(random.Random(seed).randbytes(size))
-    b[0:8], b[0x1C:0x20] = S.pack("<II", 0x2408_0000, 0x0802_0401), S.pack("<I", 0x4D504F00 | mark if mark else 0)
-    b[R.Flash.NAME:R.Flash.NAME + 1 + len(name)] = bytes([len(name)]) + name.encode()
-    return bytes(b)
-
-
+firm = R.firm
 OLD, NEW = firm(200 * 1024, "old-1", 1), firm(400 * 1024, "new-2", 2)
-UPDATES = 1 << 28 | 1 << 30 | 1 << 31           # HELLO_ACK: takes a firmware, its settings moved, takes the big ones
+UPDATES = R.UPDATES
 
 
 class Update:
@@ -1669,7 +1662,7 @@ def firm_writes(a):
     for image, what in ((NEW, "a small one"), (firm(1_300_000 // 32 * 32, "new-big", 3), "one that reaches sector 11")):
         with Row(f"the radio's firmware from our page: {what}", a, home=False) as r:
             u = Update(r)
-            r.ok(any(w.get("writes") for w in u.p.words()), "the page hears that it can be written here")
+            r.ok(any(w.get("writes") and w.get("model") == 6 and "waits" not in w for w in u.p.words()), "the page hears that it can be written here")
             port, t0 = r.radio.port, time.monotonic()
             no = u.hand(image)
             r.ok(no is None, f"it began{f': {no}' if no else ''}")

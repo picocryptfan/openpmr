@@ -57,6 +57,17 @@ def frame(kind, seq, payload=b""):
     return b"\xc3\x5a" + body + struct.pack("<H", crc(body))
 
 
+UPDATES = 1 << 28 | 1 << 30 | 1 << 31           # HELLO_ACK: takes a firmware, its settings moved, takes the big ones
+
+
+def firm(size, name, seed, mark=0x40):
+    """A made-up firmware that the radio could start, for the PMR-171: its name is where Flash looks for it."""
+    b = bytearray(random.Random(seed).randbytes(size))
+    b[0:8], b[0x1C:0x20] = struct.pack("<II", 0x2408_0000, 0x0802_0401), struct.pack("<I", 0x4D504F00 | mark if mark else 0)
+    b[Flash.NAME:Flash.NAME + 1 + len(name)] = bytes([len(name)]) + name.encode()
+    return bytes(b)
+
+
 class Flash:
     """A radio that takes a firmware over its cable: the firmware's own rules and its own writer (writer.c), on a made-up flash.
     One to a process. What runs is what is in the flash: `release` is the name a test's image has at NAME."""
@@ -92,6 +103,9 @@ class Flash:
 
     def image(self, size):
         return bytes(self.mem[self.SECTOR:self.SECTOR + size])
+
+    def show(self):
+        return {"runs": self.runs(), "writer": self.writer, "erased": list(self.erased), "kept": self.others() == self.kept}
 
     def runs(self):
         """What the flash holds: a release's name, "" for the stock's, None for nothing that starts."""
@@ -498,8 +512,24 @@ class Radio:
             self.say(FT8_LIST, struct.pack("<HBBBbhHBB", 100, 1, 1, 1, -9, 20, 1200, 0, len(rest)) + rest.encode())
         if word == "caps":                      # HELLO_ACK's two words, from the next session on
             self.caps, self.caps2 = map(int, rest.split())
+        if word == "flash":                     # it takes a firmware over the cable: the port's name in the settings, and a file with what it runs
+            link, image = map(pathlib.Path, rest.split())
+            self.flash = Flash(link.parent, image.read_bytes())
+            self.flash.link = link
+            link.symlink_to(self.port)
+            os.set_blocking(self.master, False)
+        if word == "mv":
+            self.flash.mv = int(rest)
+        if word == "slow":
+            self.flash.slow = float(rest)
+        if word == "cut":                       # the cable comes out once so many bytes more are written
+            self.cut_at = (self.pull, sum(self.flash.programmed) * 32 + int(rest))
+        if word == "in":                        # and in again
+            self.pull(False)
+        if word == "dump":
+            pathlib.Path(rest).write_bytes(self.flash.image(11 * Flash.SECTOR))
         if word == "show":                      # a line about itself, for a test in another process (webview.py)
-            print(json.dumps({"chans": {i: c.hex() for i, c in self.chans.items()}, "rows": {i: r[0] for i, r in ROWS.items()}, "hz": self.hz, "keyed": self.keyed, "offs": self.offs, "row": self.row, "iq_no": self.iq_no, "made": self.made, "streams": {str(k): v[0] for k, v in self.streams.items()}}), flush=True)
+            print(json.dumps({"flash": self.flash and self.flash.show(), "chans": {i: c.hex() for i, c in self.chans.items()}, "rows": {i: r[0] for i, r in ROWS.items()}, "hz": self.hz, "keyed": self.keyed, "offs": self.offs, "row": self.row, "iq_no": self.iq_no, "made": self.made, "streams": {str(k): v[0] for k, v in self.streams.items()}}), flush=True)
         if word == "quiet":
             self.silent = rest == "1"
         if word == "pull":
