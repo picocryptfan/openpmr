@@ -170,3 +170,13 @@ test('what a page on the cable shows: all but the encryption keys and the connec
     N.writer(false);
   } finally { global.radioPage = had; }
 });
+
+test("the words of `by` that Dashboard's two nets hang on stay as they are, in the connector and in design.md", () => {
+  const fs = require('node:fs'), path = require('node:path'), read = f => fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8');
+  const said = read('app/connector/src/main.rs').match(/s\["by"\] = if ([^{]*)\{ "([^"]*)" \} else if self\.set\.home \{ "([^"]*)" \} else \{ "([^"]*)" \}/);
+  assert.ok(said);
+  assert.deepEqual(said.slice(2), ['this screen', 'the radio at home', 'the radio itself']);
+  assert.match(said[1], /self\.key\.is_some\(\).*self\.page_runs\(\)/, 'Dashboard\u2019s own key and the page\u2019s sends are both by this screen');
+  const words = read('tools/radio-connector/design.md').match(/The words of `by` are part of this.*/)[0];
+  for (const w of [...said.slice(2), 'this device', 'Dashboard']) assert.ok(words.includes('`' + w + '`'), w);
+});
