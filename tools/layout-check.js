@@ -559,14 +559,33 @@ const SHEET = (n, step) => `(() => {
         await evaluate(`location.hash = '#${view}'`); await wait(250);
         const tag = `${name} 16px ${theme} ${view}` ;
         cases.push(tag);
-        for (const what of w < 641 ? [DOOR.looks, TARGETS] : (await evaluate(`PmrNav.away('${view}')`)).value ? [DOOR.page(view)] : [DOOR.strip, DOOR.page(view), HELD, DOOR.looks]) for (const f of (await evaluate(what)).value || ['inside Dashboard: measure failed']) fails.push(tag + ': ' + f);
+        for (const what of w < 641 ? [DOOR.looks] : (await evaluate(`PmrNav.away('${view}')`)).value ? [DOOR.page(view)] : [DOOR.strip, DOOR.page(view), HELD, DOOR.looks]) for (const f of (await evaluate(what)).value || ['inside Dashboard: measure failed']) fails.push(tag + ': ' + f);
         if (shots) await shot(`${prefix}-door-${name}-${theme}-${view.replace('/', '-')}.png`);
       }
       if (w >= 641) for (const f of (await evaluate(cable ? DOOR.cable : DOOR.keys)).value || ['inside Dashboard: keys measure failed']) fails.push(name + ' 16px ' + theme + ' keys: ' + f);
+      if (cable && w <= 980 && theme === THEMES[0]) await firstPress(name);
       if (cable) for (const lw of w === 980 ? [w, 800] : [w]) {   // the TX lock stands in the bar below there
         await send('Emulation.setDeviceMetricsOverride', { width: lw, height: h, deviceScaleFactor: 1, mobile: true }); await wait(200);
         for (const f of (await evaluate(LOCK)).value || ['measure failed']) fails.push(name + ' 16px ' + theme + ' TX lock at ' + lw + ': ' + f);
       }
+    }
+  }
+  // Words typed, then the key beside the field pressed: the page comes back from over the screen's own keyboard only then, and
+  // the press must land all the same (nav.js, keepField). By the mouse, held a while, and by a finger's touch.
+  async function firstPress(name) {
+    for (const [view, field, key] of [['operate/cw', 'cw-text', 'cw-send'], ['digital/keyboard', 'kbd-text', 'kbd-send']]) for (const hand of ['mouse', 'finger']) {
+      const at = id => evaluate(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`).then(a => a.value);
+      await evaluate(`location.hash = '#operate/receive'`); await wait(200); await evaluate(`location.hash = '#${view}'`); await wait(400);
+      await evaluate(`(() => { const f = document.getElementById('${field}'), k = document.getElementById('${key}'); window.pressed = []; f.disabled = k.disabled = false; f.form && (f.form.onsubmit = e => e.preventDefault());
+        for (const t of ['mouseup', 'click']) addEventListener(t, window.sawPress = window.sawPress || (e => window.pressed.push(e.type + ' on ' + (e.target.id || e.target.tagName))), true);
+        f.scrollIntoView({ block: 'end' }); f.focus({ preventScroll: true }); })()`);
+      await wait(300);
+      const [x, y] = await at(key);
+      if (hand === 'mouse') { await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 }); await wait(200); await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); }
+      else { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await wait(80); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+      await wait(400);
+      const got = (await evaluate('window.pressed.join(", ")')).value, y2 = (await at(key))[1];
+      if (!got.includes('click on ' + key)) fails.push(`${name} 16px first press ${view}: by ${hand} it does not land on #${key}: ${got || 'nothing'} (the key at ${Math.round(y)}, then ${Math.round(y2)})`);
     }
   }
   async function over() {

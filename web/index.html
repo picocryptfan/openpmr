@@ -1062,11 +1062,15 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   .dash-whole #app #js8 .m-tray { flex-wrap: nowrap; } .dash-whole #app #js8 .m-tray button { padding: 0 var(--s1); } .dash-whole #app #js8 .m-tray select { min-width: 0; } .dash-whole #app #js8 .m-count { flex: 1 1 0; }
   .dash-whole #app #ft8 .m-side { padding-top: 8px; } .dash-whole #app .js8-quick { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 }
-/* a window under 64rem there: what is sent on FT8 in one column, and JS8's stations without the bearing */
+/* there under 100rem: FT8's two halves alike, its ticks and Slot in one row; under 76rem what is sent in one column */
+@media (min-width: 40.0625rem) and (max-width: 100rem) { .dash-whole #ft8 .ft8-ticks .lab { gap: 6px; font-size: 0.875rem; white-space: nowrap; } .dash-whole #app #ft8-parity { padding-left: var(--s1); margin: 0; font-size: 0.875rem; } }
+@media (min-width: 76.0625rem) and (max-width: 100rem) { :root.in-dash.dash-whole[data-look] #app #ft8:not([hidden]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } :root[data-held].dash-whole #ft8 .m-send > .ft8-ticks { gap: 8px; } }
 @media (min-width: 40.0625rem) and (max-width: 64rem) {
+  .in-dash #app .js8-heard :is(.m-cols, .hrow) { grid-template-columns: minmax(4em, 1fr) 2.2em 2.9em 5em 3em; } .in-dash #app .js8-heard :is(.m-cols, .hrow) > :nth-child(5) { display: none; }
+}
+@media (min-width: 40.0625rem) and (max-width: 76rem) {
   .dash-whole #app .ft8-rx { min-height: 6.5rem; }
-  .dash-whole #app .js8-heard :is(.m-cols, .hrow) { grid-template-columns: minmax(4em, 1fr) 2.2em 2.9em 5em 3em; } .dash-whole #app .js8-heard :is(.m-cols, .hrow) > :nth-child(5) { display: none; }
-  :root[data-held].dash-whole #ft8 .m-send { grid-template-columns: minmax(0, 1fr); } :root[data-held].dash-whole #ft8 .m-send > :is(.m-head, .m-set:not([open]), .ft8-ticks, .ft8-acts, .m-set[open]) { grid-column: 1; grid-row: auto; } :root[data-held].dash-whole #ft8 .m-send > .ft8-ticks { gap: 8px; } .dash-whole #ft8 .ft8-ticks .lab { gap: 6px; font-size: 0.875rem; white-space: nowrap; } .dash-whole #app #ft8-parity { padding-left: var(--s1); margin: 0; font-size: 0.875rem; } :root[data-held].dash-whole #ft8 .m-send > .m-set:not([open]) { border-top: 0; }
+  :root[data-held].dash-whole #ft8 .m-send { grid-template-columns: minmax(0, 1fr); } :root[data-held].dash-whole #ft8 .m-send > :is(.m-head, .m-set:not([open]), .ft8-ticks, .ft8-acts, .m-set[open]) { grid-column: 1; grid-row: auto; } :root[data-held].dash-whole #ft8 .m-send > .ft8-ticks { gap: 8px; } :root[data-held].dash-whole #ft8 .m-send > .m-set:not([open]) { border-top: 0; }
   :root[data-held].dash-whole #ft8 .m-head :is(h3, span) { white-space: nowrap; }
 }
 /* a narrow window there: the keys at the foot as wide as their words, FT8's and JS8's two halves alike, their tools in one row */
@@ -1077,6 +1081,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   .dash-whole #app #ft8 .m-tray { flex-wrap: nowrap; padding: 0 var(--s2); } .dash-whole #app #ft8 .m-tray :is(button, select) { padding-left: var(--s1); } .dash-whole #app #ft8 .m-tray button { padding-right: var(--s1); } .dash-whole #app #ft8 .m-tray select { min-width: 0; }
   .dash-whole #app :is(#ft8, #js8) .m-tray .m-count { display: none; }
   .dash-whole #app .js8-quick { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dash-whole #js8 .js8-say { order: -2; } .dash-whole #js8 .js8-opts { order: -1; } .dash-whole #app #js8 :is(.m-tabs, .js8-tabs) { padding-left: 8px; }   /* what is typed stays in the upper half */
   .dash-whole #app .ft8-act :is(.m-cols, .dec) { grid-template-columns: 3.9em 2em minmax(0, 1fr) auto; } .dash-whole #app .ft8-act :is(.m-cols, .dec) > :is(:nth-child(3), :nth-child(4), :nth-child(7)) { display: none; }
 }
 </style>

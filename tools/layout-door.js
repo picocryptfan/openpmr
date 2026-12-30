@@ -123,6 +123,8 @@ exports.looks = String.raw`(async () => {
     return [b, cut];
   };
   const shut = e => { for (let q = e.parentElement; q && q !== app; q = q.parentElement) if (css(q).overflowY !== 'visible' && q.getBoundingClientRect().height < 2) return true; return false; };
+  const unsaid = () => [...document.querySelectorAll('.ch-wrap, .wide, .dash-tabs, .subtabs')].some(b => b.clientWidth && !b.scrollLeft && b.scrollWidth > b.clientWidth + 2 && !b.matches('[data-more]'));
+  for (let i = 0; i < 12 && unsaid(); i++) await new Promise(r => setTimeout(r, 50));   // a table that only just came in
   const T = [], K = [], pw = document.getElementById('sb-power'), was = [pw.textContent, pw.getAttribute('aria-label')];
   const tm = document.getElementById('tmem'), th = tm.hidden, row = document.createElement('tr');   // the tuner's memory, which this radio has not
   if (document.body.dataset.view === 'settings/radio') { tm.hidden = false; row.innerHTML = '<td>12</td><td>160 m</td><td class="hz">28.500.000</td><td>Antenna</td><td>127</td><td>127</td><td>1.25</td><td><button>Clear</button></td>'; document.getElementById('tmem-rows').append(row); for (let i = 0; i < 20 && !tm.querySelector('[data-more]'); i++) await new Promise(r => setTimeout(r, 50)); }
@@ -152,8 +154,11 @@ exports.looks = String.raw`(async () => {
   const stays = e => { for (let q = e; q && q !== app; q = q.parentElement) if (css(q).position === 'sticky') return true; return false; };
   for (let i = 0; i < KK.length; i++) for (let j = i + 1; j < KK.length; j++) { const [a, p] = KK[i], [b, q] = KK[j]; if (!a.contains(b) && !b.contains(a) && on(p, q, 2) && !stays(a) && !stays(b)) say('a key on a key: ' + name(a) + ' and ' + name(b)); }
   const free = e => {   // under a part that stays at the foot: scrolled up, is it out from under it?
+    const was = []; for (let q = e.parentElement; q; q = q.parentElement) was.push([q, q.scrollTop, q.scrollLeft]);
     e.scrollIntoView({ block: 'start' }); const r = e.getBoundingClientRect(), y = Math.min(r.bottom - 4, (r.top + r.bottom) / 2);
-    return [r.left + 4, r.right - 4].every(x => { const h = document.elementFromPoint(x, y); return !h || h === e || e.contains(h) || h.contains(e); });
+    const yes = [r.left + 4, r.right - 4].every(x => { const h = document.elementFromPoint(x, y); return !h || h === e || e.contains(h) || h.contains(e); });
+    for (const [q, t, l] of was) { q.scrollTop = t; q.scrollLeft = l; }
+    return yes;
   };
   for (const [e, b] of KK) for (const x of [b.left + 4, b.right - 4]) {
     const h = document.elementFromPoint(x, (b.top + b.bottom) / 2);
