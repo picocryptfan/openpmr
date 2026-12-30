@@ -11,6 +11,8 @@
 //! Over the line, and with --listen-only, the page is no client: it speaks through the connector's own one, and may and is
 //! told what a paired device may and is told (`hub::remote_rule`, `remote::told`). `page_rule` is the one place where a frame
 //! of the page is let on, on either road.
+use openpmr_link::fine::{self, Wish};
+use openpmr_link::hub::STREAM_SPECTRUM;
 use super::*;
 use hub::{is_stop, remote_rule, why, ERR_BAD_VALUE};
 
@@ -94,6 +96,7 @@ pub struct Page {
     hidden: bool,
     /// What it subscribed to: rate and points.
     streams: BTreeMap<u8, (u8, u16)>,
+    row: Option<Wish>,
     routes: Vec<Route>,
     dec: Decoder,
     last: u8,
@@ -136,6 +139,8 @@ impl Page {
         }
         self.streams.iter().map(|(s, (rate, points))| (*s, *rate, *points)).collect()
     }
+    /// Its wish for the spectrum, a part of it or all.
+    pub fn picture(&self) -> Option<Wish> { self.row.filter(|_| self.wishes().iter().any(|w| w.0 == STREAM_SPECTRUM)) }
     /// The radio's next move is the page's doing.
     pub fn moved(&mut self) -> bool { self.moved.take().map_or(false, |a| a.elapsed() < ANSWER) }
 }
@@ -453,6 +458,9 @@ impl Con {
             t::PING => self.page_tell(t::PONG, f.seq, p),
             t::PONG => {}
             t::SUBSCRIBE => {
+                if p[0] == STREAM_SPECTRUM {
+                    self.page.row = Wish::read(p);
+                }
                 if p[1] == 0 {
                     self.page.streams.remove(&p[0]);
                 } else {
@@ -589,7 +597,8 @@ impl Con {
         if self.page.away || self.page.hidden || !self.page.streams.contains_key(&stream) {
             return true;
         }
-        let b = hub::frame(f.ty, f.seq, &f.payload);
+        let row = if f.ty == t::SPECTRUM { self.page.row.and_then(|w| fine::fit(&f.payload, &w)) } else { None };
+        let b = hub::frame(f.ty, f.seq, row.as_ref().unwrap_or(&f.payload));
         let to = match f.ty {
             t::TEXT | t::TX_STATE => {
                 self.page.words.extend_from_slice(&b);

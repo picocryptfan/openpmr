@@ -329,6 +329,29 @@ def line_works(a):
         r.ok(mode == 0o600, f"its key is for this user only ({mode:o})")
 
 
+def fine_rows(a):
+    """The waterfall's fine rows: made at home from the I/Q, and the radio's own where it has none."""
+    def asked(c, n, **part):
+        t0 = time.monotonic()
+        c.ask(type="want", list=[{"stream": "spectrum", "points": 1400, "per_second": 15, **part}])
+        return c.wait(lambda m: m["type"] == "spectrum" and len(base64.b64decode(m["points"])) == n and abs(m["span"] - part.get("span", 48_000)) < 20, 8, t0)
+    with Row("fine rows", a) as r:
+        r.radio.caps2 = 1 << 9
+        c = r.paired(tune=False)
+        c.radio()
+        for part in ({}, {"hz": 7_100_000, "span": 6000}):
+            r.ok(bool(asked(c, 1400, **part)), f"1400 points over the line, made at home from the I/Q ({part or 'all of it'})")
+            r.ok(r.radio.streams.get(7, (0, 0))[0] and r.radio.streams[3][1] == 512, f"the radio is asked for its I/Q, and for no more points than it has: {r.radio.streams}")
+        c.ask(type="want", list=["meter"])
+        time.sleep(3)
+        r.ok(not r.radio.streams.get(7, (0, 0))[0], "nobody asks for fine rows: the I/Q is let go")
+    with Row("fine rows, a radio without the I/Q", a) as r:
+        c = r.paired(tune=False)
+        c.radio()
+        r.ok(bool(asked(c, 512)), "the radio's own 512 points")
+        r.ok(7 not in r.radio.streams, "and no question for an I/Q it hasn't")
+
+
 def line_breaks(a):
     with Row("a line that breaks", a) as r:
         c = r.paired()
@@ -1999,7 +2022,7 @@ def firm_deaths(a):
         r.ok(u.hand(NEW) is None and u.over() == "The radio runs new-2." and u.whole(), "written again from the page, it is right")
 
 
-CASES = [firm_writes, firm_refused, firm_deaths, page, page_whole, page_rules, page_stops, page_taps, page_held, line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]
+CASES = [firm_writes, firm_refused, firm_deaths, page, page_whole, page_rules, page_stops, page_taps, page_held, line_works, fine_rows, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]
 if __name__ == "__main__":
     q = argparse.ArgumentParser()
     q.add_argument("connector")

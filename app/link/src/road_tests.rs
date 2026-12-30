@@ -162,3 +162,17 @@ fn home_end() {
     r.stop();
     road.hub.close();
 }
+
+#[test]
+fn a_line_that_stands_still_says_so_and_a_quiet_one_does_not() {
+    let t0 = Instant::now();
+    let at = |ms: u64| t0 + Duration::from_millis(ms);
+    let f = Flow::new(t0);
+    assert!(!f.asks(at(900)) && f.asks(at(1000)) && !f.asks(at(1900)), "asked once a second");
+    f.heard(at(1100)); // the answer
+    assert!(!f.still(at(3000)));
+    assert!(f.asks(at(2100)) && f.asks(at(3100)));
+    assert!(f.still(at(3100)) && f.still(at(9000)));
+    f.heard(at(9100));
+    assert!(!f.still(at(9100)));
+}

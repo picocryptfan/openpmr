@@ -258,6 +258,9 @@ fn the_hub_reads_the_iq_only_while_somebody_asks_for_more() {
     f.wait(1100);
     f.radio(t::SPECTRUM, 0, &own());
     assert_eq!(heard(&a, t::SPECTRUM).len(), 1, "no fine one came for a second: the radio's own");
+    let wrong = Wish { points: 5000, ..w };
+    f.numbered(ia, t::SUBSCRIBE, 2, &wrong.bytes());
+    assert_eq!(heard(&a, t::ERROR).pop().unwrap().payload, [15, t::SUBSCRIBE, 2, 2]);
     f.hub.detach(ia);
     f.wait(5000);
     assert!(!f.asked().contains(&vec![7, 0, 0, 0]), "the other one still reads");
@@ -315,6 +318,25 @@ fn a_long_row_goes_through_whole_and_only_where_it_is_expected() {
     assert_eq!(Decoder::long().feed(&b, Instant::now()).pop().unwrap().payload.len(), ROW_MAX);
     assert!(Decoder::default().feed(&b, Instant::now()).is_empty());
     assert_eq!(frame(t::STATE, 1, &vec![5; ROW_MAX]).len(), 1024 + HEADER + 2);
+}
+
+/// Through the thread, as in the app. It pushes samples until a row comes; a minute is the cap, not the pace.
+#[test]
+fn a_row_comes_through_the_thread() {
+    let (f, page, ear) = Fake::new(true);
+    f.says(page, t::SUBSCRIBE, &[3, 15, 0x78, 5]);
+    let (l, t0, mut m) = (band(200, &[]), Instant::now(), 0u16);
+    loop {
+        let mut p = l[m as usize % l.len()].clone();
+        p[..2].copy_from_slice(&m.to_le_bytes());
+        f.radio(t::IQ, 0, &p);
+        m = m.wrapping_add(1);
+        std::thread::yield_now();
+        if let Some(r) = heard(&ear, t::SPECTRUM).first() {
+            return assert_eq!((r.payload.len(), &r.payload[13..15]), (HEAD + 1400, &[0x78, 5][..]));
+        }
+        assert!(t0.elapsed() < Duration::from_secs(60), "no row from {m} messages");
+    }
 }
 
 /// What it costs, and what a packing would save: `OPENPMR_IQ=band.cf32 cargo test --release fine -- --ignored --nocapture`

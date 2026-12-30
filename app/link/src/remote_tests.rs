@@ -998,7 +998,7 @@ fn the_iq_stays_at_home() {
         assert!(out.put(Delivery::Bytes(frame(ty, 1, &[0; 40]))));
     }
     let g = lock(&out.0);
-    assert_eq!((g.words.len(), g.streams.len(), g.sound.len(), g.streams[0][4]), (0, 1, 0, t::SPECTRUM));
+    assert_eq!((g.words.len(), g.streams.len(), g.sound.len(), g.streams[0].1[4]), (0, 1, 0, t::SPECTRUM));
 }
 
 /// The radio's frame of sound, a 1 kHz tone.

@@ -13,6 +13,7 @@
 mod firmware;
 mod page;
 
+use openpmr_link::fine::{self, Wish, POINTS, POINTS_LEAST, RADIO_POINTS, SPAN, SPAN_LEAST};
 use openpmr_link::{hub, reach, remote, rigctld, road, serial, sound};
 
 use hub::{t, Decoder, Delivery, Frame, Hub, Level, Role, CONTROL, ERR_BUSY, ERR_LINK_REFUSED, ERR_LISTEN_ONLY, REASON_OTHER, REASON_TAKEN_BACK, STREAM_AUDIO};
@@ -43,8 +44,8 @@ fn a_device_that_was_long_without_a_network_is_back_soon() {
     assert_eq!([0, 1, 2, 9, 10, 99].map(|n| pause(n, reach::NO_LOOKUP)), [3, 5, 10, 10, 30, 30]);
     assert_eq!([0, 3, 9].map(|n| pause(n, reach::NOWHERE)), [3, 30, 60]);
 }
-/// Spectrum rows a second for the wish `per_second`, on the cable and over the line alike: 15 rows of 512 points are about
-/// 65 kbit/s. A line that can't keep up loses rows at home (link/src/remote.rs, STREAM_FRAMES), never sound or words.
+/// Spectrum rows a second for the wish `per_second`, on the cable and over the line alike: a line that can't
+/// keep up loses rows at home (link/src/pace.rs), never sound or words.
 fn rows(wish: Option<f64>) -> f64 { wish.unwrap_or(4.0).clamp(0.5, 15.0) }
 #[test]
 fn the_waterfall_runs_as_fast_as_it_is_asked_for() {
@@ -275,6 +276,11 @@ struct Up {
     control: bool,
     asked: Option<Instant>,
     streams: HashMap<u8, Vec<u8>>,
+    /// The number of the last wish for the spectrum, and whether one was refused: an app at home from before the fine rows.
+    row_seq: Option<u8>,
+    plain: bool,
+    /// Nothing has come from home for a while, and `road` said so.
+    still: bool,
     /// `radio` was said.
     told: bool,
     since: Instant,
@@ -496,7 +502,7 @@ impl Con {
                 let ack = ack.lock().unwrap().clone();
                 opener = Some(Opener { id, ack });
             }
-            let (dec, sink_tx) = (Mutex::new(Decoder::default()), tx.clone());
+            let (dec, sink_tx) = (Mutex::new(Decoder::long()), tx.clone());
             let sink: hub::Sink = Box::new(move |d| match d {
                 Delivery::Bytes(b) => dec.lock().unwrap().feed(&b, Instant::now()).into_iter().all(|f| sink_tx.send(Ev::Frame(gen, f)).is_ok()),
                 Delivery::Lost(_) => sink_tx.send(Ev::Lost(gen)).is_ok(),
@@ -514,6 +520,22 @@ impl Con {
         }
         self.tell(v);
     }
+    /// The line to a radio at home stands still, or goes on again: said once each.
+    fn flows(&mut self, now: Instant) {
+        let home = self.set.home;
+        let Some(u) = self.up.as_mut().filter(|u| home && u.told) else { return };
+        let still = u.road.still(now);
+        if still == u.still {
+            return;
+        }
+        u.still = still;
+        let way = if u.road.away { "away" } else { "home" };
+        if still {
+            self.say_road(Some(way), "still", "Nothing comes from the computer at home just now. The line stands still.", json!({}));
+        } else {
+            self.say_road(Some(way), "there", "The line from the computer at home flows again.", json!({}));
+        }
+    }
     fn step(&mut self, s: reach::Step) {
         self.looks = true;
         match s {
@@ -530,6 +552,7 @@ impl Con {
         let moved = self.up.as_ref().map_or(false, |u| u.told && u.road.away && u.since.elapsed() >= Duration::from_secs(10));
         // where it was sending, when it went
         let sent = self.now().filter(|n| n.sending).map(|n| (i64::from(n.hz), *MODES.get(n.mode).unwrap_or(&"")));
+        let says = self.looks || self.up.as_ref().map_or(false, |u| u.still);
         let told = self.up.take().map(|u| {
             // off this thread: closing a hub writes to a port that may be stuck
             std::thread::spawn(move || u.road.hub.close());
@@ -564,11 +587,11 @@ impl Con {
             let pause = if moved { 0 } else { pause(self.fails, &f.why) };
             self.try_at = Some(Instant::now() + Duration::from_secs(pause));
             self.fails += usize::from(!moved);
-            if self.looks {
+            if says {
                 self.say_road(None, "none", &f.why, json!({"again": pause}));
             }
         } else {
-            if self.looks {
+            if says {
                 self.say_road(None, "none", &f.why, json!({}));
             }
             self.tell(json!({"type": "note", "text": f.why}));
@@ -584,7 +607,7 @@ impl Con {
             let (way, text) = if road.away { ("away", "Connected from away, straight to the computer at home.") } else { ("home", "Connected on this network.") };
             self.say_road(Some(way), "there", text, json!({}));
         }
-        self.up = Some(Up { road, client, opener, ack: Vec::new(), now: None, control: false, asked: None, streams: HashMap::new(), told: false, since: Instant::now() });
+        self.up = Some(Up { road, client, opener, ack: Vec::new(), now: None, control: false, asked: None, streams: HashMap::new(), row_seq: None, plain: false, still: false, told: false, since: Instant::now() });
         self.off_first = false; // a new session
         self.send(t::HELLO, &hello());
         self.try_at = Some(Instant::now() + ANSWER); // silence: see tick
@@ -596,19 +619,26 @@ impl Con {
         if self.want.contains_key("meter") || self.want.contains_key("supply") {
             l.insert(2, vec![2, 4, 0, 0]);
         }
-        if let Some(w) = self.want.get("spectrum") {
-            let points = w.get("points").and_then(Value::as_f64).unwrap_or(256.0).clamp(32.0, 512.0) as u16;
-            let [a, b] = points.to_le_bytes();
-            l.insert(3, vec![3, self.rows_a_second().ceil() as u8, a, b]);
-        }
         if self.want.contains_key("heard") {
             l.insert(4, vec![4, 1, 0, 0]);
         }
         if self.want.contains_key("sound") {
             l.insert(STREAM_AUDIO, vec![STREAM_AUDIO, 1, 0, 0]);
         }
-        // Our own page's beside them: the larger wish of the two, so neither takes a stream away from the other.
-        for (s, rate, points) in self.page.wishes() {
+        // Our own page's beside them: the larger wish of the two, so neither takes a stream away from the other. Of the
+        // spectrum each then has its own part and points (`fine::fit`).
+        let row = match (self.row_wish(), self.page.picture()) {
+            (Some(a), Some(b)) => Some(a.with(&b)),
+            (a, b) => a.or(b),
+        };
+        if let Some(mut w) = row {
+            if self.up.as_ref().map_or(false, |u| u.plain) {
+                w = Wish { points: w.points.min(RADIO_POINTS), centre: 0, span: 0, ..w };
+            }
+            w.points = w.points.max(32); // the radio's least
+            l.insert(3, w.bytes());
+        }
+        for (s, rate, points) in self.page.wishes().into_iter().filter(|w| w.0 != 3) {
             let w = l.entry(s).or_insert_with(|| vec![s, 0, 0, 0]);
             let [a, b] = points.max(u16le(w, 2)).to_le_bytes();
             *w = vec![s, rate.max(w[1]), a, b];
@@ -620,13 +650,27 @@ impl Con {
                 let p = l.get(&s).cloned().unwrap_or_else(|| vec![s, 0, 0, 0]);
                 match self.up.as_ref().and_then(|u| Some((u, u.opener.as_ref()?))).filter(|_| s == page::STREAM_IQ) {
                     Some((u, o)) => drop(u.road.hub.from_client(o.id, &hub::frame(t::SUBSCRIBE, 0, &p))),
-                    None => drop(self.send(t::SUBSCRIBE, &p)),
+                    None => {
+                        let seq = self.send(t::SUBSCRIBE, &p);
+                        if let (3, Some(u)) = (s, &mut self.up) {
+                            u.row_seq = Some(seq);
+                        }
+                    }
                 }
             }
         }
         if let Some(u) = &mut self.up {
             u.streams = l;
         }
+    }
+    /// Dashboard's wish for the spectrum: `points`, `per_second`, and for a zoom `span` with `hz`, its middle.
+    fn row_wish(&self) -> Option<Wish> {
+        let w = self.want.get("spectrum")?;
+        let n = |k: &str| w.get(k).and_then(Value::as_f64);
+        let points = n("points").unwrap_or(256.0).clamp(POINTS_LEAST as f64, POINTS as f64) as u16;
+        let span = n("span").filter(|s| *s > 0.0 && *s < SPAN as f64).map_or(0, |s| (s as u32).max(SPAN_LEAST));
+        let centre = if span == 0 { 0 } else { n("hz").unwrap_or(0.0).clamp(0.0, u32::MAX as f64) as u32 };
+        Some(Wish { rate: self.rows_a_second().ceil() as u8, points, centre, span })
     }
     fn rows_a_second(&self) -> f64 { rows(self.want.get("spectrum").and_then(|w| w.get("per_second")).and_then(Value::as_f64)) }
 
@@ -776,6 +820,13 @@ impl Con {
                     _ => self.refuse_waiting("The radio did not give this program control."),
                 }
             }
+            t::ERROR if p.len() >= 4 && p[1] == t::SUBSCRIBE && self.up.as_ref().map_or(false, |u| !u.plain && u.row_seq == Some(f.seq) && u.streams.get(&3).map_or(false, |w| w.len() > 4)) => {
+                if let Some(u) = &mut self.up {
+                    u.plain = true;
+                    u.streams.remove(&3);
+                }
+                self.subscribe();
+            }
             t::ERROR if p.len() >= 4 => self.no(p[0], p[1], p[2], p[3]),
             t::PTT_STATE if !p.is_empty() => {
                 let on = p[0] != 0;
@@ -918,17 +969,15 @@ impl Con {
         }
     }
     fn spectrum(&mut self, p: &[u8]) {
-        let n = u16le(p, 13) as usize;
-        if !self.want.contains_key("spectrum") || n == 0 || p.len() < 15 + n {
-            return;
-        }
+        let Some(p) = self.row_wish().and_then(|w| fine::fit(p, &w)) else { return };
+        let n = u16le(&p, 13) as usize;
         // The home page's own picture may run faster than what was asked for here: rows are thinned to the wish.
         let gap = Duration::from_secs_f64(0.8 / self.rows_a_second());
         if self.row_at.map_or(false, |a| a.elapsed() < gap) {
             return;
         }
         self.row_at = Some(Instant::now());
-        let v = json!({"at": at(), "hz": u32le(p, 2), "span": u32le(p, 6), "low": u16le(p, 10) as i16 as f64 / 10.0, "step": p[12] as f64 / 10.0, "points": base64(&p[15..15 + n])});
+        let v = json!({"at": at(), "hz": u32le(&p, 2), "span": u32le(&p, 6), "low": u16le(&p, 10) as i16 as f64 / 10.0, "step": p[12] as f64 / 10.0, "points": base64(&p[15..15 + n])});
         self.stream("spectrum", v);
     }
 
@@ -1154,6 +1203,7 @@ impl Con {
 
     fn tick(&mut self) {
         let now = Instant::now();
+        self.flows(now);
         if self.try_at.map_or(false, |a| now >= a) {
             self.try_at = None;
             if self.up.is_some() {

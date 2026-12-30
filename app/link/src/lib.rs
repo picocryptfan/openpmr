@@ -5,6 +5,7 @@ pub mod fine;
 pub mod hub;
 mod near;
 pub mod reach;
+mod pace;
 pub mod remote;
 pub mod rigctld;
 pub mod road;

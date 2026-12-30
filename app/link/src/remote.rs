@@ -9,6 +9,7 @@
 use crate::far::book::{Book as FarBook, DEVICES, STAY};
 use crate::far::record::Say;
 use crate::hub::{frame, t, Clock, Decoder, Delivery, Frame, Hub, Level, Sink, Slot, STREAM_AUDIO};
+use crate::pace::Pace;
 use crate::sound::{Heard, Talker, BETTER, FORMAT, MARK, PACK, PAYLOAD};
 use ring::digest::{digest, SHA256};
 use ring::rand::{SecureRandom, SystemRandom};
@@ -79,6 +80,10 @@ pub const WORDS_MAX: usize = 256 * 1024;
 /// The radio's sound that waits for a device, half a second, and the longest a frame waits for the others of its message.
 pub const SOUND_FRAMES: usize = 25;
 const SOUND_WAIT: Duration = Duration::from_millis(100);
+/// Sound that is older than this when its turn comes is let go; the gap in its counter tells the player. A row or a meter
+/// reading older than `ROW_OLD` goes only when no newer one of its kind waits.
+const SOUND_OLD: Duration = Duration::from_secs(1);
+const ROW_OLD: Duration = Duration::from_millis(250);
 /// With sound on, the longest that what a device sends waits before it is read.
 const QUICK: Duration = Duration::from_millis(5);
 /// Frames written before the device is heard again.
@@ -887,7 +892,7 @@ pub struct Outbox(Mutex<Out>, Condvar);
 struct Out {
     words: VecDeque<Vec<u8>>,
     held: usize,
-    streams: VecDeque<Vec<u8>>,
+    streams: VecDeque<(Instant, Vec<u8>)>,
     sound: VecDeque<Heard>,
     /// The streams this device asked for, a bit each: the others' are not its business.
     wants: u8,
@@ -896,7 +901,8 @@ struct Out {
 }
 
 impl Outbox {
-    pub fn put(&self, d: Delivery) -> bool {
+    pub fn put(&self, d: Delivery) -> bool { self.put_at(d, Instant::now()) }
+    fn put_at(&self, d: Delivery, now: Instant) -> bool {
         let mut g = lock(&self.0);
         let b = match d {
             Delivery::Lost(_) => {
@@ -917,7 +923,7 @@ impl Outbox {
                 if g.sound.len() >= SOUND_FRAMES {
                     g.sound.pop_front();
                 }
-                g.sound.push_back(Heard { at: Instant::now(), counter: u16::from_le_bytes([p[0], p[1]]), pcm: p[3..].to_vec() });
+                g.sound.push_back(Heard { at: now, counter: u16::from_le_bytes([p[0], p[1]]), pcm: p[3..].to_vec() });
                 self.1.notify_all();
             }
             return true;
@@ -939,9 +945,10 @@ impl Outbox {
         }
         if stream == 2 || stream == 3 {
             if g.streams.len() >= STREAM_FRAMES {
-                g.streams.pop_front();
+                let i = g.streams.iter().position(|x| x.1[4] == t::SPECTRUM).unwrap_or(0); // a meter or TX_STATE never gives way to a row
+                g.streams.remove(i);
             }
-            g.streams.push_back(b);
+            g.streams.push_back((now, b));
         } else if g.held + b.len() > WORDS_MAX {
             g.slow = true;
             return false;
@@ -965,14 +972,35 @@ impl Outbox {
         g.held -= b.len();
         Some(b)
     }
-    fn stream(&self) -> Option<Vec<u8>> { lock(&self.0).streams.pop_front() }
-    fn take(&self) -> Option<Vec<u8>> { self.word().or_else(|| self.stream()) }
+    /// The next row or meter reading; a row only when the line has room for one (`rows`).
+    fn stream(&self, now: Instant, rows: bool) -> Option<Vec<u8>> {
+        let l = &mut lock(&self.0).streams;
+        let mut i = 0;
+        while i < l.len() {
+            let (at, ty) = (l[i].0, l[i].1[4]);
+            if now.saturating_duration_since(at) > ROW_OLD && l.iter().skip(i + 1).any(|x| x.1[4] == ty) {
+                l.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        let i = l.iter().position(|x| rows || x.1[4] != t::SPECTRUM)?;
+        l.remove(i).map(|x| x.1)
+    }
+    fn row_waits(&self) -> bool { lock(&self.0).streams.iter().any(|x| x.1[4] == t::SPECTRUM) }
+    #[cfg(test)]
+    fn take(&self) -> Option<Vec<u8>> { self.word().or_else(|| self.stream(Instant::now(), true)) }
+    #[cfg(test)]
+    fn sound(&self, n: usize) -> Option<Vec<Heard>> { self.sound_at(n, Instant::now()) }
     /// `n` frames of sound in a row, or fewer where the row breaks or the rest is late.
-    fn sound(&self, n: usize) -> Option<Vec<Heard>> {
+    fn sound_at(&self, n: usize, now: Instant) -> Option<Vec<Heard>> {
         let mut g = lock(&self.0);
+        while g.sound.front().map_or(false, |h| now.saturating_duration_since(h.at) > SOUND_OLD) {
+            g.sound.pop_front();
+        }
         let first = g.sound.front()?;
         let k = g.sound.iter().take(n).enumerate().take_while(|(i, h)| h.counter == first.counter.wrapping_add(*i as u16)).count();
-        if k < n && k == g.sound.len() && first.at.elapsed() < SOUND_WAIT {
+        if k < n && k == g.sound.len() && now.saturating_duration_since(first.at) < SOUND_WAIT {
             return None;
         }
         Some(g.sound.drain(..k).collect())
@@ -989,6 +1017,19 @@ impl Outbox {
         let g = lock(&self.0);
         if g.slow { "slow" } else { "no radio" }
     }
+}
+
+/// What goes to the device next: words first, then the sound, then the meters and the rows. A line that is behind (`held`)
+/// takes words alone.
+fn next_out(out: &Outbox, talker: &mut Talker, pace: &Pace, listens: bool, held: bool, now: Instant) -> Option<Vec<u8>> {
+    if let Some(b) = out.word() {
+        return Some(b);
+    }
+    if held {
+        return None;
+    }
+    let sound = if listens { out.sound_at(PACK, now).and_then(|l| talker.pack(&l)) } else { None };
+    sound.or_else(|| out.stream(now, pace.may()))
 }
 
 pub fn queue_sink(o: Arc<Outbox>) -> Sink { Box::new(move |d| o.put(d)) }
@@ -1222,7 +1263,7 @@ fn serve(seat: &Seat, doors: Doors, tcp: TcpStream) {
 /// Frames both ways until the device goes, stalls for `Config::idle`, falls behind, or is ended from here; its last word.
 fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<Option<&'static str>>, sh: &Shared) -> &'static str {
     let (mut heard, mut at, mut room) = ((sh.cfg.clock)(), Instant::now(), BURST);
-    let (mut talker, mut listens) = (Talker::new(Instant::now()), false);
+    let (mut talker, mut pace, mut listens) = (Talker::new(Instant::now()), Pace::new(Instant::now()), false);
     loop {
         // With sound on, this waits for the sound and for what the device sends in turns. The sound is made small here, in the
         // device's own thread, so that neither the hub nor another device waits for it.
@@ -1270,31 +1311,31 @@ fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<O
                     room -= 1.0;
                     if let Message::Pong(b) = m {
                         talker.echoed(&b, Instant::now());
+                        pace.echoed(&b, Instant::now());
                     }
                 }
                 Ok(Some(_)) | Err(()) => return "",
                 Ok(None) => {}
             }
         }
-        if (sh.cfg.clock)().saturating_duration_since(heard) >= sh.cfg.idle {
+        if (sh.cfg.clock)().saturating_duration_since(heard) >= sh.cfg.idle || pace.lost(Instant::now(), IDLE) {
             return "";
         }
         for _ in 0..BATCH {
-            // Words first, then the sound, then the pictures.
-            let b = if listens {
-                out.word().or_else(|| if held { None } else { out.sound(PACK).and_then(|l| talker.pack(&l)).or_else(|| out.stream()) })
-            } else {
-                out.take()
-            };
-            let Some(b) = b else { break };
-            let sound = b[0] == MARK;
+            let Some(b) = next_out(out, &mut talker, &pace, listens, held, Instant::now()) else { break };
+            let (sound, row) = (b[0] == MARK, b[0] != MARK && b[4] == t::SPECTRUM);
             if ws.write(Message::Binary(b)).is_err() {
                 return "";
             }
-            if let Some(no) = if sound { talker.echo(Instant::now()) } else { None } {
+            if let Some(no) = if sound { talker.echo(Instant::now()) } else { row.then(|| pace.sent(Instant::now())) } {
                 if ws.write(Message::Ping(no)).is_err() {
                     return "";
                 }
+            }
+        }
+        if let Some(no) = if out.row_waits() { pace.probe(Instant::now()) } else { None } {
+            if ws.write(Message::Ping(no)).is_err() {
+                return "";
             }
         }
         if ws.flush().is_err() {
@@ -1334,6 +1375,8 @@ pub struct Remote {
     me: String,
     /// The computer's last word, when it ended the session.
     pub why: String,
+    /// Something came, a WebSocket pong too, since whoever reads this last made it false.
+    pub(crate) came: bool,
 }
 
 /// Before an error that came once the computer had shown who it is: with a pin, it is the right one that says no.
@@ -1386,7 +1429,7 @@ impl Remote {
         }
         // The computer refuses an unknown key after this side's last handshake message: it shows in the next read.
         let (ws, _) = tungstenite::client("ws://openpmr/remote", s).map_err(|e| format!("{SHOWN}{e}"))?;
-        Ok(Remote { ws, me: own.pin(), why: String::new() })
+        Ok(Remote { ws, me: own.pin(), why: String::new(), came: false })
     }
     fn ask(&mut self, a: &Ask) -> Result<Answer, String> {
         self.ws.send(Message::Text(serde_json::to_string(a).map_err(|e| e.to_string())?)).map_err(|e| e.to_string())?;
@@ -1428,10 +1471,14 @@ impl Remote {
     #[cfg(test)]
     pub fn send(&mut self, ty: u8, seq: u8, payload: &[u8]) -> Result<(), String> { self.raw(frame(ty, seq, payload)) }
     pub fn raw(&mut self, b: Vec<u8>) -> Result<(), String> { self.ws.send(Message::Binary(b)).map_err(|e| e.to_string()) }
+    /// Asks the other end for a word of any kind: every WebSocket end answers a ping by itself.
+    pub(crate) fn ping(&mut self) -> Result<(), String> { self.ws.send(Message::Ping(Vec::new())).map_err(|e| e.to_string()) }
     /// The next frame's or sound message's bytes; Ok(None) when none came within `wait`, Err when the line is over (`why` may say more).
     pub fn next(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, ()> {
         let _ = self.ws.get_ref().sock.set_read_timeout(Some(wait));
-        match self.ws.read() {
+        let m = self.ws.read();
+        self.came |= m.is_ok();
+        match m {
             Ok(Message::Binary(b)) => Ok((b.first() == Some(&MARK) || whole(Decoder::long(), &b).is_some()).then_some(b)),
             Ok(Message::Text(t)) => {
                 self.why = serde_json::from_str::<Answer>(&t).map(|a| a.why).unwrap_or_default();
@@ -1810,3 +1857,6 @@ impl Remotes {
 #[cfg(test)]
 #[path = "remote_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "remote_line_tests.rs"]
+mod line_tests;

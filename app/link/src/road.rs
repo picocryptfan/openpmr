@@ -44,6 +44,31 @@ pub struct Road {
     /// The line's own thread is through, its last frames and its last word with it.
     #[allow(dead_code)] // the connector's
     pub done: Arc<AtomicBool>,
+    /// When something last came over the line; none on a cable.
+    flow: Option<Arc<Flow>>,
+}
+impl Road {
+    /// Nothing has come from home for `STILL`: the line stands still, though nobody has given it up.
+    pub fn still(&self, now: Instant) -> bool { self.flow.as_ref().map_or(false, |f| f.still(now)) }
+}
+
+/// A line that carries nothing for `QUIET` is asked for a sign of life, and has a second for the answer.
+const QUIET: Duration = Duration::from_secs(1);
+pub const STILL: Duration = Duration::from_secs(2);
+struct Flow(Mutex<(Instant, Option<Instant>)>);
+impl Flow {
+    fn new(now: Instant) -> Flow { Flow(Mutex::new((now, None))) }
+    fn heard(&self, now: Instant) { *lock(&self.0) = (now, None) }
+    fn still(&self, now: Instant) -> bool { now.saturating_duration_since(lock(&self.0).0) >= STILL }
+    /// Whether to ask now: once a second while nothing comes.
+    fn asks(&self, now: Instant) -> bool {
+        let mut g = lock(&self.0);
+        let due = now.saturating_duration_since(g.1.unwrap_or(g.0)) >= QUIET;
+        if due {
+            g.1 = Some(now);
+        }
+        due
+    }
 }
 
 fn thread(name: &str, f: impl FnOnce() + Send + 'static) -> Result<(), String> {
@@ -99,7 +124,7 @@ pub fn cable(path: &str, baud: u32, dtr: bool, rts: bool) -> Result<Road, String
     let end = Arc::new(Mutex::new(None));
     read_port(&hub, reader, &stop, &end)?;
     ticks(&hub, &stop)?;
-    Ok(Road { hub, end, sound: None, away: false, done: Arc::new(AtomicBool::new(true)) })
+    Ok(Road { hub, end, sound: None, away: false, done: Arc::new(AtomicBool::new(true)), flow: None })
 }
 
 fn read_port(hub: &Arc<Hub>, reader: impl Read + Send + 'static, stop: &Arc<AtomicBool>, end: &Arc<Mutex<Option<Fault>>>) -> Result<(), String> {
@@ -276,9 +301,10 @@ pub(crate) fn carried(mut r: Remote, away: Option<far::device::Line>, idle: Dura
     hub.set_closer(Box::new(move || s.store(true, Ordering::Relaxed)));
     let end = Arc::new(Mutex::new(None));
     let player = Player::start(&hub).map_err(later)?;
-    let (h, s, e, p, d) = (hub.clone(), stop.clone(), end.clone(), player.clone(), done.clone());
+    let flow = Arc::new(Flow::new(Instant::now()));
+    let (h, s, e, p, d, w) = (hub.clone(), stop.clone(), end.clone(), player.clone(), done.clone(), flow.clone());
     thread("line", move || {
-        let why = carry(&mut r, &rx, &h, &p, &s, idle);
+        let why = carry(&mut r, &rx, &h, &p, &s, idle, &w);
         p.close();
         s.store(true, Ordering::Relaxed);
         if let Some(f) = why {
@@ -293,12 +319,12 @@ pub(crate) fn carried(mut r: Remote, away: Option<far::device::Line>, idle: Dura
     })
     .map_err(later)?;
     ticks(&hub, &stop).map_err(later)?;
-    Ok(Road { hub, end, sound: Some(player), away: is_away, done })
+    Ok(Road { hub, end, sound: Some(player), away: is_away, done, flow: Some(flow) })
 }
 
 /// Frames both ways until the hub closes (None) or the line does. The hub writes one whole frame a time, and each goes
 /// as one message, which is what the home end takes.
-fn carry(r: &mut Remote, from_hub: &Receiver<Vec<u8>>, hub: &Hub, player: &Player, stop: &AtomicBool, idle: Duration) -> Option<Fault> {
+fn carry(r: &mut Remote, from_hub: &Receiver<Vec<u8>>, hub: &Hub, player: &Player, stop: &AtomicBool, idle: Duration, flow: &Flow) -> Option<Fault> {
     let mut heard = Instant::now();
     debug_assert!(idle > PING_EVERY);
     loop {
@@ -316,7 +342,13 @@ fn carry(r: &mut Remote, from_hub: &Receiver<Vec<u8>>, hub: &Hub, player: &Playe
         if over {
             return None;
         }
-        match r.next(Duration::from_millis(20)) {
+        let next = r.next(Duration::from_millis(20));
+        if std::mem::take(&mut r.came) {
+            flow.heard(Instant::now());
+        } else if flow.asks(Instant::now()) && r.ping().is_err() {
+            return Some(later(BROKE));
+        }
+        match next {
             Ok(Some(b)) => {
                 heard = Instant::now();
                 if b[0] == MARK {

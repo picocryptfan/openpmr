@@ -75,7 +75,7 @@ From the connector:
 | `radio` | name, maker, `can`, modes, hears, sends (lists of [lowest, highest] in Hz), controls, shares (a list of addresses), serial. Again whenever it changes. Leave out what you don't know or haven't got, but for name and `can`; with `tune` there must be modes, and with `send` there must be sends. Know the radio's true frequency before you say `send` here, and let `state` follow at once: a press may come right after, and it must neither be turned down for a frequency of 0 nor go out on a wrong one. No radio: name null and `why`, and again with its name when it is there. |
 | `state` | at, hz, mode, width, sending, sends_on, by (who started it, in words for the person), ended, moved_by, used_at, controls (`{"power": 5}`). `sends_on` is where a press goes out, in Hz, only while that isn't `hz`: with split, XIT or a repeater's shift. Show it beside Hold to talk. At every change, whoever made it, the radio's own knob too. at, hz, mode and sending are always there, and `by` while it sends. Without a radio a `state` is only the answer to `stop`; its hz and mode mean nothing then: 0 and "", or what they last were. |
 | `meter` | any of dbm, over_s9_db, watts, swr |
-| `spectrum` | n, at, hz (the middle, which needn't be the tuned frequency), span, low, step, points: base64, one byte a point, level = low + step x byte in dBm |
+| `spectrum` | n, at, hz (the middle, which needn't be the tuned frequency), span, low, step, points: base64, one byte a point, level = low + step x byte in dBm. `low` and `step` hold from row to row as long as they can. OpenPMR gives as many points as were asked for, 8 to 4096, up to 15 rows a second, and with `span` (500 Hz up) and `hz`, its middle, that part of the 48 kHz as finely as its own page. With an older radio, an older app at home, or while the radio sends, the row has 512 points or fewer over the whole span: read `hz`, `span` and the number of points in each row, never from what you asked |
 | `sound` | n, at, rate, flat, data: base64, 16-bit, one channel, low byte first |
 | `iq` | n, at, hz (the middle), rate, data: base64, 16-bit, I and Q in turn, low byte first. Only for radios up to about 200,000 samples a second. |
 | `supply` | volts, percent, charging |
@@ -83,7 +83,7 @@ From the connector:
 | `heard` | what (station, ship, aircraft, object, weather, distress, text), by, at, certain, and what is known of: key, name, from, to, text, hz, lat, lon, place, course, speed_kn, test, nmea |
 | `page`, `note` | data; text (one sentence for the person) |
 | `busy` | on, why, interrupt, part. Something runs that shouldn't be cut off. `why` is one sentence for the person, `part` how far it is (0 to 1), if you know. `interrupt` false: cutting it off does harm, as with a radio's firmware half written. While it is on, say it again at least every 5 seconds. |
-| `road` | way ("home", "away" or null), state ("looking", "there", "none"), at, most, again, text (one sentence for the person). How a connector gets to a radio on another computer, when it knows more than one way: see "Two ways to a radio at home". |
+| `road` | way ("home", "away" or null), state ("looking", "there", "still", "none"), at, most, again, text (one sentence for the person). How a connector gets to a radio on another computer, when it knows more than one way: see "Two ways to a radio at home". |
 
 - `n` counts the messages of one stream up by one, and it counts the ones you had to drop. A hole in `n` is a gap, and Dashboard shows it as one when it rewinds. It starts at 0 when a `want` starts the stream, and again when a `want` gives it other wishes than before; a stream that stays as it was in the new list goes on counting. A message with the old wishes may still be on its way then. Dashboard takes any number that isn't higher than the last one for a new start, also when message 0 itself was dropped.
 - `at` is the time of the first sample or of the row, not of the sending. `n` is a must in `spectrum`, `sound` and `iq` only, and `at` in these three and in `position`, `time` and `state`. A `heard` without `at` counts as heard now.
@@ -195,7 +195,11 @@ A device paired with the app at home may have a second way to it: straight from 
 - `looking` lasts `most` seconds at the longest. A count down, or a bar, can run on it.
 - `none` with `again`: the next try begins by itself after so many seconds. Without `again` there is none: a `note` and the end follow.
 - `radio` with name null carries the same words in `why`, so a program that skips `road` loses nothing.
-- A device without that way never gets a `road`.
+- A device without that way gets a `road` only for a line that stands still, below.
+- `still`: the line is there, but nothing has come over it for 2 seconds. Keep the picture, say that it stands still, and hold nothing back: `there` follows as soon as something comes, or `none` when the line is given up (15 seconds; 2 on the line from away). Sound older than a second and old spectrum rows don't come after it, so `n` of `sound` jumps.
+
+> < {"type": "road", "way": "home", "state": "still", "at": 1798484600.0, "text": "Nothing comes from the computer at home just now. The line stands still."}
+> < {"type": "road", "way": "home", "state": "there", "at": 1798484612.3, "text": "The line from the computer at home flows again."}
 - `bye`, or the end of standard input, ends a search at once in every state, and nothing goes on calling.
 
 ## Several radios at once
