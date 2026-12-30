@@ -40,7 +40,7 @@ async function size(host, W, H) {
   await all();
   const names = await ev(`[...document.querySelectorAll('#fk button[data-k]')].map(b=>b.dataset.k)`);
   ok(names.length >= 23, names.length + ' keys');
-  const small = `[...document.querySelectorAll('#fk button, #fk-head button, #fk-sheet button, #fk-ctl, #tx-lock, #ptt, #up, #down, #dash-tabs a, #nav-bar a, #set-list a, #set-head button')].filter(b=>b.offsetParent&&(b.offsetHeight<44||b.offsetWidth<44)&&!(b.closest('.fk-head, #set-head')&&b.offsetHeight>=40)).map(b=>(b.id||b.dataset.k||b.textContent)+' '+b.offsetWidth+'x'+b.offsetHeight).join(', ')`;
+  const small = `[...document.querySelectorAll('#fk button, #fk-head button, #fk-sheet button, #dash-ctl, #tx-lock, #ptt, #up, #down, #dash-tabs a, #nav-bar a, #set-list a, #set-head button')].filter(b=>b.offsetParent&&(b.offsetHeight<44||b.offsetWidth<44)&&!(b.closest('.fk-head, #set-head')&&b.offsetHeight>=40)).map(b=>(b.id||b.dataset.k||b.textContent)+' '+b.offsetWidth+'x'+b.offsetHeight).join(', ')`;
   ok(!(await ev(small)), 'under 44 px: ' + await ev(small));
   await ev('pmrKeys.open("")');
   for (const k of names) {
