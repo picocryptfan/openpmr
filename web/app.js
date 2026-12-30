@@ -915,7 +915,9 @@
     b.addEventListener('pointerdown', e => { if (e.button !== 0) return; if (stopFirst()) { e.preventDefault(); return; } hold(e); });
     // The web view that never saw the mouse's button let go (another page of Dashboard's came over it), or has another button
     // down, tells the next press as a move with that button's number, and its end too. A move alone has no number (-1).
-    b.addEventListener('pointermove', e => { if (e.button !== 0) return; if (!(e.buttons & 1)) pttPointerEnd(e); else if (!pttHeld && !stopFirst()) hold(e); });
+    // The hold that was cut off so still has the pointer (its capture): a press anywhere in the page comes here, and counts on the key alone.
+    const over = e => { const t = document.elementFromPoint(e.clientX, e.clientY); return !!t && b.contains(t); };
+    b.addEventListener('pointermove', e => { if (e.button !== 0) return; if (!(e.buttons & 1)) pttPointerEnd(e); else if (!pttHeld && over(e) && !stopFirst()) hold(e); });
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, releasePtt);
     b.addEventListener('contextmenu', e => e.preventDefault());
   }
@@ -941,6 +943,7 @@
     if (!on) { talking = false; if (pttHeld && pttHeld.talk) releasePtt(); return true; }
     if (talking) return false;
     talking = true;
+    if (document.hidden || document.querySelector('dialog[open]')) return false;   // where no finger reaches the key either
     const a = document.activeElement;
     if (a && (a.isContentEditable || /^(TEXTAREA|SELECT)$/.test(a.tagName) || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|range|file)$/.test(a.type)) || /^(listbox|textbox|combobox)$/.test(a.getAttribute('role') || ''))) return false;
     if (pttHeld) return false;   // a finger has the key

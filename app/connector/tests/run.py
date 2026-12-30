@@ -1535,6 +1535,26 @@ def page_held(a):
             # else the page goes on, and Dashboard puts `down: true` beside what it sends
             off(r, *((0.4, 1.4) if "word" in how else (0, 0.4)), t0, how + ", whatever the page says")
             rest(go)
+        # a repeat of the page's that was on its way when another touch came
+        go = hold()
+        go["page"] = go["screen"] = False
+        time.sleep(0.05)
+        n[0] += 1
+        p.press = n[0]
+        c.say(type="page", press=n[0], down=True)
+        r.ok(soon(lambda: not r.radio.keyed), "another touch ends it")
+        time.sleep(0.02)
+        nothing("a late repeat, under the touch that ended the hold", 2)
+        p.down = False
+        c.say(type="page", shown=False, press=n[0], down=False)
+        n[0] += 1
+        p.press, p.down = n[0], True
+        c.say(type="page", press=n[0], down=True)
+        nothing("a press while Dashboard shows another of its pages", 2)
+        p.down = False
+        c.say(type="page", shown=True, press=n[0], down=False)
+        p.send(R.PTT, b"\0")
+        time.sleep(0.2)
         # the page stands still, its key-up ends, and one repeat of it comes 2 s late
         for how in ("the finger still down", "the finger lifted", "another page of Dashboard's shown"):
             go = hold()

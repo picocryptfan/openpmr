@@ -217,6 +217,8 @@ impl Con {
                     h.until = Instant::now() + HOLD;
                 }
             } else {
+                // a newer touch that ends a hold starts none: the page goes on repeating until it hears of the end
+                self.page.used = self.page.used.max(press);
                 self.page_unkey("released");
             }
         }
@@ -231,7 +233,7 @@ impl Con {
             return self.page_sends(t::PTT, f.seq, &f.payload);
         }
         if self.page.hold.is_none() { // else a repeat, which lengthens nothing here: `finger` does
-            let Some(press) = self.page.press.filter(|p| self.page.down && *p > self.page.used) else {
+            let Some(press) = self.page.press.filter(|p| self.page.down && !self.page.away && *p > self.page.used) else {
                 return self.page_tell(t::PTT_STATE, f.seq, &[0, 0, 0]);
             };
             self.page.used = press;
