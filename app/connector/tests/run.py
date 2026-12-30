@@ -1332,10 +1332,10 @@ TAPS = {"FT8": (0x96, b"\1\0\0\0CQ"), "JS8": (0x9E, b"\1\0\0HI"), "a picture": (
         "RTTY or PSK": (0x51, b"\3\1CQ"), "Olivia": (0x51, b"\4\1CQ"), "Hell": (0x51, b"\5\1CQ")}
 
 
-def sender(r):
+def sender(r, **settings):
     r.radio.caps = r.radio.caps2 = 0xFFFFFFFF
     r.radio.sends = True
-    c = r.talk()
+    c = r.talk(**settings)
     c.radio()
     p = Page(c)
     r.ok(bool(p.open()), "it is connected")
@@ -1555,18 +1555,6 @@ def page_held(a):
         time.sleep(0.5)
         r.ok(not r.radio.keyed and not ons(mark), "and no repeat that comes just after keys it, under the same finger")
         rest(go)
-        # the radio goes and comes back under the finger
-        go = hold()
-        t0 = time.monotonic()
-        r.radio.order("quiet 1")
-        r.ok(bool(c.radio(False, 15, t0)), "the radio stops answering")
-        soon(lambda: not r.radio.keyed)
-        mark, t0 = len(r.radio.log), time.monotonic()
-        r.radio.order("quiet 0")
-        r.ok(bool(c.radio(True, 15, t0)) and bool(p.open()), "and is back, and the page with it")
-        time.sleep(1)
-        r.ok(not r.radio.keyed and not ons(mark), "the same touch, still told by the page and by Dashboard, keys nothing there")
-        rest(go)
         # the radio ends Dashboard's own Hold to talk: it wants a PTT off before the next PTT on
         press = 50
         def dash():
@@ -1617,6 +1605,34 @@ def page_held(a):
         r.ok(any(m["type"] == "note" and "14.200000" in m["text"] and "14.100000" in m["text"] for _, m in list(c.got)), "with a note that names both frequencies")
         p.send(R.PTT, b"\0")
         r.ok(soon(lambda: not r.radio.keyed) and soon(lambda: c.state().get("ended") == "stop"), "the page's red key ends that")
+    with Row("the cable out and in again under a finger", a, home=False) as r:
+        link = r.folder / "port"
+        link.symlink_to(r.radio.port)
+        c, p = sender(r, port=str(link))
+        p.press, p.down = 1, True
+        lift = threading.Event()
+        def repeat():
+            while not lift.wait(0.25):
+                p.send(R.PTT, b"\1")
+                c.say(type="page", press=1, down=True)
+        threading.Thread(target=repeat, daemon=True).start()
+        r.ok(soon(lambda: r.radio.keyed), "it sends")
+        t0 = time.monotonic()
+        r.radio.todo.append(r.radio.unplug)
+        r.ok(bool(c.radio(False, 15, t0)) and not r.radio.keyed, "the cable is out")
+        mark, t0 = len(r.radio.log), time.monotonic()
+        r.radio.todo.append(lambda: r.radio.plug(link))
+        r.ok(bool(c.radio(True, 20, t0)) and bool(p.open()), "it is in again, and the page is back")
+        time.sleep(1)
+        r.ok(not r.radio.keyed and not [b for _, k, b in list(r.radio.log)[mark:] if k == R.PTT and b[:1] == b"\1"], "the same touch, still told by the page and by Dashboard, keys nothing there")
+        lift.set()
+        time.sleep(0.3)
+        p.press = 2
+        p.send(R.PTT, b"\1")
+        r.ok(soon(lambda: r.radio.keyed), "a new one does")
+        p.down = False
+        p.send(R.PTT, b"\0")
+        r.ok(soon(lambda: not r.radio.keyed), "and ends")
 
 
 # hub.rs, STARTS_TX, by hand: CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS

@@ -234,16 +234,17 @@ class Radio:
                 self.flash.link.unlink(missing_ok=True)
                 self.flash.c.w_lost() if self.flash.writer else None
 
-    def plug(self):
-        """Its port again, under another name."""
+    def plug(self, link=None):
+        """Its port again, under another name; `link`, or the flash's, leads to it."""
         self.master, self.slave = os.openpty()
         tty.setraw(self.master, termios.TCSANOW)
         tty.setraw(self.slave, termios.TCSANOW)
         os.set_blocking(self.master, False)
         self.port = os.ttyname(self.slave)
         self.hang_up(True)
-        self.flash.link.unlink(missing_ok=True)
-        self.flash.link.symlink_to(self.port)
+        link = link or self.flash.link
+        link.unlink(missing_ok=True)
+        link.symlink_to(self.port)
 
     def restart(self):
         f = self.flash
