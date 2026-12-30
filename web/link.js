@@ -413,7 +413,6 @@
     giveControl() { this.keep.release(); return this.send(T.CONTROL, { want: 0 }); }
     pttOn() {
       if (!this.connected || !this.has(O.Cap.PTT) || this.keep.held) return false;
-      if (this.t.keyDown) this.t.keyDown();
       return this.keep.press(this.now());
     }
     pttOff() { return this.keep.release(); }
@@ -682,8 +681,6 @@
       if (this.up && !this.over) this.door.send(btoa(String.fromCharCode.apply(null, bytes)));
       return Promise.resolve();
     }
-    // A new press, told before its first PTT on: the connector takes no late repeat of an ended one for it (page.rs, `over`)
-    keyDown() { if (this.up && !this.over) this.door.send({ key: true }); }
     end() {
       this.over = true; clearInterval(this.timer);
       if (this.doc && this.doc.removeEventListener) this.doc.removeEventListener('visibilitychange', this.turned);

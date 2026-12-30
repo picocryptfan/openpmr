@@ -1277,7 +1277,9 @@ def page_whole(a):
         r.ok(yes["type"] == "done" and r.radio.keyed, "Dashboard's Hold to talk sends")
         got = p.ask(R.SET_VALUE, S.pack("<Hi", 4154, was)), p.ask(R.MENU_READ, S.pack("<HH", 4096, 1))
         r.ok(got[0] and got[0][0] == R.SETTING and got[1] and got[1][0] == R.MENU_ITEM, "while it sends the page reads and changes, and the radio has the word")
+        p.press, p.down = 1, True
         got = p.ask(R.PTT, b"\1")
+        p.down = False
         r.ok(got and got[0] == R.ERROR and got[1][0] == 7, "a second key-up, from the page, is refused")
         c.ask(type="send", press=1, on=False)
         r.ok(soon(lambda: not r.radio.keyed), "it ends at the lift")
@@ -1309,9 +1311,16 @@ def page_stops(a):
                 r.ok(soon(lambda: who != "Dashboard's" and not home and (R.PTT, b"\0") in heard() or {(R.PTT, b"\0"), (0x96, b"\0")} <= heard()), f"{who} Stop ends the sequence at the radio ({sorted(heard())})")
                 if who == "Dashboard's":
                     said = lambda: [m["text"] for _, m in list(c.got) if m["type"] == "note" and "beacon" in m["text"]]
-                    r.ok(beacon[0] == 5 if home else soon(lambda: beacon[0] == 0 and said()) and "every 5 minutes" in said()[0], "the APRS beacon stays on from away" if home else f"and turns the APRS beacon off, and says so: {said()}")
+                    time.sleep(0.3)
+                    r.ok(beacon[0] == 5 and not said(), "the APRS beacon stays as it was, as nothing was sent: Dashboard says stop before the computer sleeps too")
                 r.radio.say(0x97, b"\1" + bytes(30))
                 time.sleep(0.3)
+            if not home:
+                r.radio.sends, r.radio.going = True, 0x51
+                r.radio.key(True)
+                r.ok(soon(lambda: c.state()["sending"]) and beacon[0] == 5, "the beacon itself sends")
+                c.ask(type="stop")
+                r.ok(soon(lambda: not r.radio.keyed and beacon[0] == 0 and said()) and "every 5 minutes" in said()[0], f"Dashboard's Stop ends it and turns the APRS beacon off, and says so: {said()}")
             beacon[0] = 0
 
 
@@ -1344,7 +1353,7 @@ def page_taps(a):
         for name, (kind, body) in TAPS.items():
             stop = bytes([body[0], 2]) if kind == 0x51 else b"\0" * 7
             for how in ("its own stop", "Dashboard's Stop", "the page gone", "Dashboard silent"):
-                p.send(kind, body)                                  # by the keyboard: no touch goes with it
+                p.send(kind, body)                                  # by Enter: no touch goes with it
                 r.ok(soon(lambda: r.radio.keyed and c.state()["sending"]), f"{name} sends")
                 r.ok(c.state().get("by") == "this screen", "by this screen")
                 if how != "Dashboard silent":
@@ -1369,13 +1378,12 @@ def page_taps(a):
             time.sleep(0.5)
         r.ok(r.radio.keyed, "while Dashboard's pings come, it goes on")
         c.ask(type="stop")
-        soon(lambda: not r.radio.keyed)
+        soon(lambda: not r.radio.keyed and not c.state()["sending"])
         # a run of the page's is over; then somebody takes the radio's own key
         p.send(*TAPS["FT8"])
-        r.ok(soon(lambda: c.state().get("by") == "this screen"), "the page's run is by this screen")
+        r.ok(soon(lambda: r.radio.keyed and c.state().get("by") == "this screen"), "the page's run is by this screen")
         p.send(0x96, bytes(7))
-        soon(lambda: not c.state()["sending"])
-        r.radio.going = None
+        r.ok(soon(lambda: not r.radio.keyed and r.radio.going is None and not c.state()["sending"]), "and ends at its own stop")
         r.radio.order("ptt 1")      # a hand: without that the made-up radio ends a key-up that nobody repeats, at once
         r.ok(soon(lambda: c.state()["sending"]) and c.state().get("by") == "the radio itself", f"a hand on the radio's key after it is not: {c.state().get('by')}")
         r.radio.order("ptt 0")
@@ -1417,15 +1425,25 @@ def page_taps(a):
 
 
 def page_held(a):
-    """Hold to talk in our page: by a finger and by a key of the keyboard, and every way it ends."""
+    """Hold to talk in our page: by a finger or the mouse, which Dashboard tells in the same words, and every way it ends. Nothing
+    else starts it: no key of the keyboard, no word of the page's own, no repeat, and no touch twice."""
     with Row("our page's own Hold to talk", a, home=False) as r:
         c, p = sender(r)
         n = [0]
-        def hold(finger):
+        ons = lambda since: [b for _, k, b in list(r.radio.log)[since:] if k == R.PTT and b[:1] == b"\1"]
+        def nothing(what, times=5):
+            """The page says over and over that it is held, and no PTT on reaches the radio."""
+            mark = len(r.radio.log)
+            for _ in range(times):
+                c.say(type="page", data={"key": True})      # the word an older page has for a key that went down
+                p.send(R.PTT, b"\1")
+                time.sleep(0.25)
+            r.ok(not ons(mark) and not r.radio.keyed, f"nothing keys: {what}")
+        def hold():
             """Keys, repeats as the page and as Dashboard's screen do, and gives what ends the repeats."""
-            n[0] += finger
-            p.press, p.down = n[0], finger
-            go = {"page": True, "screen": finger}
+            n[0] += 1
+            p.press, p.down = n[0], True
+            go = {"page": True, "screen": True}
             press = n[0]
             def repeat():
                 while go["page"] or go["screen"]:
@@ -1435,7 +1453,7 @@ def page_held(a):
                         c.say(type="page", press=press, down=True)
                     time.sleep(0.25)
             threading.Thread(target=repeat, daemon=True).start()
-            r.ok(soon(lambda: r.radio.keyed), f"it sends, held by {'a finger' if finger else 'a key'}")
+            r.ok(soon(lambda: r.radio.keyed), "it sends")
             time.sleep(1.4)
             r.ok(r.radio.keyed and c.state()["sending"] and c.state().get("by") == "this screen", "and goes on while it is held")
             return go
@@ -1445,33 +1463,38 @@ def page_held(a):
             p.down = False
             p.send(R.PTT, b"\0")
             time.sleep(0.2)
-        for finger in (True, False):
-            go = hold(finger)
-            go["page"] = go["screen"] = False
-            time.sleep(0.02)
+        nothing("the space bar, before any touch")
+        go = hold()
+        go["page"] = go["screen"] = False
+        time.sleep(0.02)
+        t0 = time.monotonic()
+        p.send(R.PTT, b"\0")
+        off(r, 0, 0.4, t0, "the page's own lift")
+        nothing("an off and an on again under the same touch")
+        p.down = False
+        nothing("the space bar, after a touch")
+        for how in ("Dashboard's Stop", "another page of Dashboard's", "the page's repeats end"):
+            go = hold()
             t0 = time.monotonic()
-            p.send(R.PTT, b"\0")
-            off(r, 0, 0.4, t0, "the page's own lift")
-            for how in ("Dashboard's Stop", "another page of Dashboard's", "the page's repeats end"):
-                go = hold(finger)
-                t0 = time.monotonic()
-                if how == "Dashboard's Stop":
-                    c.ask(type="stop")
-                elif how == "the page's repeats end":
-                    go["page"] = go["screen"] = False
-                else:
-                    c.say(type="page", shown=False)
-                off(r, *((0.6, 1.4) if "repeats" in how else (0, 0.4)), t0, how)
-                time.sleep(0.6)
-                r.ok(not r.radio.keyed, "and the repeats that still come don't key it again")
-                c.say(type="page", shown=True)
-                rest(go)
-        for how in ("the finger's lift", "another touch", "the screen's word ends"):
-            go = hold(True)
+            if how == "Dashboard's Stop":
+                c.ask(type="stop")
+            elif how == "the page's repeats end":
+                go["page"] = go["screen"] = False
+            else:
+                c.say(type="page", shown=False)
+            off(r, *((0.6, 1.4) if "repeats" in how else (0, 0.4)), t0, how)
+            time.sleep(0.6)
+            r.ok(not r.radio.keyed, "and the repeats that still come don't key it again")
+            c.say(type="page", shown=True)
+            rest(go)
+        # The mouse: `press` and `down` as a finger has them. A pointer that left the window with its button down, and a window
+        # that isn't drawn any more, have no lift: there the screen's word just ends.
+        for how in ("the finger's lift", "the mouse button's lift, outside the window", "another touch", "the screen's word ends: the mouse out of the window"):
+            go = hold()
             go["screen"] = False
             time.sleep(0.3)
             t0 = time.monotonic()
-            if how == "the finger's lift":
+            if "lift" in how:
                 p.down = False
                 c.say(type="page", press=n[0], down=False)
             elif how == "another touch":
@@ -1483,8 +1506,8 @@ def page_held(a):
             off(r, *((0.4, 1.4) if "word" in how else (0, 0.4)), t0, how + ", whatever the page says")
             rest(go)
         # the page stands still, its key-up ends, and one repeat of it comes 2 s late
-        for how in ("the finger still down", "the finger lifted", "another page of Dashboard's shown", "a key of the keyboard"):
-            go = hold(how != "a key of the keyboard")
+        for how in ("the finger still down", "the finger lifted", "another page of Dashboard's shown"):
+            go = hold()
             go["page"] = go["screen"] = False
             time.sleep(0.02)
             t0 = time.monotonic()
@@ -1499,22 +1522,76 @@ def page_held(a):
             p.send(R.PTT, b"\1")
             r.ok(not soon(lambda: r.radio.keyed, 1), f"a repeat 2 s late doesn't key it again: {how}")
             r.ok(any(k == R.PTT_STATE and b[:1] == b"\0" for _, k, _, b in p.frames(t0)), "and the page is told that it is off")
-            p.down = how == "the finger still down"     # on the way back to the page the finger was lifted
-            c.say(type="page", shown=True, press=n[0], down=p.down)
-            c.say(type="page", data={"key": True})
+            n[0] += 1
+            p.press, p.down = n[0], True
+            c.say(type="page", shown=True, press=n[0], down=True)
             p.send(R.PTT, b"\1")
-            down = how == "the finger still down"
-            r.ok(soon(lambda: r.radio.keyed, 1) != down, "a new press of the keyboard " + ("doesn't, under that finger" if down else "does"))
+            r.ok(soon(lambda: r.radio.keyed, 1), "a new touch does")
             p.down = False
             p.send(R.PTT, b"\0")
             r.ok(soon(lambda: not r.radio.keyed), "and ends")
             time.sleep(0.2)
+        # the page stands still, a finger comes and goes, and the page wakes and says what it was told: nobody is there any more
+        n[0] += 1
+        c.say(type="page", press=n[0], down=True)
+        time.sleep(0.15)
+        c.say(type="page", press=n[0], down=False)
+        p.press, p.down = n[0], False
+        nothing("a page that wakes after the finger came and went")
+        # another page opens under the finger, and a repeat of the one before comes just after
+        go = hold()
+        t0 = time.monotonic()
+        go["page"] = False
+        mark = len(r.radio.log)
+        c.say(type="page", data={"open": True, "shown": True}, press=n[0], down=True)
+        p.send(R.PTT, b"\1")
+        off(r, 0, 0.4, t0, "another page opens")
+        r.ok(bool(p.open()), "it is connected")
+        p.send(R.PTT, b"\1")
+        time.sleep(0.5)
+        r.ok(not r.radio.keyed and not ons(mark), "and no repeat that comes just after keys it, under the same finger")
+        rest(go)
+        # the radio ends Dashboard's own Hold to talk: it wants a PTT off before the next PTT on
+        press = 50
+        def dash():
+            nonlocal press
+            press += 1
+            return c.ask(type="send", press=press, on=True)["type"] == "done" and r.radio.keyed
+        def touch():
+            n[0] += 1
+            p.press, p.down = n[0], True
+            mark = len(r.radio.log)
+            p.send(R.PTT, b"\1")
+            soon(lambda: r.radio.keyed, 0.7)
+            return b"".join(b[:1] for _, k, b in list(r.radio.log)[mark:] if k == R.PTT)
+        r.ok(dash(), "Dashboard's Hold to talk sends")
+        r.radio.order("trip")
+        r.ok(soon(lambda: not r.radio.keyed and c.state()["sending"] is False), "and the radio ends it")
+        c.say(type="send", press=press, on=False)
+        time.sleep(0.2)
+        got = touch()
+        r.ok(r.radio.keyed and got == b"\0\1", f"the first press in the page sends then: {got.hex()}")
+        p.down = False
+        p.send(R.PTT, b"\0")
+        r.ok(soon(lambda: not r.radio.keyed and c.state()["sending"] is False), "and ends")
+        r.ok(dash(), "Dashboard's Hold to talk sends again")
+        r.radio.order("ptt 1")
+        soon(lambda: c.state().get("by") == "the radio itself")
+        c.say(type="send", press=press, on=False)
+        time.sleep(0.2)
+        got = touch()
+        r.ok(b"\0" not in got and r.radio.keyed, f"no such PTT off goes out while a hand at the radio sends: {got.hex()}")
+        p.down = False
+        p.send(R.PTT, b"\0")
+        r.radio.order("ptt 0")
+        soon(lambda: not r.radio.keyed and c.state()["sending"] is False)
+        r.ok((p.ask(R.CONTROL, b"\1") or (0, b"\0"))[1][:1] == b"\2", "the page has control again")
         # split: it sends where the radio sends
         r.ok("sends_on" not in c.state(), "with no split no other frequency is named")
         r.radio.hz, r.radio.tx = 14_100_000, 14_200_000
         r.radio.state()
         r.ok(soon(lambda: c.state().get("sends_on") == 14_200_000), "with split on the state says where a press goes out")
-        go = hold(True)
+        go = hold()
         rest(go)
         r.ok(soon(lambda: not r.radio.keyed), "with split on it sends, and ends")
         r.ok(c.ask(type="send", press=99, on=True)["type"] == "done" and r.radio.keyed, "and so does Dashboard's Hold to talk")

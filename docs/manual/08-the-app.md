@@ -77,7 +77,7 @@ Menu (or F9) opens twelve tiles, the first nine numbered: FT8 and FT4, JS8, Text
 | Settings | Every setting with its help, Back up and Restore, and This app (key list, other programs) |
 | Radio | Connection, Update, GPS, SWR sweep and Encryption keys. [WSPR beacons](#wspr-beacons-from-the-app) have their own page. |
 
-The keyboard: Space held transmits; up and down tune one step; left and right change the step; M and F pick the next mode and filter; G types a frequency; C asks for control; `[` and `]` step through the dashboards; F1, F3 and F6 open Power, Filter and Mode. Keys don't act while a text box has focus. <!-- TX -->
+The keyboard: Space held transmits (not inside Dashboard); up and down tune one step; left and right change the step; M and F pick the next mode and filter; G types a frequency; C asks for control; `[` and `]` step through the dashboards; F1, F3 and F6 open Power, Filter and Mode. Keys don't act while a text box has focus. <!-- TX -->
 
 SWR sweep opens a sweep saved as a CSV file and draws it, with the 2:1 and 1.5:1 bandwidths. It doesn't read a sweep from the radio yet.
 
@@ -143,7 +143,9 @@ The app's page can run inside Dashboard. It connects by itself. What it shows de
 
 With the radio on this computer's cable you can transmit there too: Hold to transmit, FT8, JS8, text, CW, pictures, WSPR and TUNE work as in the app. A message or a tune goes on when you open another page of Dashboard's; a held key ends. All of it ends at Stop, when the page closes, and when Dashboard closes or hangs. With the radio at home you can't transmit, and Hold to transmit shows only as a Stop while the radio sends. <!-- TX -->
 
-**TX lock** has a key at the foot of every page. To turn the lock off, tap it twice within 3 seconds. Turning it on first stops what is being sent. The app's own window has the same key. <!-- TX -->
+Hold the key with a finger or the left mouse button. The space bar doesn't transmit inside Dashboard; in the app's own window it does. <!-- TX -->
+
+**TX lock** has a key at the foot of every page. To turn the lock off, tap it, read the question, and tap again within 3 seconds. A quick double tap counts as one. Turning it on first stops what is being sent. The app's own window has the same key. <!-- TX -->
 
 **Update**, with the radio on this computer's cable, writes the radio's firmware from the page. It backs up the radio first, then you tap Write. Leave the radio on until it says it's done: it goes on if you close the page or Dashboard, and carries on by itself when the cable is back. Pick the firmware with "Use another file": this page can't reach GitHub, and this too needs a Dashboard newer than its beta 8. The page refuses a firmware for another model, and it writes nothing while the radio sends or when its supply is too low. The page shows Update only for a radio whose firmware can be updated over the cable.
 
@@ -160,7 +162,7 @@ Dashboard asks where a saved file goes. This needs a Dashboard newer than its be
 
 A restore shows what it will change and waits for your tap. If the connection is lost, channel changes you haven't written are gone, and a line says how many.
 
-VOX, the CW and APRS beacons, the KISS TNC and PTT by USB RTS are settings of the radio: they stay on when you close the page or Dashboard. Dashboard's Stop turns the APRS beacon off, as Stop on the page does. <!-- TX -->
+VOX, the CW and APRS beacons, the KISS TNC and PTT by USB RTS are settings of the radio: they stay on when you close the page or Dashboard. Dashboard's Stop turns the APRS beacon off if something is being sent, as Stop on the page does. Between two beacons it leaves the setting on: Dashboard also says stop before the computer sleeps. To end the beacon then, turn it off in Settings. <!-- TX -->
 
 With split, XIT or a repeater's shift on, Hold to talk on Dashboard's own Radio page sends where the radio sends, not on the frequency shown. A note names both. <!-- TX -->
 

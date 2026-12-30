@@ -115,11 +115,11 @@ test('on the cable the page is no far end, a stop reaches everything, and a radi
   }
 });
 
-test('a press is told before its first PTT on, and a page that stood still sends no late repeat', async () => {
+test('a press says nothing but its PTT on, and a page that stood still sends no late repeat', async () => {
   const { door, con } = made({ whole: true }), s = new Session(new PageTransport(door, doc())), got = [], heard = con.heard;
   await s.open();
   con.heard = m => {
-    if (m && m.key) got.push('key');
+    if (m && typeof m === 'object' && !m.open && !('shown' in m) && !('got' in m)) got.push(m);
     if (typeof m === 'string') for (const f of new O.Decoder().feed(Uint8Array.from(Buffer.from(m, 'base64')), 0)) if (f.type === T.PTT) got.push(f.payload[0]);
     return heard.call(con, m);
   };
@@ -130,13 +130,13 @@ test('a press is told before its first PTT on, and a page that stood still sends
   assert.equal(s.pttOn(), false);
   now += 250; s.pttTick();
   await new Promise(r => setTimeout(r, 5));
-  assert.deepEqual(got, ['key', 1, 1]);
+  assert.deepEqual(got, [1, 1]);
   now += 2000; s.pttTick(); s.pttTick(); now += 250; s.pttTick();
   await new Promise(r => setTimeout(r, 5));
-  assert.deepEqual([got.slice(3), s.keep.held], [[0], false]);
+  assert.deepEqual([got.slice(2), s.keep.held], [[0], false]);
   s.pttOn();
   await new Promise(r => setTimeout(r, 5));
-  assert.deepEqual(got.slice(4), ['key', 1]);
+  assert.deepEqual(got.slice(3), [1]);
   await s.close();
 });
 

@@ -517,6 +517,10 @@ impl Writer<'_> {
                 Ok(Next::Again) | Err(Lost) => {
                     // the radio took the update, and its firmware lets go of the cable as it hands over to its writer
                     self.flags.begun.fetch_or(begins > 0, Ordering::Relaxed);
+                    // no start went out: the same end as a radio out of reach (above), and not again and again
+                    if !self.begun() && !radio.updater() && start.elapsed() > self.times.answer * 2 {
+                        return End::Refused("The link to the radio broke before the update began. Nothing was written.".into());
+                    }
                     std::thread::sleep(self.times.answer.min(Duration::from_millis(500)));
                 }
             }
@@ -640,8 +644,7 @@ impl Writer<'_> {
 
     /// UPDATE_BEGIN, twice at the most for each start of this: with one that fails again and again the flash would only wear.
     fn begin(&mut self, l: &mut Line, radio: &Radio, begins: &mut u32) -> Result<Result<State, End>, Lost> {
-        *begins += 1;
-        if *begins > 2 {
+        if *begins >= 2 {
             return Ok(Err(End::Stopped(format!("The radio began the update again and again. {KEEP_ON} If it happens again, {STICK}."))));
         }
         if let Err(why) = check(&self.image, &self.job, radio, self.known) {
@@ -663,6 +666,7 @@ impl Writer<'_> {
         if self.job.stock {
             p.push(1 | (self.job.erase as u8) << 1);
         }
+        *begins += 1; // from here on it may have begun, whatever becomes of the link
         let n = l.send(t::UPDATE_BEGIN, &p)?;
         let f = l.answer(n, &[UPDATE_STATE, t::ERROR], self.times.answer)?.ok_or(Lost)?;
         if f.ty == t::ERROR {

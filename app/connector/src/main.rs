@@ -1053,14 +1053,16 @@ impl Con {
     fn stop(&mut self, id: Option<i64>) {
         let sending = self.now().map_or(false, |n| n.sending);
         if self.may_send() {
-            if sending || self.key.is_some() || self.page_holds() {
+            let ends = sending || self.key.is_some() || self.page_holds();
+            if ends {
                 self.unkey("stop");
                 self.page_unkey("stop");
                 self.word = Some("stop");
             }
             self.all_stops();
-            // the APRS beacon is a setting: it goes off as at the page's own Stop, and a note says how often it was on
-            if self.up.as_ref().map_or(false, |u| u.control) {
+            // The APRS beacon is a setting: it goes off as at the page's own Stop, and a note says how often it was on. With nothing
+            // sent it stays as it was: Dashboard says stop before the computer sleeps too.
+            if ends && self.up.as_ref().map_or(false, |u| u.control) {
                 self.beacon = Some(0);
                 self.send(t::SET_GET, &APRS_BEACON.to_le_bytes());
                 self.send(t::SET_VALUE, &[&APRS_BEACON.to_le_bytes()[..], &[0; 4]].concat());

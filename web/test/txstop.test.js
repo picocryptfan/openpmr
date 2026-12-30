@@ -403,5 +403,5 @@ test('Space meant for a key that has just gone keys nothing, once', () => {
   key.isConnected = key.disabled = true; on.focusin({ target: key }); on.focusout({}); assert.equal(went(), true, 'switched off');
   on.focusin({ target: key }); on.pointerdown({}); assert.equal(went(), false, 'a tap on the page since');
   const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'app.js'), 'utf8');
-  assert.match(app, /if \(keyWent\(\)\) stopSay\(PmrTxStop\.LOST\); else pressPtt\(\);/);
+  assert.match(app, /if \(keyWent\(\)\) stopSay\(PmrTxStop\.LOST\); else if \(session && session\.t\.whole\) stopSay\(PmrTxStop\.NO_SPACE\); else pressPtt\(\);/);
 });

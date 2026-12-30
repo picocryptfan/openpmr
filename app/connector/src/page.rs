@@ -66,10 +66,9 @@ fn moves(ty: u8) -> bool {
     matches!(ty, t::STATE_SET | t::KEY | 0x6C | 0x91 | 0x9D | 0xA3 | t::SCAN_CTL | t::SAT_CTL | t::SET_STEP | t::SET_VALUE | 0x89)
 }
 
-/// The page's own key-up. `press`: the touch that holds it, which Dashboard's screen repeats; None: a key of the keyboard, which
-/// only the page's repeats hold.
+/// The page's own key-up. `press`: the touch that holds it, a finger's or the mouse's, which Dashboard's screen repeats.
 struct Hold {
-    press: Option<i64>,
+    press: i64,
     until: Instant,
 }
 
@@ -111,9 +110,9 @@ pub struct Page {
     down: bool,
     touched: Option<Instant>,
     hold: Option<Hold>,
-    /// Its key-up ended without a PTT off of its own: the touch then. A repeat that still comes, however late, starts nothing:
-    /// only a PTT off, another touch, a page that opens, or the page's word that a key went down (`key`) ends this.
-    over: Option<Option<i64>>,
+    /// The last touch that started a key-up, or was turned down for one: each touch starts one at the most, so a repeat that
+    /// still comes, however late and from whichever page, starts nothing.
+    used: i64,
     /// It started something that a tap starts, or pressed a key of the front panel, which can start any send.
     began: bool,
     keyed: bool,
@@ -193,7 +192,6 @@ impl Con {
     /// The radio is off.
     pub fn page_off(&mut self) {
         if self.page.hold.take().is_some() {
-            self.page.over = Some(self.page.press);
             // the radio takes no PTT on before a PTT off then (main.rs, off_first), and the page, told that it is off, sends none
             self.page_sends(t::PTT, self.page.last.wrapping_add(128), &[0]);
         }
@@ -206,44 +204,44 @@ impl Con {
             self.page.touched = Some(Instant::now());
         }
         (self.page.press, self.page.down) = (Some(press), down);
-        if let Some(h) = self.page.hold.as_mut().filter(|h| h.press.is_some()) {
-            if down && h.press == Some(press) {
+        if let Some(h) = self.page.hold.as_mut() {
+            if down && h.press == press {
                 h.until = Instant::now() + HOLD;
             } else {
                 self.page_unkey("released");
             }
         }
     }
-    /// PTT from the page.
+    /// PTT from the page. On starts something only while Dashboard says that a finger, or the mouse's button, is down in the page,
+    /// and once for each press: the page's own word that it is held counts for nothing, a key of the keyboard neither.
     fn page_ptt(&mut self, f: &Frame) {
         let now = Instant::now();
         if f.payload.first().map_or(true, |on| *on == 0) {
-            (self.page.hold, self.page.over) = (None, None);
+            self.page.hold = None;
             self.unkey("stop"); // Dashboard's own Hold to talk: its repeats would key the radio again
             return self.page_sends(t::PTT, f.seq, &f.payload);
         }
-        match &mut self.page.hold {
-            Some(h) if h.press.is_none() => h.until = now + HOLD,
-            Some(_) => {} // `finger`
-            None => {
-                let press = self.page.press;
-                if self.page.over == Some(press) {
-                    return self.page_tell(t::PTT_STATE, f.seq, &[0, 0, 0]);
-                }
-                if self.key.is_some() {
-                    return self.page_no(t::PTT, f.seq, ERR_BUSY, why::SENDING);
-                }
-                self.page.over = None;
-                self.word = None;
-                self.page.hold = Some(Hold { press: press.filter(|_| self.page.down), until: now + HOLD });
+        if self.page.hold.is_none() { // else a repeat, which lengthens nothing here: `finger` does
+            let Some(press) = self.page.press.filter(|p| self.page.down && *p > self.page.used) else {
+                return self.page_tell(t::PTT_STATE, f.seq, &[0, 0, 0]);
+            };
+            self.page.used = press;
+            if self.key.is_some() {
+                return self.page_no(t::PTT, f.seq, ERR_BUSY, why::SENDING);
             }
+            self.word = None;
+            // as at Dashboard's own press (main.rs): with the next press alone, and never while something else sends
+            if self.off_first && !self.now().map_or(false, |n| n.sending) {
+                self.off_first = false;
+                self.page_sends(t::PTT, f.seq.wrapping_add(128), &[0]);
+            }
+            self.page.hold = Some(Hold { press, until: now + HOLD });
         }
         self.page_sends(t::PTT, f.seq, &f.payload);
     }
     /// The page's key-up ends here, for `why`.
     pub fn page_unkey(&mut self, why: &'static str) {
         if self.page.hold.take().is_some() {
-            self.page.over = Some(self.page.press);
             self.word = Some(why);
             self.page_sends(t::PTT, self.page.last.wrapping_add(128), &[0]);
         }
@@ -354,18 +352,11 @@ impl Con {
                     self.page.got = n;
                     return;
                 }
-                if o.get("key") == Some(&Value::Bool(true)) {
-                    if !self.page.down {
-                        self.page.over = None; // a new press by the keyboard, which has no number; a finger's has
-                    }
-                    return;
-                }
                 if let Some(on) = o.get("shown").and_then(Value::as_bool) {
                     self.page.hidden = !on;
                 }
                 if o.get("open") == Some(&Value::Bool(true)) {
                     self.page_ends("released"); // the page before this one is gone
-                    self.page.over = None;
                     self.page_flush(true);
                     (self.page.sent, self.page.got) = (0, 0);
                     self.page.open = self.now().is_some();
@@ -413,7 +404,7 @@ impl Con {
     /// The radio went.
     pub fn page_down(&mut self) {
         let old = std::mem::take(&mut self.page);
-        self.page = Page { seen: old.seen, away: old.away, hidden: old.hidden, press: old.press, down: old.down, touched: old.touched, ..Default::default() };
+        self.page = Page { seen: old.seen, away: old.away, hidden: old.hidden, press: old.press, down: old.down, used: old.used, touched: old.touched, ..Default::default() };
         self.page_word();
     }
 

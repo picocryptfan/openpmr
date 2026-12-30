@@ -392,7 +392,7 @@
   if (window.PmrLook && window.PmrLook.page) window.PmrLook.page.told(() => { const foot = document.querySelector('.dash-foot'), k = $('dash-ctl'); if (window.PmrLook.page.held() && foot && k.parentNode !== foot) foot.append(k, $('tx-lock')); });
   // The radio's own TX lock, on every page: what it says, and a key that turns it. Shown where this page may transmit.
   // Off asks for a second tap within 3 s, as Settings asks before a TX row.
-  let locked = null, sure = 0;
+  let locked = null, sure = 0, sureAt = 0;
   function lockIs(f) {
     if (f && f.item !== TX_LOCK) return;
     clearTimeout(sure); sure = 0;
@@ -410,8 +410,9 @@
   }
   $('tx-lock').onclick = () => {
     const s = session, value = locked ? 0 : 1;
-    if (!s || locked === null) return;
+    if (!s || locked === null || (!value && sure && Date.now() - sureAt < 500)) return;   // a double tap is one tap
     if (!value && !sure) {
+      sureAt = Date.now();
       $('tx-lock').textContent = 'Tap again: TX lock off';
       sure = setTimeout(() => { if (locked !== null) lockIs({ item: TX_LOCK, value: +locked }); }, 3000);
       return;
@@ -905,7 +906,7 @@
     const tag = e.target.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     const k = e.key;
-    if (k === ' ') { if (!PmrTxStop.spaceKeys(e.target)) return; e.preventDefault(); if (e.repeat) return; if (keyWent()) stopSay(PmrTxStop.LOST); else pressPtt(); return; }
+    if (k === ' ') { if (!PmrTxStop.spaceKeys(e.target)) return; e.preventDefault(); if (e.repeat) return; if (keyWent()) stopSay(PmrTxStop.LOST); else if (session && session.t.whole) stopSay(PmrTxStop.NO_SPACE); else pressPtt(); return; }
     if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); tune(k === 'ArrowUp' ? 1 : -1); return; }
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       e.preventDefault();

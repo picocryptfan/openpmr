@@ -81,7 +81,7 @@ radio.order(f"caps {sim_radio.CAPS | 1 << 13 | 1 << 9} {1 << 9}")
 radio.order("stores")
 port = radio.port
 keep = tempfile.TemporaryDirectory()
-con, asked, press = None, [], 0      # press: Dashboard's count of touches in the page
+con, asked, press, down = None, [], 0, False      # press: Dashboard's count of touches in the page; down: the finger is there
 
 
 def start():
@@ -129,7 +129,7 @@ ucm.register_script_message_handler("radio")
 def came(_, r):
     d = json.loads(r.get_js_value().to_string())
     asked.append(d)
-    say(type="page", data=d, press=press, down=False)
+    say(type="page", data=d, press=press, down=down)
 
 
 ucm.connect("script-message-received::radio", came)
@@ -180,6 +180,16 @@ def tap(what):
     global press
     press += 1
     js(f"document.getElementById('{what}').click(); return 1")
+
+
+def finger(on):
+    """A finger, or the mouse's button, goes down in the page or up: Dashboard says so itself, and again every 250 ms."""
+    global press, down
+    press, down = press + on, on
+    say(type="page", press=press, down=on)
+
+
+GLib.timeout_add(250, lambda: down and say(type="page", press=press, down=True) or True)
 
 
 # ---- files, as Dashboard has them: it asks where an ordinary download goes, and gives an ordinary file field one file
@@ -263,9 +273,21 @@ if radio.hz != 14_074_000:
     js("await pmrApp.session().request(Oproto.T.STATE_SET, { rx_hz: 14074000, mode: 1 }, [Oproto.T.STATE]); return 1")
     print("  (tuned by the session, not by the field)")
 ok(radio.hz == 14_074_000 and until("pmrApp.session().state.rx_hz === 14074000"), "it tunes the radio, and shows it")
+WHY = "document.getElementById('ptt-why').textContent"
+js("for (const t of ['keydown', 'keyup']) document.body.dispatchEvent(new KeyboardEvent(t, { key: ' ', bubbles: true, cancelable: true })); return 1")
+turn(0.7)
+ok(not radio.offs and not radio.keyed and js("return pmrApp.session().keep.held") is False and "inside Dashboard" in js("return " + WHY), f"the space bar keys nothing here, and a line says so: {js('return ' + WHY)}")
+js("pmrApp.session().pttOn(); return 1")
+turn(0.7)
+ok(not radio.offs and not radio.keyed, "nor does the page's own word that its key is held, with no finger on it")
+js("pmrApp.session().pttOff(); return 1")
+turn(0.3)
+ok(js("const seen = q => [...document.querySelectorAll(q)].some(e => getComputedStyle(e).display !== 'none'); return !seen('.no-space') && seen('.space-off')") is True, "the list of keys says what holds the key here")
+finger(True)
 js("pmrApp.session().pttOn(); return 1")
 ok(until("!!(pmrApp.session().ptt && pmrApp.session().ptt.on)", 1) and radio.keyed, f"the page's own key-up keys the radio: {js('const s = pmrApp.session(); return [s.has(Oproto.Cap.PTT), s.keep.held, s.ptt]')}")
 js("pmrApp.session().pttOff(); return 1")
+finger(False)
 ok(until("!pmrApp.session().ptt.on", 1) and not radio.keyed, "and its PTT off ends it")
 ok(js("return getComputedStyle(document.getElementById('ptt')).display") != "none", "the transmit key is there")
 mod = js("const c = new OfflineAudioContext(1, 480, 48000); await c.audioWorklet.addModule('rxaudio-worklet.js'); return 'loaded'")

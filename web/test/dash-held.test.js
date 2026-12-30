@@ -87,15 +87,15 @@ const app = read('app.js');
 const part = (from, to) => { const i = app.indexOf(from); assert.ok(i > 0, from); return app.slice(i, app.indexOf(to, i)); };
 const rest = () => new Promise(r => setImmediate(r));
 function lockKey(value) {
-  const k = { setAttribute(n, v) { this[n] = v; } }, w = { k, value, caps: 4, asked: [], said: [], timers: new Map(), stops: 0, on: null, no: [] };
+  const k = { setAttribute(n, v) { this[n] = v; } }, w = { k, value, caps: 4, now: 1e6, asked: [], said: [], timers: new Map(), stops: 0, on: null, no: [] };
   const session = { connected: true, has: c => !!(w.caps & c), request: (type, f) => {
     w.asked.push([type, f.value]);
     if (w.no.length) return Promise.reject(w.no.shift());
     if (type === 2) w.value = f.value;
     return Promise.resolve({ item: 16553, value: w.value });
   } };
-  w.api = vm.runInNewContext('(() => {' + part('  let locked = null, sure = 0;', '  function showAccess(') + ' return { askLock, lockIs }; })()', { TX_LOCK: 16553, session, $: () => k, control: () => true,
-    say: t => w.said.push(t), txHub: { current: () => w.on }, oneStop: () => { w.stops++; w.on = null; }, Date,
+  w.api = vm.runInNewContext('(() => {' + part('  let locked = null, sure = 0, sureAt = 0;', '  function showAccess(') + ' return { askLock, lockIs }; })()', { TX_LOCK: 16553, session, $: () => k, control: () => true,
+    say: t => w.said.push(t), txHub: { current: () => w.on }, oneStop: () => { w.stops++; w.on = null; }, Date: { now: () => w.now },
     setTimeout: (f, ms) => { const id = w.timers.size + 1; w.timers.set(id, [f, ms]); return id; }, clearTimeout: id => w.timers.delete(id),
     O: { Cap: { PTT: 4 }, Err: { BUSY: 7 }, T: { SET_GET: 1, SET_VALUE: 2, SETTING: 3 } } });
   w.fire = ms => { for (const [id, [f, t]] of [...w.timers]) if (t === ms) { w.timers.delete(id); f(); } };
@@ -125,6 +125,10 @@ test('TX lock goes off at a second tap within 3 s, never at one', async () => {
   w.api.lockIs(null); w.api.lockIs({ item: 16553, value: 1 });   // another radio meanwhile
   k.onclick(); await rest();
   assert.equal(sets(), 0, 'the question was about the radio before');
+  w.now += 100;
+  k.onclick(); await rest();
+  assert.deepEqual([k.textContent, sets(), w.value], ['Tap again: TX lock off', 0, 1], 'a double tap is one tap');
+  w.now += 400;
   k.onclick(); await rest();
   assert.deepEqual([k.textContent, sets(), w.value, w.stops], ['TX lock off', 1, 0, 0]);
 });

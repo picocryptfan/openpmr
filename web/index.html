@@ -1016,6 +1016,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   .picd-send, #pn-turn, #js8-ask) { display: none !important; }
 .in-dash :is(p:has(> #sat-fetch), #sat-fetched, #upd-stick, p:has(> #fw-github), p:has(> label > #fwn-on)) { display: none !important; }
 .in-dash label:has(> #look-theme) { display: none !important; }
+.in-dash .no-space, :root:not(.dash-whole) .space-off { display: none !important; }   /* the keyboard starts no transmission there (page.rs, page_ptt) */
 /* .saves: what saves or opens a file. There it works on the cable, in a Dashboard that says so (.dash-files, app.js onWhole);
    on the cable in an older one .no-files says what is missing. */
 :root.in-dash:not(.dash-files) :is(.saves, #upd-stock), :root:not(.dash-whole, .dash-writes) .no-files, .dash-files .no-files { display: none !important; }
@@ -1937,7 +1938,8 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 <details id="keys-list" open>
   <summary>Keys</summary>
   <table class="keys">
-    <tr class="no-dash"><td><kbd>Space</kbd> held</td><td>Transmit while held; lets go when you release it</td></tr>
+    <tr class="no-space"><td><kbd>Space</kbd> held</td><td>Transmit while held; lets go when you release it</td></tr>
+    <tr class="space-off"><td><kbd>Space</kbd></td><td>Does nothing here: inside Dashboard, hold the transmit key with a finger or the mouse</td></tr>
     <tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd></td><td>Tune up or down one step</td></tr>
     <tr><td><kbd>&larr;</kbd> <kbd>&rarr;</kbd></td><td>Smaller or larger step</td></tr>
     <tr><td><kbd>M</kbd></td><td>Next mode</td></tr>
@@ -1970,7 +1972,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   <ul id="remote-list" class="remote-list" aria-label="Paired devices"></ul>
 </details>
 <footer>
-  <p>Transmit from this page stops when you release the button or <kbd>Space</kbd>, switch tabs, leave the page or lose the link. A program's key-up through the rigctld server goes on while the app is in the background, and ends when the program unkeys, disconnects or sends nothing for the time set under Other programs (2 min unless changed), or when the server stops. If the page stops sending its keep-alive, the radio unkeys within a second on its own.</p>
+  <p>Transmit from this page stops when you release the button<span class="no-space"> or <kbd>Space</kbd></span>, switch tabs, leave the page or lose the link. A program's key-up through the rigctld server goes on while the app is in the background, and ends when the program unkeys, disconnects or sends nothing for the time set under Other programs (2 min unless changed), or when the server stops. If the page stops sending its keep-alive, the radio unkeys within a second on its own.</p>
 </footer>
 </section>
 </div>

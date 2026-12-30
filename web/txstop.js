@@ -248,7 +248,7 @@
     return () => { const e = last; last = null; return !!e && (off || e.isConnected === false || !!e.disabled); };
   }
 
-  const api = { Hub, NAMES, NO_STOP, QUIET_MS, CONFIRM_MS, keys, spaceKeys, lostKey, LOST: 'The key you were on has gone, so Space did nothing. Press Space again to transmit.' };
+  const api = { Hub, NAMES, NO_STOP, QUIET_MS, CONFIRM_MS, keys, spaceKeys, lostKey, NO_SPACE: 'Space does not transmit inside Dashboard. Hold the key with a finger or the mouse.', LOST: 'The key you were on has gone, so Space did nothing. Press Space again to transmit.' };
   root.PmrTxStop = api;
   if (typeof window !== 'undefined' && !window.pmrTxStop) window.pmrTxStop = new Hub();
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
