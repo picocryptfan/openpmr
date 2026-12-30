@@ -247,7 +247,7 @@
       if (!this.can()) return false;
       if (this.s.access !== this.O.Access.CONTROL) { this.say('Ask for control first: a sweep transmits.'); return false; }
       const seq = this.send(this.O.SweepOp.START);
-      if (seq < 0) { this.say('Not connected.'); return false; }
+      if (seq < 0) { this.say((this.s.connected && this.s.barredBy) || 'Not connected.'); return false; }
       const asked = this.asked = { seq };
       this.mine = true; this.told = false;
       this.hub.report('sweep', true);

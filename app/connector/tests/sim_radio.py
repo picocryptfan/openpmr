@@ -382,6 +382,10 @@ class Radio:
         if self.cw_off and not self.cw and now >= self.cw_off:
             self.text_stop("asked")
 
+    def locked(self):
+        """TX lock is on: it sends nothing, whoever asks and however."""
+        return bool(ROWS.get(16553, [0])[0])
+
     def take(self, kind, seq, p):
         time.sleep(self.pace)
         now = time.monotonic()
@@ -439,8 +443,8 @@ class Radio:
             if p[1] & 2:
                 self.text_stop("asked")
             if p[2:]:
-                if self.control != 2 or ROWS.get(16553, [0])[0]:
-                    return self.say(ERROR, bytes([9 if self.control == 2 else 4, kind, seq, 0]), seq)
+                if self.control != 2 or self.locked():
+                    return self.say(ERROR, bytes([9, kind, seq, 2] if self.control == 2 else [4, kind, seq, 0]), seq)
                 self.cw += p[2:].decode()
             return self.text_state(seq)
         if self.sends and kind in (0x96, 0x9E, 0xB1, 0xDA, 0xD7, 0x51) and p:
@@ -452,6 +456,8 @@ class Radio:
                         self.say(0x97, bytes(31), seq)          # FT8_TX: its run is over
             elif self.control != 2:
                 self.say(ERROR, bytes([4, kind, seq, 0]), seq)
+            elif self.locked():
+                self.say(ERROR, bytes([9, kind, seq, 2]), seq)
             elif not self.keyed:
                 self.going = kind
                 if kind == 0x96:
@@ -471,6 +477,8 @@ class Radio:
             return self.say(PTT_STATE, bytes([0, no, 0]), seq)
         if kind in (STATE_SET, SET_VALUE, PTT, CHAN_SET) and self.control != 2:
             return self.say(ERROR, bytes([4, kind, seq, 0]), seq)
+        if kind == PTT and self.locked():
+            return self.say(PTT_STATE, bytes([0, 1, 2]), seq)
         if kind == PTT:
             self.last_ptt = now
             return self.key(True, seq=seq)
@@ -637,7 +645,7 @@ class Radio:
         if word == "dump":
             pathlib.Path(rest).write_bytes(self.flash.image(11 * Flash.SECTOR))
         if word == "show":                      # a line about itself, for a test in another process (webview.py)
-            print(json.dumps({"flash": self.flash and self.flash.show(), "chans": {i: c.hex() for i, c in self.chans.items()}, "rows": {i: r[0] for i, r in ROWS.items()}, "hz": self.hz, "keyed": self.keyed, "ons": self.ons, "said": self.said, "cw": self.cw, "offs": self.offs, "row": self.row, "iq_no": self.iq_no, "made": self.made, "streams": {str(k): v[0] for k, v in self.streams.items()}}), flush=True)
+            print(json.dumps({"asks": sum(k in (PTT, 0x51, 0x96, 0x9E, 0xB1, 0xDA, 0xD7, 0xDD) for _, k, _ in self.log), "flash": self.flash and self.flash.show(), "chans": {i: c.hex() for i, c in self.chans.items()}, "rows": {i: r[0] for i, r in ROWS.items()}, "hz": self.hz, "keyed": self.keyed, "ons": self.ons, "said": self.said, "cw": self.cw, "offs": self.offs, "row": self.row, "iq_no": self.iq_no, "made": self.made, "streams": {str(k): v[0] for k, v in self.streams.items()}}), flush=True)
         if word == "quiet":
             self.silent = rest == "1"
         if word == "pull":

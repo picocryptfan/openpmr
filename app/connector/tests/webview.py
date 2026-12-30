@@ -337,6 +337,7 @@ TUNE = "pmrApp.session().setState({ rx_hz: 14075000 }).catch(() => {}); return 1
 js(TUNE)
 ok(until("pmrApp.session().state.rx_hz === 14075000", 5) and radio.hz == 14_075_000, "with VOX left on a change goes through, as in the app")
 radio.order("row 16890 0")
+radio.order("row 16553 0")   # TX lock, which the order "stores" turned on
 # Dashboard's own Hold to talk sends: the page's key is red, and a press on it stops that
 say(type="send", id=50, press=1, on=True)
 for _ in range(4):
@@ -418,6 +419,17 @@ ends(lambda: radio.order("press 1") or turn(1) or radio.order("press 0"), "the r
 ends(lambda: radio.order("press 1") or turn(0.1) or radio.order("press 0"), "the radio's own PTT, a short press")
 ends(lambda: radio.order("trip"), "the TX timer")
 ends(lambda: radio.order("lock"), "TX lock turned on at the radio")
+turn(0.5)
+# locked: the page says so and asks for nothing; and a start that comes all the same, the radio refuses
+SEEN = "document.getElementById('cw-why').textContent"
+n = radio.asks
+ok(not text("CQ TEST") and "TX lock is on" in str(js("return " + SEEN)) and js("return document.getElementById('cw-queue').textContent") == "empty", f"with TX lock on a tapped text goes nowhere: {js('return ' + SEEN)!r}")
+STARTS = "[['TUNER_CTL', { action: 1 }], ['SWEEP', { op: 1 }], ['PTT', { on: 1 }], ['FT8_SEND', { action: 1, parity: 0, hz: 1500, text: 'CQ' }], ['TEXT_SEND', { target: 3, flags: 1, text: 'CQ' }]]"
+ok(js(f"const s = pmrApp.session(); return {STARTS}.every(([t, f]) => s.send(Oproto.T[t], f) === -1)") is True and radio.asks == n and until(STATUS + ".includes('TX lock is on')", 1), f"nor any other start, and the line at the top says it: {js('return ' + STATUS)!r}")
+js("const s = pmrApp.session(); s.locked = false; s.send(Oproto.T.PTT, { on: 1 }); s.send(Oproto.T.TEXT_SEND, { target: 1, flags: 1, text: 'E' }); return 1")
+turn(1)
+ok(not radio.keyed and radio.asks > n and not radio.ons, "and the radio itself refuses what a page asks that doesn't know")
+js("document.getElementById('cw-text').value = ''; return 1")
 radio.order("row 16553 0")
 turn(0.5)
 ends(lambda: say(type="page", data={"shown": False}) or say(type="stop", id=61) or turn(1) or say(type="page", data={"shown": True}), "Dashboard's Stop with another of its pages shown")

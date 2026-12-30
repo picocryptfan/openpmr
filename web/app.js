@@ -200,6 +200,7 @@
       .on('hop', showSecure)
       .on('textstate', f => { if (f.target === 1) { if (cwSender.radio(f, performance.now())) cwHalt(true); cwShowQueue(); } })
       .on('halt', () => cwHalt())
+      .on('barred', why => { say(why); if (ui['ptt-why']) ui['ptt-why'].textContent = why; })
       .on('error', cwRefused)
       .on('error', controlRefused)
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
@@ -1245,6 +1246,8 @@
   function cwQueue(text) {
     if (!control()) { cwSay('Ask for control first: sending CW transmits.'); return false; }
     if (!session.has(O.Cap.TEXT_SEND)) { cwSay('This radio takes no text to send.'); return false; }
+    const no = session.bars(O.T.TEXT_SEND, { target: 1, flags: O.TS.NOW, text });
+    if (no) { cwSay(no); return false; }
     if (!cwSender.add(text)) return false;
     txHub.again('cw');
     cwSender.tick(performance.now());

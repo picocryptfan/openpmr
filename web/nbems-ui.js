@@ -61,6 +61,8 @@
   }
   async function send() {
     if (why() || feed.active || !out) { show(); return; }   // only from the operator's press of Send
+    const no = session.barred && session.barred(O.T.TEXT_SEND, { target: 3, flags: O.TS.NOW, text: out });
+    if (no) { say(no); return; }
     const p = feed.start(mode.mode, out, 0);
     show();
     await p;

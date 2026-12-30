@@ -27,6 +27,7 @@
   // target (text's) }, or null for anything else. opts.start names a start the message alone doesn't tell (settings.js, a
   // beacon switched on): brief, as nothing follows it but its answer.
   const TX_LOCK = 0x4000 + 169;   // the setting's row
+  const LOCKED = 'TX lock is on, so nothing is sent. Turn it off to transmit.';
   const TEXT_IDS = { 1: 'cw', 2: 'text', 3: 'text', 4: 'olivia', 5: 'hell' };
   function startOf(type, f) {
     if (type === T.FT8_SEND && f.action !== O.Ft8Send.STOP) return { id: 'ft8', shown: true, off: { action: 0, parity: f.parity, hz: f.hz, text: '' } };
@@ -161,8 +162,16 @@
     has(cap) { return !!(this.radio && (this.radio.caps & cap)); }
     has2(cap) { return !!(this.radio && (this.radio.caps2 & cap)); }   // HELLO_ACK's second word: 0 from an older radio
     nextSeq() { this.seq = (this.seq + 1) & 0xFF; return this.seq; }
+    // Why this page starts no sending now, in words, or '': TX lock is on, as far as the radio has said. The radio has the last
+    // word: a start that isn't known here goes to it, and it refuses. JS8's automatic replies and a beacon's row are settings.
+    barred(type, f, o) {
+      if (o && o.start) return '';
+      const s = startOf(type, f), starts = s ? !s.apart : (type === T.TUNER_CTL && !!f.action) || (type === T.SWEEP && f.op === O.SweepOp.START) || (type === T.PTT && !!f.on);
+      return starts && this.locked ? LOCKED : '';
+    }
+    bars(type, f, o) { const no = this.barredBy = this.barred(type, f, o); if (no) this.emit('barred', no); return no; }
     send(type, fields) {
-      if (!this.connected) return -1;
+      if (!this.connected || this.bars(type, fields)) return -1;
       const id = stopOf(type, fields);   // a stop goes ahead of the queue, so what it stops must not follow it
       if (id) this.takeBack(id === 'all' ? undefined : id);
       const seq = this.nextSeq();
@@ -218,6 +227,8 @@
     // opts.start: the source it starts, when the message alone doesn't tell; every start is kept in this.starts until it
     // is answered, and one not answered in time or stopped until the radio says it is over (follow).
     request(type, fields, replies, item, opts) {
+      const no = this.connected && this.bars(type, fields, opts);
+      if (no) return Promise.reject(new Error(no));
       const ms = (opts && opts.ms) || this.replyMs, group = opts && opts.group, tag = (opts && opts.tag) || (group ? {} : undefined);
       const wait = group ? { group, tag } : null;
       if (wait) this.waits.add(wait);
@@ -301,6 +312,7 @@
       for (const fr of this.dec.feed(bytes, this.now())) {
         let f;
         try { f = O.decodePayload(fr.type, fr.payload); } catch (e) { continue; } // unknown or unreadable: ignored (§7)
+        if (fr.type === T.SETTING && f.item === TX_LOCK) this.locked = !!f.value;
         const a = this.aside.get(fr.seq);
         if (a && a.replies.includes(fr.type)) { a.resolve(f); if (fr.type === T.SETTING) this.emit('setting', f); }   // as a request's below
         else if (a && fr.type === T.ERROR && f.about_seq === fr.seq && f.about_type === a.type) { a.reject(this.refusal(a.type, f)); continue; }
@@ -430,7 +442,7 @@
     askControl() { return this.send(T.CONTROL, { want: 1 }); }
     giveControl() { this.keep.release(); return this.send(T.CONTROL, { want: 0 }); }
     pttOn() {
-      if (!this.connected || !this.has(O.Cap.PTT) || this.keep.held) return false;
+      if (!this.connected || !this.has(O.Cap.PTT) || this.keep.held || this.bars(T.PTT, { on: 1 })) return false;
       return this.keep.press(this.now());
     }
     pttOff() { return this.keep.release(); }
