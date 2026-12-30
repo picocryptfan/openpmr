@@ -1752,8 +1752,10 @@ class Update:
             self.r.ok(bool(self.c.radio()) and bool(self.p.open()), "the radio is there and the page is open")
 
     def word(self, data, finger=False):
-        self.p.press += finger
-        self.c.say(type="page", data=data, press=self.p.press, down=finger)
+        self.p.press += finger is True
+        if finger is True:
+            self.c.say(type="page", press=self.p.press, down=True)
+        self.c.say(type="page", data=data, press=self.p.press, down=bool(finger))
 
     def hand(self, image, finger=True, leave_out=False, of=None, **says):
         """The image as the page hands it over, then its start: the first refusal, or None once it began."""
@@ -1857,6 +1859,7 @@ def firm_refused(a):
             ("no start in it", "couldn't start it", nothing, nothing, dict(image=b"\0" * 4096)),
             ("said to be a stock release", "isn't a stock release", nothing, nothing, dict(image=NEW, stock=True)),
             ("no finger on the page", "finger on the page", lambda: time.sleep(1.2), nothing, dict(image=NEW, finger=False)),
+            ("a button let go outside the window, still down in the words beside the page's own", "finger on the page", lambda: time.sleep(1.2), nothing, dict(image=NEW, finger="old")),
             ("the radio sends", "The radio is sending. Nothing was written", lambda: hand_on(1), lambda: hand_on(0), dict(image=NEW)),
             ("it sends, and its word of that was lost", "The radio is sending. Nothing was written", unsaid, lambda: hand_on(0), dict(image=NEW)),
             ("keyed as the start gets there", "it is transmitting", lambda: setattr(u.f, "asked", lambda: r.radio.order("ptt 1")), lambda: hand_on(0), dict(image=NEW)),
