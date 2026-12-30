@@ -1133,6 +1133,7 @@ fn a_stop_is_told_to_the_other_clients_here() {
     dash.send(&hub, t::PTT, 11, &[0]);
     assert_eq!((told(&page, t::TEXT_SEND).len(), told(&page, t::PTT).len()), (0, 0));
     // the page's own text, ended by the hub for it (its session ends, as when Dashboard has fallen silent): it hears of it
+    radio.serve(&hub);
     page.send(&hub, t::TEXT_SEND, 12, &[1, 1, b'C', b'Q']);
     radio.serve(&hub);
     lock(&page.frames).clear();
