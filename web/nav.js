@@ -224,6 +224,16 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document !== 'undefined' && typeof window !== 'undefined' && document.getElementById('nav-list'))
     api.page = init(document, window);
+  // A row or a table wider than its box says so: it fades out at the right while there is more of it (index.html, data-more)
+  function more(doc, win) {
+    for (const box of doc.querySelectorAll('.wide, .ch-wrap, .dash-tabs, .subtabs')) {
+      const mark = () => box.toggleAttribute('data-more', box.scrollLeft + box.clientWidth < box.scrollWidth - 2);
+      box.addEventListener('scroll', mark, { passive: true });
+      const size = new win.ResizeObserver(mark); size.observe(box); for (const c of box.children) size.observe(c);
+      new win.MutationObserver(() => { for (const c of box.children) size.observe(c); mark(); }).observe(box, { childList: true });
+    }
+  }
+  if (typeof document !== 'undefined' && document.querySelectorAll && typeof window !== 'undefined' && window.ResizeObserver && window.MutationObserver) more(document, window);
   // Inside another program (Dashboard) the screen's own keyboard covers the lower half: a text field goes to the upper half once touched
   if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('focusin', e => {
     const f = e.target;

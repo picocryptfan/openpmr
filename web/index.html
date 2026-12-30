@@ -154,6 +154,8 @@ summary { cursor: pointer; font-weight: 600; }
 table.keys { border-collapse: collapse; margin-top: var(--s2); }
 .keys td { padding: var(--s1) var(--s4) var(--s1) 0; vertical-align: top; }
 kbd { font: 0.9rem var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px; padding: 0 var(--s1); background: var(--panel); }
+.wide { overflow-x: auto; }
+[data-more] { -webkit-mask-image: linear-gradient(to left, transparent, #000 2.5rem); mask-image: linear-gradient(to left, transparent, #000 2.5rem); }   /* more to the right (nav.js, more): it fades out there */
 table.mems { width: 100%; border-collapse: collapse; margin-top: var(--s2); font-variant-numeric: tabular-nums; }
 table.mems th, table.mems td { text-align: left; padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line); }
 table.mems td.hz { font-family: var(--mono); }
@@ -838,6 +840,7 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
   #app #dash { display: contents; } .dash-name small { display: none; }
   #app #strip .sheet { top: 100%; bottom: auto; border-width: 0 0 1px; border-radius: 0; box-shadow: 0 6px 12px rgb(0 0 0 / 0.25); }
   #app #strip #freq { color: var(--ink); font-family: var(--tall); font-size: min(2.25rem, 9vw); min-width: 0; }
+  #app :is(.txt-modes, .m-tabs, .js8-tabs, .cp-tabs) { flex-wrap: wrap; } #app #strip .sheet-btns #sb-power { padding-inline: 2px; font-family: var(--semi); }
   /* inside another program: no band on top, and the TX lock's key beside the transmit key, on every page */
   :root[data-held] main#app.shell, :root[data-held] body[data-view] main#app.shell { grid-template-rows: 0 auto auto auto minmax(0, 1fr) auto; }
   :root[data-held] #app #dash .ptt-row, :root[data-held] #app .ptt-row { gap: 8px; } :root[data-held] #app .ptt-row #ptt { flex: 1 1 0; min-width: 0; }
@@ -1058,6 +1061,23 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   .dash-whole #app #txt:is([data-mode=rtty], [data-mode=psk]) #kbd { display: grid; grid-template: minmax(4rem, 1fr) auto / auto minmax(0, 1fr); align-items: center; } .dash-whole #app #kbd > :is(pre, p) { grid-column: 1 / -1; align-self: stretch; }
   .dash-whole #app #js8 .m-tray { flex-wrap: nowrap; } .dash-whole #app #js8 .m-tray button { padding: 0 var(--s1); } .dash-whole #app #js8 .m-tray select { min-width: 0; } .dash-whole #app #js8 .m-count { flex: 1 1 0; }
   .dash-whole #app #ft8 .m-side { padding-top: 8px; } .dash-whole #app .js8-quick { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+/* a window under 64rem there: what is sent on FT8 in one column, and JS8's stations without the bearing */
+@media (min-width: 40.0625rem) and (max-width: 64rem) {
+  .dash-whole #app .ft8-rx { min-height: 6.5rem; }
+  .dash-whole #app .js8-heard :is(.m-cols, .hrow) { grid-template-columns: minmax(4em, 1fr) 2.2em 2.9em 5em 3em; } .dash-whole #app .js8-heard :is(.m-cols, .hrow) > :nth-child(5) { display: none; }
+  :root[data-held].dash-whole #ft8 .m-send { grid-template-columns: minmax(0, 1fr); } :root[data-held].dash-whole #ft8 .m-send > :is(.m-head, .m-set:not([open]), .ft8-ticks, .ft8-acts, .m-set[open]) { grid-column: 1; grid-row: auto; } :root[data-held].dash-whole #ft8 .m-send > .ft8-ticks { gap: 8px; } .dash-whole #ft8 .ft8-ticks .lab { gap: 6px; font-size: 0.875rem; white-space: nowrap; } .dash-whole #app #ft8-parity { padding-left: var(--s1); margin: 0; font-size: 0.875rem; } :root[data-held].dash-whole #ft8 .m-send > .m-set:not([open]) { border-top: 0; }
+  :root[data-held].dash-whole #ft8 .m-head :is(h3, span) { white-space: nowrap; }
+}
+/* a narrow window there: the keys at the foot as wide as their words, FT8's and JS8's two halves alike, their tools in one row */
+@media (min-width: 40.0625rem) and (max-width: 60rem) {
+  :root[data-held] #app .dash-foot #dash-menu { flex: 0 0 4.5rem; } :root[data-held] #app .dash-foot :is(#dash-ctl, #tx-lock) { flex: 0 0 5.25rem; padding: 0 2px; white-space: normal; line-height: 1.1; }
+  :root[data-held] #app .dash-tabs a { flex: 1 0 auto; min-width: 48px; padding: 0 2px; }
+  :root.in-dash[data-look] #app :is(#ft8, #js8):not([hidden]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .dash-whole #app #ft8 .m-tray { flex-wrap: nowrap; padding: 0 var(--s2); } .dash-whole #app #ft8 .m-tray :is(button, select) { padding-left: var(--s1); } .dash-whole #app #ft8 .m-tray button { padding-right: var(--s1); } .dash-whole #app #ft8 .m-tray select { min-width: 0; }
+  .dash-whole #app :is(#ft8, #js8) .m-tray .m-count { display: none; }
+  .dash-whole #app .js8-quick { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dash-whole #app .ft8-act :is(.m-cols, .dec) { grid-template-columns: 3.9em 2em minmax(0, 1fr) auto; } .dash-whole #app .ft8-act :is(.m-cols, .dec) > :is(:nth-child(3), :nth-child(4), :nth-child(7)) { display: none; }
 }
 </style>
 </head>
@@ -1930,7 +1950,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 <section id="tmem" aria-label="Tuner memory" hidden>
   <h2>Tuner memory</h2>
   <p id="tmem-why" class="hint" role="status" aria-live="polite">The matches the radio's tuner has saved.</p>
-  <table class="mems"><thead><tr><th>Slot</th><th>Band</th><th>Frequency</th><th>Side</th><th>L bits</th><th>C bits</th><th>SWR</th><th></th></tr></thead><tbody id="tmem-rows"></tbody></table>
+  <div class="wide"><table class="mems"><thead><tr><th>Slot</th><th>Band</th><th>Frequency</th><th>Side</th><th>L bits</th><th>C bits</th><th>SWR</th><th></th></tr></thead><tbody id="tmem-rows"></tbody></table></div>
   <p><button type="button" id="tmem-read">Read again</button> <button type="button" id="tmem-clear-all">Clear all</button> <button type="button" id="tmem-clear-cancel" hidden>Cancel</button></p>
 </section>
 </div>
