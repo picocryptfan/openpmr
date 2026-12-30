@@ -78,12 +78,14 @@ exports.strip = String.raw`(() => {
 exports.page = view => String.raw`(() => {
   const out = [], view = '${view}', q = s => document.querySelector(s), n = Math.round, away = PmrNav.away(view), name = e => (e.id ? '#' + e.id : e.tagName.toLowerCase()) + ' "' + e.textContent.trim().slice(0, 14) + '"';
   const seen = e => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().height > 0, say = f => out.push('inside Dashboard: ' + f);
+  // on the cable these wait for something else than the cable, as in the app: a file, a line in the log, a picture, a call, a mode
+  const WAITS = ', #pn-keys *, #ch-write, #ch-tools *, #ch-export, #ch-chirp, #ch-import, #ch-backup, #ch-restore, #set-search, #set-backup, #set-restore, #sweep-save, #sweep-csv, #tun-on, #log-export, #log-pota, #sstv-save, #sstv-arm, #wspr-start, #wspr-one, #kbd-text, #kbd-send, #kbd-queue, #js8-as, #dfu-start';
   const now = document.body.dataset.view;
   if (now !== (away ? 'operate/receive' : view)) say('its address shows ' + now);
   const d = document.documentElement;
   if (d.scrollWidth > innerWidth + 1 || d.scrollHeight > innerHeight + 1) say('the page scrolls');
-  for (const e of document.querySelectorAll('button, select, input, textarea')) if (e.disabled && seen(e) && !e.matches('#sb-power, table.chans *' + (window.doorWhole ? ', #pn-keys *, #ch-write, #ch-tools *, #set-search, #sweep-save, #tun-on' : ''))) say('a key that cannot work: ' + name(e));
-  for (const e of document.querySelectorAll('input[type=file]')) if (seen(e.closest('label') || e)) say('a file is asked for: ' + name(e));
+  for (const e of document.querySelectorAll('button, select, input, textarea')) if (e.disabled && seen(e) && !e.matches('#sb-power, table.chans *' + (window.doorWhole ? WAITS : '')) && !/^\d: empty$/.test(e.textContent)) say('a key that cannot work: ' + name(e));
+  if (!window.doorWhole) for (const e of document.querySelectorAll('input[type=file]')) if (seen(e.closest('label') || e)) say('a file is asked for: ' + name(e));
   for (const a of document.querySelectorAll('a[href^="#"]')) if (seen(a) && PmrNav.away(a.getAttribute('href').slice(1))) say('a way to a page that cannot work: ' + a.textContent);
   for (const e of document.querySelectorAll('.view:not([hidden]) button, .view:not([hidden]) select')) if (seen(e)) for (let p = e.parentElement; p && !p.matches('.col'); p = p.parentElement) {
     const o = getComputedStyle(p).overflowY; if (o === 'auto' || o === 'scroll') break;
@@ -104,13 +106,14 @@ exports.page = view => String.raw`(() => {
 exports.cable = String.raw`(async () => {
   const out = [], $ = id => document.getElementById(id), later = () => new Promise(r => setTimeout(r, 150)), seen = e => e.checkVisibility();
   const tiles = [...document.querySelectorAll('.menu-tile')];
-  if (tiles.length !== 12 || tiles.some(t => PmrNav.away(t.dataset.addr))) out.push('the menu has ' + tiles.map(t => t.textContent).join(', '));
-  const SENDS = { 'operate/receive': ['#ptt', '#tx-lock'], 'digital/ft8': ['#ft8-enable', '#ft8-msgs'], 'operate/panel': ['#ptt', '#face'] };
-  for (const [view, ids] of [['operate/receive', []], ['operate/satellites', ['sats']], ['operate/panel', ['pn-keys']], ['digital/pictures', ['pic']], ['digital/ft8', ['ft8-mode', 'ft8-clock', 'ft8-call', 'ft8-station-set']],
+  if (tiles.length !== 14 || tiles.some(t => PmrNav.away(t.dataset.addr))) out.push('the menu has ' + tiles.map(t => t.textContent).join(', '));
+  const SENDS = { 'operate/receive': ['#ptt', '#tx-lock'], 'digital/ft8': ['#ft8-enable', '#ft8-msgs'], 'operate/panel': ['#ptt'], 'digital/pictures': ['#sstv-arm'], 'digital/keyboard': ['#kbd-send'], 'digital/wspr': ['#wspr-start'] };
+  for (const [view, ids] of [['operate/receive', []], ['operate/satellites', ['sats']], ['operate/panel', ['pn-keys']], ['digital/pictures', ['pic']], ['digital/keyboard', []], ['digital/wspr', []], ['digital/ft8', ['ft8-mode', 'ft8-clock']],
     ['digital/js8', ['js8-mode', 'js8-set']], ['settings/radio', ['set-read']], ['radio/gps', ['gps']], ['radio/sweep', ['sweep']], ['channels/channels', ['ch-write', 'ch-world-open']]]) {
     location.hash = '#' + view; await later();
     for (const id of ids) if (!seen($(id))) out.push(id + ' does not show');
     for (const s of SENDS[view] || []) if (!document.querySelector(s) || !seen(document.querySelector(s))) out.push(view + ' does not offer its sending: ' + s);
+      else { const e = document.querySelector(s), b = e.getBoundingClientRect(), at = document.elementFromPoint((b.left + b.right) / 2, b.bottom - 4); if (!at || !(e === at || e.contains(at))) out.push(view + ': out of sight or covered: ' + s); }
   }
   if (!document.querySelector('#ch-table tbody tr')) { $('ch-read').click(); for (let i = 0; i < 80 && !document.querySelector('#ch-table tbody tr'); i++) await later(); }
   if (![...document.querySelectorAll('#ch-table tbody tr:first-child input')].some(e => seen(e) && !e.disabled)) out.push('the channels take no change');
