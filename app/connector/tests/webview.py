@@ -213,7 +213,7 @@ def save(key, name):
     end = time.monotonic() + 8
     while not saved and time.monotonic() < end:
         turn(0.1)
-    return (files / name).read_text() if name in saved else print("  (saved:", saved, ")")
+    return (files / name).read_bytes().decode() if name in saved else print("  (saved:", saved, ")")
 
 
 def pick(field, path):

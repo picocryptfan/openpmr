@@ -227,7 +227,11 @@ impl Fake {
                 a.extend_from_slice(&(1u32 << 28 | 1 << 31).to_le_bytes());
                 a.extend_from_slice(&[0, name.len() as u8]);
                 a.extend_from_slice(name.as_bytes());
-                (vec![(t::HELLO_ACK, a)], false)
+                let mut said = vec![(t::HELLO_ACK, a)];
+                if self.updater {
+                    said.push(self.status(&self.sha.clone())); // the writer says it unasked (fwprog.c, on_hello)
+                }
+                (said, false)
             }
             t::CONTROL => (vec![(t::ACCESS, vec![CONTROL, 0])], false),
             t::UPDATE_GET if p.len() == 4 => {
@@ -318,7 +322,7 @@ impl Write for End2 {
         for f in self.dec.feed(b, Instant::now()) {
             let (said, dead) = self.radio.lock().unwrap().take(&f);
             for (ty, p) in said {
-                self.out.extend(frame(ty, 0, &p));
+                self.out.extend(frame(ty, f.seq, &p));
             }
             self.dead |= dead;
         }
@@ -329,7 +333,7 @@ impl Write for End2 {
 
 fn fast() -> Times {
     let m = Duration::from_millis;
-    Times { answer: m(60), ack: m(60), confirm: m(200), back: m(1500), alone: m(3000), alone_gone: m(200) }
+    Times { answer: m(60), ack: m(60), confirm: m(200), back: m(1500), alone: m(3000), alone_gone: m(200), quiet: m(0) }
 }
 /// One start of the writer at that radio. `there`: the port can be opened; `at`: called with each step.
 fn write(r: &Arc<Mutex<Fake>>, d: &Path, fresh: Option<(Job, Vec<u8>)>, flags: &Flags, known: &[Known], there: impl Fn() -> bool, at: impl FnMut(Step)) -> End {
@@ -407,6 +411,18 @@ fn a_refusal_and_a_leaving_before_it_began_change_nothing() {
     let end = write(&r, &d, Some((job(&b), b.clone())), &flags, &[], || true, |_| {});
     assert!(matches!(end, End::Refused(_)));
     assert_eq!(r.lock().unwrap().begins, 0);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_radio_whose_last_update_failed_is_written_again() {
+    let d = folder("again");
+    let b = image(64_000);
+    let r = Arc::new(Mutex::new(Fake { updater: true, state: st::FAILED, ..Fake::new() }));
+    let end = write(&r, &d, Some((job(&b), b.clone())), &Flags::default(), &[], || true, |_| {});
+    assert_eq!(end, done());
+    assert!(whole(&r, &b));
+    assert_eq!(r.lock().unwrap().begins, 1);
     let _ = fs::remove_dir_all(&d);
 }
 

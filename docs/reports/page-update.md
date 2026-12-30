@@ -1,6 +1,6 @@
 # The radio's firmware, updated from our page inside Dashboard (29 Dec 2026)
 
-Briefs: page-full-5, then page-full-6 (stopped at its context budget, with the proof written and not run: see Next). Design: `page-full.md`, "The update: the connector writes, not the page". No radio and no Dashboard was used.
+Briefs: page-full-5, then page-full-6 (the proof written, not run), then page-full-7 (the proof run, and what it found mended). Design: `page-full.md`, "The update: the connector writes, not the page". No radio and no Dashboard was used.
 
 ## Built
 - **The writer**, `app/link/src/update.rs`: checks the image, keeps it with a note, writes it over a port of its own, checks the radio after the restart. Tests with a made-up radio in `update_tests.rs`.
@@ -36,12 +36,21 @@ Briefs: page-full-5, then page-full-6 (stopped at its context budget, with the p
 - `tools/usbctl/test_usbctl.py` and `web/test/dash-page.test.js` also have made-up radios that say 1. Not changed.
 - The connector never said anything about a radio that is in its own writer: it now says that the radio waits for a firmware.
 
+## Found by running it (page-full-7)
+- **Mended in the connector, `529ced4cf`:** after an update that failed in the radio's writer, writing again ended at once with the old failure. The writer says its state unasked at a HELLO, and that was read as the answer to the new start. Now the answer is the one with the question's number. New test: `a_radio_whose_last_update_failed_is_written_again`.
+- **Mended in the connector, `0827a3766`:** at a normal restart of the radio, Dashboard could read that the cable is out or that the OpenPMR app holds the port. Now that is said after 5 s out of reach.
+- **Mended in the simulated radio, `81db7c61e`:** it had UPDATE_GET as 0xBC, which is UPDATE_END. The right number is 0xBF; the connector had it right, and so has `page-send`. This report's Next had the wrong one too.
+- **Mended in the cases, `81db7c61e` and `f22d7ee32`:** the finger was never lifted between two starts, and a row could read an older row's ending.
+- **Mended in the web tests, `457dc7e79`:** the made-up windows of `serial-update.test.js` (5 failures) and `ask.test.js` (6) had no `link.js`, which `update-ui.js` reads since `fc5711ff2`.
+- **The channels CSV (`webview.py`, six rows), `ec33e6522`:** two causes. The test read the file with CRLF turned into LF. And the page counted every row of its own CSV as changed: a row says "no DCS" where this radio lists no DCS, and it can't hold the radio's own bytes. On a radio every row would have been written again. Now a row that says the same is no change (`overStored` in `channels.js`), with a test.
+- `mut6.py` would have tested the wrong code: its files had the commit's time, so cargo could keep the build of the copy before. `mut7.py` beside it gives them new times.
+
 ## Tests
-- The writer, on the sources of `0ac8049f9`: 11 passed, 0 failed (`cargo test -p openpmr-link update::`), against a made-up radio in Rust: a cut link, a refused chunk, a lost UPDATE_END, a next start, a refusal, a leaving before the start, a stock firmware that must hear nothing.
-- The connector, on the sources committed as `6e87678aa`: builds without a warning. `run.py --only` for `page_` 90 right, `rules` 30 right, `dash_tunes` 28 right, 0 failed. They show that what was there still works. **No test has written a firmware through the connector yet:** `firmware.rs`, `run_out` and the change to `ends` are built and not run.
-- page-full-6: `web/test/dash-update.test.js` 6 passed, 0 failed, with a made-up connector. `writer.c` compiles without a warning and loads. **Not run:** the three new cases of `run.py` (they may have mistakes of their own), and the connector with model 6 isn't built: the build waited for a merge check until the job's budget was used.
-- Not run: the link's other 222 tests (`road.rs` was touched: `open_port` came out of `cable`), `needs.rs`, `run.py` whole, broken copies of the guards, anything on the page.
-- `tools/capped.sh` hands on PATH and HOME alone, so a CARGO_TARGET_DIR set before it is lost and cargo builds in `app/target`. A first run of `run.py` took an old program for that reason, and its 7 failures in `dash_tunes` and others were the old program's. Ask the program for its `--version` first.
+- `run.py --only`, connector and tests of `0827a3766`: `firm_writes` 24 right, 0 failed; `firm_refused` 23 right, 0 failed; `firm_deaths` 45 right, 1 failed: the second write after a failure, mended since in `529ced4cf` and **not run again yet**.
+- The link's `update::` tests on `0827a3766`: 11 passed. The twelfth, and the code of `529ced4cf`, are **not built yet**.
+- Web tests, one file at a time, on the sources of `457dc7e79`: serial-update 58, ask 14, channels 16, settings 31, watts 12, dash-page 9, dash-update 6, dash-files 5, chan-steps 5, reconnect-dfu-guards 5; 0 failed.
+- `tools/capped.sh` hands on PATH and HOME alone: a CARGO_TARGET_DIR goes behind it, with `env`. Ask the program for its `--version` before a run.
+- Not run: `webview.py` with the mends, the link's other tests, `needs.rs`, `run.py` whole, the 16 broken copies.
 
 ## Not known
 - How long the system waits at a logout before it ends the connector for good.
@@ -52,16 +61,17 @@ Briefs: page-full-5, then page-full-6 (stopped at its context budget, with the p
 2. `firm_write`: the order of its checks, and what can change between them and the first UPDATE_BEGIN.
 3. `Writer::drive` with a kept update: can it begin at a radio whose firmware runs?
 4. `run_out` and `ends`: can the connector be kept alive, or be ended with the radio half written?
+5. `Line::answer` (new in page-full-7): the start and the last check take only the answer with their own number. Can an older or unasked word still pass for it?
 
 ## For the run on a radio (ST-Link wired, by the coordinator)
 1. An update by the cable, then the same with the cable pulled at about a third, then with the connector killed.
 2. The port's name and serial number while the radio's writer runs.
 3. The stock firmware and back by the stick last, with the backup at hand.
+4. How long the radio is out of reach at each of its two restarts: up to 5 s is not told as a cable that is out (`Times::quiet`).
 
 ## Next
-1. **Build and run the proof.** In `app/`: `cargo build -p openpmr-connector` and `cargo test -p openpmr-link --no-run`, with a CARGO_TARGET_DIR of its own set inside `capped.sh` (`env ...`), then `run.py CONNECTOR HOME-TEST --only firm`. Mend what it shows, in the tests or in `firmware.rs`.
-2. **Broken copies of the guards:** 16 of them are listed in `~/.cache/tmp/page-mend/mut6.py` on the owner's computer, never run. It wants the link's test program at `~/.cache/tmp/page-mend/p6/home-test` and works on the last commit.
-3. **Open the page's way, once `page-send` is merged** (its job has the rules, so nothing was touched here). In `page.rs`: `near_rule` lets FLASH_READ (0xBD) and UPDATE_GET (0xBC) by, as reads and on the cable alone; `SHUT` loses bits 28 and 31; UPDATE_BEGIN, UPDATE_CHUNK and UPDATE_END stay refused. `READ` in `run.py`, and the bits that `page_whole` checks, change with it. In the page: the Update page and "Back to the stock firmware" show inside Dashboard only with `PageTransport.writes`. Then the backup and the whole way are to be tried in `webview.py`.
-4. Not in any test yet: a wrong piece on the cable (only in the writer's own tests), another program at the port, and the way back to the stock firmware through the connector, which needs the user's own file.
-5. The link's whole tests, `needs.rs`, `run.py` whole, `web/test/serial-update.test.js` and `dash-page.test.js`.
-6. A line each in the manual and the changelog, once the page shows it.
+1. **When the computer is free for heavy runs:** `~/.cache/tmp/page-mend/after.sh` builds, runs the three `firm_` cases, `webview.py`, the link's whole tests and `needs.rs`. Then `mut7.py build` and `mut7.py rows` (the 16 broken copies), and `run.py` whole.
+2. **Open the page's way**, on `page-send`, which already lets FLASH_READ (0xBD) and UPDATE_GET (0xBF) by. In the page, the Update page and "Back to the stock firmware" are still hidden inside Dashboard (`AWAY_NEAR` in `nav.js`): they show only with `PageTransport.writes`. Then try the backup and the whole way in `webview.py`.
+3. With that, and not before, the manual ("Inside Dashboard", which says the update doesn't work there) and the changelog. For both: "With the radio on this computer's cable, Update writes the radio's firmware from the page. Leave the radio on until it says it's done: it goes on if you close the page or Dashboard, and carries on by itself when the cable is back."
+4. Not in any test: a wrong piece on the cable (only in the writer's own tests), another program at the port, and the way back to the stock firmware through the connector, which needs the user's own file.
+5. The layout check's old list (`#ch-restore`) is left to `page-send`.

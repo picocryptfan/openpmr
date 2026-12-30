@@ -96,7 +96,7 @@ The lists and their sources are in [world-channels.md](../world-channels.md). Te
 
 ## Channels from a file
 
-Import on the Channels page reads a CSV saved by this app or by CHIRP into the table. Nothing goes to the radio until you write it.
+Import on the Channels page reads a CSV saved by this app or by CHIRP into the table. Nothing goes to the radio until you write it. A row that says what the radio already holds isn't a change, so only the rows you edited are written.
 
 The PMR-171 doesn't keep everything such a file can hold. A DCS code and a tuning step aren't written with a channel. Power is kept in watts up to 20 W or as a step, but not as another model's power level. After the import the page says what will be left out and for how many channels, and the list you check before writing says it beside each channel. Tested on a computer.
 

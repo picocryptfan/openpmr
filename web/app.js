@@ -1169,7 +1169,7 @@
     ch.import.value = '';
     if (!file) return;
     const rows = C.parseCsv(await file.text(), chInfo, state), good = rows.filter(r => r.chan), bad = rows.filter(r => r.error);
-    for (const r of good) chWork[r.chan.index] = r.chan;
+    for (const r of good) chWork[r.chan.index] = C.overStored(r.chan, chStored[r.chan.index]);
     chErrors(bad.map(r => 'Line ' + r.line + ': ' + r.error));
     chShow();
     chSay('Put ' + good.length + ' of ' + rows.length + ' rows in the table' + (bad.length ? '; the rows that failed are listed with the reason' : '')

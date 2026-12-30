@@ -1559,6 +1559,7 @@ class Update:
         self.start(open_, words, **settings)
 
     def start(self, open_=True, words=(), **settings):
+        self.at = time.monotonic()
         self.c = self.r.talk(words=words, port=str(self.f.link), **settings)
         self.p = Page(self.c)
         if open_:
@@ -1571,6 +1572,7 @@ class Update:
     def hand(self, image, finger=True, leave_out=False, of=None, **says):
         """The image as the page hands it over, then its start: the first refusal, or None once it began."""
         sha, t0 = hashlib.sha256(of or image).hexdigest(), time.monotonic()
+        self.at = t0
         no = lambda: next((w["update"]["why"] for w in self.p.words(t0) if w.get("update", {}).get("end") == "refused"), None)
         self.word({"image": {"size": len(image), "sha256": sha, "model": 6, "release": "new", "stock": False, "erase": False, **says}})
         pieces = [image[i:i + 30_000] for i in range(0, len(image), 30_000)]
@@ -1579,6 +1581,7 @@ class Update:
             if not soon(lambda: no() or any(w.get("piece") == n for w in self.p.words(t0)), 5) or no():
                 return no() or "no answer to a piece"
         self.word({"write": sha}, finger)
+        self.c.say(type="page", press=self.p.press, down=False)     # and the finger is lifted
         soon(lambda: no() or any(w.get("update", {}).get("step") for w in self.p.words(t0)), 5)
         return no()
 
@@ -1596,9 +1599,9 @@ class Update:
         self.r.radio.todo += [what, done.set]
         done.wait(5)
 
-    def over(self, seconds=60, since=0.0):
-        """How it ended, as the page and Dashboard hear it."""
-        m = self.c.wait(lambda m: m["type"] == "note" and "radio" in m["text"].lower(), seconds, since)
+    def over(self, seconds=60):
+        """How the last one ended, as the page and Dashboard hear it."""
+        m = self.c.wait(lambda m: m["type"] == "note" and "radio" in m["text"].lower(), seconds, self.at)
         return m["text"] if m else None
 
     def whole(self, image=NEW):
@@ -1631,7 +1634,7 @@ def firm_writes(a):
             r.ok(max(u.f.erased) == 1, f"no sector was erased twice: {list(u.f.erased)}")
             steps = [w["update"].get("step") or w["update"]["end"] for w in u.p.words(t0) if "update" in w]
             order = [s for i, s in enumerate(steps) if not i or steps[i - 1] != s]
-            r.ok([s for s in order if s in ("confirm", "write", "done")] == ["confirm", "write", "done"] and "refused" not in order, f"the page heard: {', '.join(order)}")
+            r.ok([s for s in order if s in ("confirm", "write", "done")] == ["confirm", "write", "done"] and not {"refused", "gone"} & set(order), f"the page heard: {', '.join(order)}")
             with u.c.cond:
                 busy = [m for t, m in u.c.got if m["type"] == "busy" and t > t0]
             r.ok(any(b["on"] and not b["interrupt"] and b.get("part") for b in busy) and busy[-1]["on"] is False, "Dashboard heard that it must not be cut off, how far it is, and its end")
@@ -1672,7 +1675,7 @@ def firm_refused(a):
             t0 = time.monotonic()
             no = u.hand(**args)
             if no is None:                      # it began: the radio itself says no
-                no = u.over(20, t0) or ""
+                no = u.over(20) or ""
                 r.ok(bool(u.c.radio(since=t0 + 0.1)) and bool(u.p.open()), "the radio is there again")
             after()
             time.sleep(0.3)
@@ -1747,7 +1750,7 @@ def firm_deaths(a):
         t0 = time.monotonic()
         u.cut(lambda: u.do(r.radio.pull))
         m = u.c.wait(lambda m: m["type"] == "busy" and m["on"] and "waits for the rest" in m["why"], 12, t0)
-        r.ok(bool(m) and m["interrupt"] and "Leave the radio on" in m["why"], f"it says so: {m and m['why']}")
+        r.ok(bool(m) and m["interrupt"] and "The radio's cable is out" in m["why"] and "Leave the radio on" in m["why"], f"it says so: {m and m['why']}")
         u.do(lambda: r.radio.pull(False))
         r.ok(u.over() == "The radio runs new-2." and u.whole() and max(u.f.erased) == 1, "the cable in again: it carries on by itself, from where it was")
     with row("the cable comes out, and Dashboard goes") as r:
@@ -1791,8 +1794,7 @@ def firm_deaths(a):
         m = u.c.wait(lambda m: m["type"] == "radio" and m["name"] is None and "flash" in (m.get("why") or ""), 15)
         r.ok(bool(m) and u.f.erased[3] <= 6, f"and goes on saying it; the flash isn't worn ({u.f.erased[3]} tries)")
         u.f.bad.value = -1
-        t0 = time.monotonic()
-        r.ok(u.hand(NEW) is None and u.over(60, t0) == "The radio runs new-2." and u.whole(), "written again from the page, it is right")
+        r.ok(u.hand(NEW) is None and u.over() == "The radio runs new-2." and u.whole(), "written again from the page, it is right")
 
 
 CASES = [firm_writes, firm_refused, firm_deaths, page, page_whole, page_rules, page_stops, page_taps, page_held, line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]

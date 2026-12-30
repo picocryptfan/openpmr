@@ -81,6 +81,7 @@ async function updatePage(o) {
   }
   const store = { persistent: true, all: async () => [] };
   const w = rig.window = { pmrAsk: a.ask, Oproto: O,
+    OprotoLink: L,
     PmrSerial: Object.assign({}, real.S, { SerialUpdate, pathFor: () => 'serial', stockAsk: (i, erase) => 'STOCK? erase ' + erase }),
     PmrImage: Object.assign({}, real.I, { openStore: async () => store, modelCheck: () => ({ no: '', ask: o.model || '' }), storeAsk: () => o.older || '', past9: () => false,
       checkFile: b => ({ ok: true, padded: b, info: { size: b.length, lastSector: 1 }, errs: [] }) }),
