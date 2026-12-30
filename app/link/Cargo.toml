@@ -18,6 +18,11 @@ tungstenite = { version = "0.24", default-features = false, features = ["handsha
 spake2 = "0.4"
 socket2 = "0.6"
 opus = "0.4" # Opus itself comes with it, in C: the build needs cmake and a C compiler, no library on the system
+# The direct line from away (src/far/, switched off): QUIC, and BitTorrent's public lookup network
+quinn = { version = "0.11", default-features = false, features = ["rustls-ring", "runtime-tokio"] }
+mainline = { version = "8", default-features = false, features = ["async"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros"] }
+futures-core = "0.3" # how the lookup library hands over what it finds
 
 # What a network card is, for near.rs
 [target.'cfg(target_os = "linux")'.dependencies]

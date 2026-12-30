@@ -133,6 +133,17 @@ int main(void)
         CHECK(kiss_port_wants(&k, kf, 5, 0) && kiss_port_wants(&k, k5, 5, 0) && kiss_port_wants(&k, rd, 4, 0),
               "other C0 packets: KISS's");
     }
+    /* link-clock-2: a now read before the last byte's stamp is still inside the frame, on both sides of the wrap */
+    {
+        static const uint32_t at[] = { 5000u, 0u, 0xFFFFFFFFu, 0x80000000u };
+        for (size_t i = 0; i < sizeof at / sizeof *at; i++) {
+            struct kiss_port k; kiss_port_init(&k);
+            (void)kiss_port_take(&k, false, KISS_FEND, at[i], got_kiss, NULL);
+            CHECK(kiss_port_busy(&k, at[i]) && kiss_port_busy(&k, at[i] - 1u) && kiss_port_busy(&k, at[i] + KISS_PORT_IDLE_MS - 1u),
+                  "in the frame (%lx)", (unsigned long)at[i]);
+            CHECK(!kiss_port_busy(&k, at[i] + KISS_PORT_IDLE_MS) && !kiss_port_busy(&k, at[i] + 0x80000000u), "idle (%lx)", (unsigned long)at[i]);
+        }
+    }
     printf("test_kissport: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

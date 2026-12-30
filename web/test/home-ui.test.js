@@ -48,6 +48,44 @@ test('a line that breaks is found again; one ended at home says why and is not',
   assert.ok(R.findable(home) && R.same(home, { ...home }) && !R.same(home, { home: 'Cabin', vid: 'home', pid: 'Cabin' }) && !R.same(home, USB));
   assert.match(R.dropText(home, true), /at home/);
 });
+test('while the radio at home is looked for from away the page says so, and a stop reaches the app at once', async () => {
+  let no;
+  const calls = [], b = { Channel: class {}, invoke: (cmd, args) => { calls.push([cmd, args]); return cmd === 'home_open' ? new Promise((_, r) => { no = r; }) : Promise.resolve(); } };
+  const t = new NativeTransport({ home: 'House', vid: 'home', pid: 'House' }, 115200, b), said = [];
+  t.onLooks = w => said.push(w);
+  const opened = t.open();
+  assert.equal(calls[0][1].byHand, true);
+  calls[0][1].events.onmessage({ kind: 'looks', why: 'Looking.' });
+  assert.deepEqual(said, ['Looking.']);
+  t.halt();
+  assert.deepEqual(calls.at(-1), ['home_stop', {}]);
+  await t.close();
+  assert.equal(calls.filter(c => c[0] === 'home_stop').length, 2);
+  calls[0][1].events.onmessage({ kind: 'looks', why: 'Late.' });
+  assert.equal(said.length, 1);
+  no({ why: 'Stopped.', again: false });
+  await assert.rejects(opened, e => e.closed && e.over);
+  // once the line is there it ends as ever, and a cable has nothing to stop
+  const open = new NativeTransport({ home: 'House', vid: 'home', pid: 'House' }, 115200, { Channel: class {}, invoke: async (cmd, a) => { calls.push([cmd, a]); return 7; } });
+  open.quiet = true;
+  await open.open();
+  assert.equal(calls.at(-1)[1].byHand, false);
+  await open.close();
+  assert.equal(calls.at(-1)[0], 'hub_close');
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '../app.js'), 'utf8');
+  assert.match(app, /const stopAuto = [^;]*;\s*if \(session && session\.t\.far\) session\.t\.halt\(\);/, 'Disconnect during a try of its own');
+  assert.match(app, /transport\.onLooks = /);
+});
+test('a pairing that could not be saved for connecting from away says so', async () => {
+  const el = () => ({ value: '', textContent: '', append() {}, replaceChildren() {}, setAttribute() {}, addEventListener() {} });
+  const els = {}, get = id => (els[id] = els[id] || el());
+  const ui = H.setup({ getElementById: get, createElement: el }, { invoke: cmd => Promise.resolve(cmd === 'home_pair' ? { homes: ['House'], note: 'Paired, for the home network only.' } : []) }, () => null);
+  Object.assign(get('home-name'), { value: 'House' });
+  Object.assign(get('home-address'), { value: '192.168.1.20' });
+  get('home-code').value = '12345678';
+  await ui.add();
+  assert.equal(get('home-text').textContent, 'Paired, for the home network only.');
+});
 test('a radio at home is tried again after 3, 5, 10, 30, then every 60 s, until the home end says no more', async () => {
   const R = require('../relink.js');
   const run = async (o, had) => {

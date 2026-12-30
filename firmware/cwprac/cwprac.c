@@ -35,8 +35,54 @@ static void start(struct cwprac *k, uint8_t el, uint32_t now)
 
 static bool due(uint32_t now, uint32_t t) { return (int32_t)(now - t) >= 0; }
 
+/* The bug, as the transmit keyer has it (cw_gen.c, CW_HAND): a dah pressed inside a dit or its space waits for the space's
+ * end and sounds as long as it was held. */
+static bool bug_step(struct cwprac *k, bool dit, bool dah, uint32_t now)
+{
+    const uint32_t dt = now - k->was;
+    k->was = now;
+    const int i = k->hand[0].up;
+    if (!k->hand[i].up) {
+        if (k->hand[i].on)
+            k->hand[i].ms += dt;
+        if (dah)
+            k->hand[i].on = true;
+        else if (k->hand[i].on)
+            k->hand[i].up = true;
+    }
+    if (dit && (k->phase == PH_SPACE || (k->phase == PH_MARK && k->el == EL_DAH && k->hand[0].up)))
+        k->dit_mem = true;
+    if (k->phase == PH_MARK && k->el == EL_DAH) {
+        k->sent += dt;
+        if (k->hand[0].up && k->sent >= k->hand[0].ms) {
+            k->hand[0] = k->hand[1];
+            k->hand[1].on = k->hand[1].up = false;
+            k->hand[1].ms = 0;
+            k->phase = PH_SPACE;
+            k->t_end = now + k->dit_ms;
+        }
+    } else if (k->phase == PH_MARK && due(now, k->t_end)) {
+        k->phase = PH_SPACE;
+        k->t_end = now + k->dit_ms;
+    }
+    if (k->phase == PH_SPACE && due(now, k->t_end))
+        k->phase = PH_IDLE;
+    if (k->phase == PH_IDLE) {
+        if (k->hand[0].on) {
+            k->phase = PH_MARK;
+            k->el = EL_DAH;
+            k->sent = 0;
+        } else if (dit || k->dit_mem)
+            start(k, EL_DIT, now);
+        k->dit_mem = false;
+    }
+    return k->phase == PH_MARK;
+}
+
 bool cwprac_step(struct cwprac *k, bool dit, bool dah, uint32_t now_ms)
 {
+    if (k->mode == CWPRAC_BUG)
+        return bug_step(k, dit, dah, now_ms);
     if (k->mode == CWPRAC_STRAIGHT) {
         k->phase = dah ? PH_MARK : PH_IDLE;
         return dah;

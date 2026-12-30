@@ -54,6 +54,10 @@ static int waiting;    /* review-260f 6: a request waiting for its apply; Pmr171
 static __attribute__((unused)) int Pmr171ChanUi_KeyUpWait(void) { return scanning || waiting; }
 static const char *over;   /* fix-364c: tune_over's text, the tune step over the user's Watt protection */
 static const char *tune_over(uint32_t hz) { (void)hz; return over; }
+#include "tunestage.h"
+static _Bool sg_known(uint32_t hz) { (void)hz; return 0; }      /* tune-wire: no raw-count curve in this world */
+static tsg_end_t sg_why(void) { return TSG_END_NONE; }
+static const char *sg_no(tsg_end_t e) { (void)e; return NULL; }
 static const char *wait_note;   /* join-5: tune_held's text, the power held under the tune's step */
 static const char *tune_held(uint32_t hz) { (void)hz; return wait_note; }
 #include START
@@ -62,7 +66,7 @@ static const char *tune_held(uint32_t hz) { (void)hz; return wait_note; }
 static struct { uint8_t txrx_mode; _Bool ptt_req; _Bool tune; uint8_t vswr_protection_threshold; uint32_t sysclock;
                 uint8_t power_level; uint8_t dmod_mode; uint8_t tx_audio_source; } ts;   /* power_level: the txprotect glue's lowest_step (fix-134-1) */
 static uint32_t Pmr171Meters_Supply10mv(void) { return 1380u; }
-static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70;
+static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70, pmr171_pa_throttle = 50;
 static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, fwd_x1_last = 0.04f, pmr171_watt_w = 0.3f;
 static _Bool carr_due, carr_none, carr_rev;   /* tx-guards */
 static int Pmr171TxCarrier_VuLow(void) { return 0; }   /* vu-join: V/UHF only */
@@ -128,7 +132,8 @@ static void fresh(void)
 static int fm_hi_at(void *ctx, uint32_t hz) { (void)ctx; return hz >= 28000000u; }
 
 /* tune-fix: Pmr171TxProtect_Tick's opening, cut from the glue (HEAD), then its inputs (IN), as one tick.
- * The main loop's 10 ms block takes ms before the tuner's tick, whose key-up waits 150 ms (TXC_WAIT_MS)
+ * The main loop's 10 ms block takes ms before the tuner's tick, whose key-up may hold it: 150 ms here,
+ * the carrier's wait until stock-gaps, the worst it has been,
  * inside RadioManagement_SwitchTxRx; the clock is read after that. */
 #define TRX_MODE_TX 1
 static txpr_t gp;

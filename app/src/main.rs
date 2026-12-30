@@ -6,7 +6,7 @@ mod commands;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod stick;
 
-use openpmr_link::{hub, remote, rigctld, road, serial};
+use openpmr_link::{hub, reach, remote, rigctld, road, serial};
 use tauri::Manager;
 
 /// A file of the firmware built into the app (`firmware/` beside the page), from the app's embedded files. The page
@@ -125,12 +125,14 @@ fn main() {
         // a reload ends the old page's link; a change of the address after the # is not a load
         .on_page_load(|webview, load| {
             if load.event() == tauri::webview::PageLoadEvent::Started {
+                webview.state::<commands::Reach>().end();
                 if let Some(h) = webview.state::<hub::Hubs>().page_loads() {
                     std::thread::spawn(move || h.close()); // it writes to the port: not on the window's own thread
                 }
             }
         })
         .manage(remote::Remotes::default())
+        .manage(commands::Reach::default())
         .setup(|app| {
             commands::at_start(app.handle());
             Ok(())
@@ -148,12 +150,16 @@ fn main() {
             commands::remote_level,
             commands::remote_let,
             commands::remote_remove,
+            commands::remote_away,
+            commands::remote_round,
+            commands::remote_stay,
             commands::remote_cut,
             commands::remote_stop_seen,
             commands::home_list,
             commands::home_pair,
             commands::home_forget,
             commands::home_open,
+            commands::home_stop,
             commands::rigctld_start,
             commands::rigctld_stop,
             commands::rigctld_reply,
@@ -167,6 +173,7 @@ fn main() {
         .expect("OpenPMR could not open its window")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                app.state::<commands::Reach>().end(); // nothing goes on calling
                 app.state::<remote::Remotes>().stop(); // each device hears that this computer is off, not a dead line
             }
         });

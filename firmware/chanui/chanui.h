@@ -87,6 +87,20 @@ struct chanui_vfo { uint32_t rx_hz, tx_hz; uint8_t mode, tx_tone, rx_tone; uint1
                     uint8_t watts; };   /* watts-power: byte 5 for watts, `power` the level under them; 0: the step */
 /* filter: UHSDR's filter path (0 the mode's); power: 0 as the VFO, 1 minimal .. 5 full; step: the VFO's
  * power step 1..30 on a radio in steps (stored as is), else 0 (the step stored is the level's). */
+/* stock-chan-gps (M16): the levels saved with a channel, the stock's eleven in its order (the record's 0x64-0x6E):
+ * the V3.7.2 recall loads them while its "Factory Reset" switch is at YES. No TX power among them. */
+enum chanui_lv { CUI_LV_RFG = 0, CUI_LV_THRESH, CUI_LV_SQL, CUI_LV_AGC, CUI_LV_AB, CUI_LV_VOL, CUI_LV_HVOL, CUI_LV_MIC,
+                 CUI_LV_COMP, CUI_LV_BASS, CUI_LV_TREBLE, CUI_LV_N };
+_Static_assert(CUI_LV_N == CHAN_LEVELS, "a record's levels");
+/* The levels in effect, from the glue, for a save: false (the weak one here) leaves the channel's as they are. */
+bool chanui_levels_now(int16_t lv[CUI_LV_N]);
+bool chanui_levels(uint16_t idx, int16_t lv[CUI_LV_N]);   /* a user's channel's own; false: none saved with it */
+/* A channel's levels are in effect (in), and what the radio had before them (own). */
+struct chanui_lv_own { bool in; int16_t own[CUI_LV_N]; };
+/* idx is applied now (CHANUI_ON_NONE: the VFO); on: the setting; now: the levels in effect. True: set `set`. The first
+ * channel with levels keeps `now` aside; a channel with none, the VFO or the setting off puts it back. A level changed
+ * while on a channel with none, or on the VFO, stays: nothing was put aside. */
+bool chanui_levels_next(struct chanui_lv_own *s, uint16_t idx, bool on, const int16_t now[CUI_LV_N], int16_t set[CUI_LV_N]);
 #define CHANUI_ON_NONE 0xFFFFu
 struct chanui_range { uint16_t lo, hi; };   /* channel indexes, both included */
 

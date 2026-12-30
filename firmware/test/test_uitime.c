@@ -13,6 +13,20 @@ int main(void)
     CHECK(!uitime_note_due(&n, 1010u) && !uitime_note_due(&n, 1999u));
     CHECK(uitime_note_due(&n, 2000u));               /* cleared at 1 s */
     CHECK(!uitime_note_due(&n, 2010u));              /* once only */
+    {   /* tune-wire: a tune's end words: 4 s, or a key, the dial or a key-up; no other note */
+        for (int why = 0; why < 7; why++) for (int words = 0; words < 2; words++) for (unsigned w = 0; w < 2u; w++) {
+            const uint32_t t0 = w ? 0xFFFFFC00u : 5000u, hold = words ? 4000u : 1000u;
+            uint32_t off = 0;
+            if (words) uitime_note_words(&n, t0, why == 6); else uitime_note_show(&n, t0, 1000u);
+            for (uint32_t t = 10u; t <= 5000u && !off; t += 10u) {
+                const _Bool key = (why == 1 && t == 500u) || (why == 2 && t == 200u), tx = (why == 3 && t >= 500u) || (why == 6 && t < 100u);
+                const uint32_t dial = why == 4 && t >= 500u ? 7100100u : why == 5 && t < 300u ? 7100750u : 7100000u;
+                uitime_note_pass(&n, t0 + t, key, tx, !(why == 5 && t < 300u), dial);   /* 5: the tune's CW shift, then the user's dial */
+                if (uitime_note_due(&n, t0 + t)) off = t;
+            }
+            CHECK(off == (words && (why == 1 || why == 3 || why == 4) ? 500u : hold));   /* 2: a key too early to be for it */
+        }
+    }
     uitime_note_show(&n, 3000u, 1000u);
     uitime_note_show(&n, 3500u, 1000u);              /* a second note restarts the hold */
     CHECK(!uitime_note_due(&n, 4000u) && uitime_note_due(&n, 4500u));

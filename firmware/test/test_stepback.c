@@ -73,6 +73,7 @@ static void Pmr171Expander_ApplyAnswer(void) { }
 static int Pmr171EepromCal_PowerSteps(void) { return 1; }
 static uint8_t Pmr171EepromCal_FreshW(uint16_t dw) { (void)dw; return 0; }
 static void Pmr171EepromCal_PwrTabMark(void) { }
+static void Pmr171EepromCal_UserCalMove(void) { }     /* the real one: test_usercal */
 static void Pmr171EepromCal_PwrStoreRead(void)
 {
 #ifdef SB_WATTS

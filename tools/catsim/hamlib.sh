@@ -180,8 +180,10 @@ if [ $levels = 1 ]; then
     row tuner-conf "on" "!LEVEL 21" -C tuner=on "\\get_conf" tuner
 fi
 # set_powerstat has no letter; rigctl takes its command byte 0x87
-row power-on "" "TX cmd 0C" $'\x87' 1
-row power-off "" "POWER_OFF" $'\x87' 0
+# 0x0C is the stock's sleep, never a power-off: 0 sleeps, 1 wakes, and the radio answers all through
+row power-off "" "SLEEP 1" $'\x87' 0
+row power-asleep "14074000" "TX cmd" F 14074000 f
+row power-on "" "SLEEP 0" $'\x87' 1
 
 kill "$SIMPID" 2> /dev/null; wait "$SIMPID" 2> /dev/null; trap - EXIT
 echo "hamlib $MODEL: $pass passed, $fail failed, of $n; $(grep -c 'answer differs' "$OUT/table.tsv") answers differ from the radio (evidence: $OUT)"

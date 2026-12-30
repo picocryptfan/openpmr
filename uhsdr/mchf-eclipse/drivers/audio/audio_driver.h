@@ -447,6 +447,9 @@ extern uint32_t fm_tone_burst_freq[FM_TONE_BURST_MAX+1];
 #define FM_TONE_BURST_OFF   0
 
 #define FM_TONE_BURST_DURATION  100         // duration, in 100ths of a second, of the tone burst
+#define PMR171_BURST_TIME_MIN   50          // the PMR-171's own setting for it (the stock's L-Time), same units
+#define PMR171_BURST_TIME_MAX   300
+extern uint16_t pmr171_burst_time;          // ui_configuration.c
 
 // FM RX
 #define FM_SQUELCH_MAX      20              // maximum setting for FM squelch
@@ -543,6 +546,8 @@ extern AudioDriverBuffer adb;
 typedef struct SnapCarrier
 {
     bool	snap;
+    uint8_t	n;		// spectrum passes read since the key
+    uint32_t	since;		// ts.sysclock at the key
 } SnapCarrier;
 
 extern SnapCarrier sc;

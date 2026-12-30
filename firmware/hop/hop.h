@@ -93,6 +93,16 @@ hop_err_t   hop_set_build(hop_set_t *set, const hop_settings_t *s, const uint32_
                           const rfp_variant_t *v, const txp_settings_t *txs, txp_mode_t mode,
                           uint32_t *bad_hz);
 
+/* stock-chan-gps (M11): the set from the stored channels mem_first to mem_last, in their order, hz_of giving each one's
+ * receive frequency (n from 1; 0 empty). For receive hopping, so the TX range is not looked at: hop_tx_dwell checks each
+ * hop once hops transmit. A refusal over one channel gives its number in *bad (0: no one channel's). */
+typedef uint32_t (*hop_mem_fn)(void *ctx, uint16_t n);
+hop_err_t   hop_mem_build(hop_set_t *set, const hop_settings_t *s, hop_mem_fn hz_of, void *ctx,
+                          const rfp_variant_t *v, txp_mode_t mode, uint16_t *bad);
+/* Why, in words for the screen, after "Off: ". */
+#define HOP_NOTE 34u
+void        hop_note(char out[HOP_NOTE], hop_err_t e, uint16_t bad);
+
 typedef struct {
     const hop_set_t *set;
     uint8_t  pattern;

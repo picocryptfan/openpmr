@@ -3,10 +3,12 @@
 use crate::hub::{Delivery, HubLink, Hubs, Level, Role};
 use crate::remote::{Own, Remotes, Status, PORT};
 use crate::rigctld::{page_reply, quiet_setting, start_error, Answer, Link, LinkErr, Rigctld, Server};
+use crate::reach;
 use crate::road::{self, later, never, Fault};
 use crate::serial::{list_radios, Event, Found};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::ipc::{Channel, InvokeResponseBody};
 
@@ -183,6 +185,26 @@ pub fn remote_remove(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, 
     remotes.remove(&d, &who)?;
     remotes.status(&d)
 }
+/// The tick "May connect from away", for one device, and the one that goes round a VPN on this computer.
+#[tauri::command(async)]
+pub fn remote_away(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, who: String, on: bool) -> Result<Status, String> {
+    let d = dir(&app)?;
+    remotes.away(&d, &who, on)?;
+    remotes.status(&d)
+}
+#[tauri::command(async)]
+pub fn remote_round(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, on: bool) -> Result<Status, String> {
+    let d = dir(&app)?;
+    remotes.go_round(&d, on)?;
+    remotes.status(&d)
+}
+/// "Stay reachable from away": hours, 0 for always.
+#[tauri::command(async)]
+pub fn remote_stay(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, hours: u32) -> Result<Status, String> {
+    let d = dir(&app)?;
+    remotes.stay(&d, hours)?;
+    remotes.status(&d)
+}
 #[tauri::command(async)]
 pub fn remote_cut(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>) -> Result<Status, String> {
     let d = dir(&app)?;
@@ -194,20 +216,27 @@ pub fn remote_cut(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>) -> 
 #[tauri::command(async)]
 pub fn home_list(app: tauri::AppHandle) -> Result<Vec<String>, String> { Ok(road::homes(&dir(&app)?)?.into_iter().map(|h| h.name).collect()) }
 
+/// The homes after a pairing, and what of it could not be kept, in words.
+#[derive(serde::Serialize)]
+pub struct Homes {
+    homes: Vec<String>,
+    note: String,
+}
+
 /// Pairs with the home computer at `address` by the code it shows, and keeps it as `name`. Without a code: the home of that
 /// name, paired already, is at `address` from now on.
 #[tauri::command(async)]
-pub fn home_pair(app: tauri::AppHandle, name: String, address: String, code: String) -> Result<Vec<String>, String> {
+pub fn home_pair(app: tauri::AppHandle, name: String, address: String, code: String) -> Result<Homes, String> {
     let d = dir(&app)?;
     let name = crate::remote::clean_name(&name);
     if code.is_empty() {
         road::move_home(&d, &name, &address)?;
-        return home_list(app);
+        return Ok(Homes { homes: home_list(app)?, note: String::new() });
     }
     let own = Own::load(Some(&d)).map_err(|e| e.to_string())?;
-    let (pin, _) = road::pair(&address, &code, &road::my_name(), &own).map_err(|f| f.why)?;
+    let (pin, _, note) = road::pair(&address, &code, &road::my_name(), &own, &d).map_err(|f| f.why)?;
     road::keep_home(&d, road::Home { name, address: address.trim().into(), pin, code: String::new() })?;
-    home_list(app)
+    Ok(Homes { homes: home_list(app)?, note: note.unwrap_or_default().into() })
 }
 #[tauri::command(async)]
 pub fn home_forget(app: tauri::AppHandle, name: String) -> Result<Vec<String>, String> {
@@ -215,13 +244,38 @@ pub fn home_forget(app: tauri::AppHandle, name: String) -> Result<Vec<String>, S
     home_list(app)
 }
 
-/// Opens the line to the home `name`, with a hub at this end and the page as its client, as `hub_open` does on a cable.
+/// The attempt to reach a radio at home that runs now, and the pace of those that follow each other by themselves.
+#[derive(Default)]
+pub struct Reach {
+    stop: Mutex<reach::Stop>,
+    pace: Arc<reach::Pace>,
+}
+impl Reach {
+    /// Ends it, and everything of it.
+    pub fn end(&self) { lock(&self.stop).store(true, Ordering::SeqCst); }
+    fn begin(&self) -> reach::Stop {
+        let mut g = lock(&self.stop);
+        g.store(true, Ordering::SeqCst);
+        *g = reach::Stop::default();
+        g.clone()
+    }
+}
+/// The person doesn't want to wait any longer.
+#[tauri::command]
+pub async fn home_stop(now: tauri::State<'_, Reach>) -> Result<(), String> {
+    now.end();
+    Ok(())
+}
+
+/// `by_hand`: a person pressed Connect. Opens the line to the home `name`, with a hub at this end and the page as its client, as `hub_open` does on a cable.
 /// An error says whether trying again by itself makes sense.
 #[tauri::command]
 pub async fn home_open(
     app: tauri::AppHandle,
     state: tauri::State<'_, Hubs>,
+    now: tauri::State<'_, Reach>,
     name: String,
+    by_hand: bool,
     data: Channel<InvokeResponseBody>,
     events: Channel<Event>,
 ) -> Result<u32, Fault> {
@@ -231,10 +285,18 @@ pub async fn home_open(
         h.close();
     }
     let d = dir(&app).map_err(never)?;
+    let (stop, pace, tells) = (now.begin(), now.pace.clone(), events.clone());
     let road = tauri::async_runtime::spawn_blocking(move || {
         let home = road::homes(&d).map_err(never)?.into_iter().find(|h| h.name == name).ok_or_else(|| never("This device isn't paired with that computer."))?;
         let own = Own::load(Some(&d)).map_err(|e| never(e.to_string()))?;
-        road::line(&home.address, &home.pin, &own)
+        if by_hand {
+            pace.anew();
+        }
+        pace.reach(&home, &own, &d, &stop, &|s| {
+            if let reach::Step::Away(_) = s {
+                let _ = tells.send(Event::Looks { why: reach::LOOKING.into() });
+            }
+        })
     })
     .await
     .map_err(|e| later(e.to_string()))??;

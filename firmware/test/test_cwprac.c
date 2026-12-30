@@ -31,6 +31,8 @@ static void squeeze(uint32_t t, bool *dit, bool *dah) { (void)t; *dit = true; *d
 static void tap_both(uint32_t t, bool *dit, bool *dah) { *dit = t < 20; *dah = t >= 10 && t < 20; }
 static void dit_then_dah(uint32_t t, bool *dit, bool *dah) { *dit = t < 400; *dah = t >= 30; }
 static void tap_dah(uint32_t t, bool *dit, bool *dah) { *dit = t < 20; *dah = t >= 30 && t < 40; }
+static void long_dah(uint32_t t, bool *dit, bool *dah) { *dit = false; *dah = t >= 10 && t < 510; }
+static void dah_in_dit(uint32_t t, bool *dit, bool *dah) { *dit = t < 20 || (t >= 300 && t < 310); *dah = t >= 30 && t < 280; }   /* 250 ms from 120 on; the dit tapped before 370 */
 
 int main(void)
 {
@@ -69,6 +71,13 @@ int main(void)
     /* Ultimate: the paddle pressed last repeats while both are held. */
     n = marks(CWPRAC_ULTIMATE, dit_then_dah, 599, m, 8);
     CHECK(n >= 2 && m[0] == 60 && m[1] == 180 && (n < 3 || m[2] == 180), "ultimate: %u marks", n);
+    /* The bug: dits by the keyer, a dah as long as it's held, whole after the dit it was pressed in. */
+    n = marks(CWPRAC_BUG, hold_dit, 599, m, 8);
+    CHECK(n == 5 && m[0] == 60 && m[4] == 60, "bug, dits: %u marks, first %u", n, m[0]);
+    n = marks(CWPRAC_BUG, long_dah, 999, m, 8);
+    CHECK(n == 1 && m[0] >= 499 && m[0] <= 501, "bug, a dah of 500: %u marks, %u", n, m[0]);
+    n = marks(CWPRAC_BUG, dah_in_dit, 999, m, 8);
+    CHECK(n == 3 && m[0] == 60 && m[1] >= 249 && m[1] <= 251 && m[2] == 60, "bug, a dah in a dit: %u marks, %u %u %u", n, m[0], m[1], m[2]);
     /* The straight key follows the dah line. */
     struct cwprac k;
     cwprac_init(&k, CWPRAC_STRAIGHT, 20);

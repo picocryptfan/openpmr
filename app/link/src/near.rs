@@ -77,6 +77,28 @@ pub fn reached(tcp: &TcpStream) -> bool {
     rule(&Sight { cards, gateways, card, peer, beside })
 }
 
+/// The network card that leads out of the home without any VPN: real, with a gateway in one of its own subnets. The
+/// first one the system lists; None when there is none, or when the system doesn't say.
+pub fn way_out() -> Option<u32> {
+    let (cards, gateways) = system::cards()?;
+    leads_out(&cards, &gateways)
+}
+fn leads_out(cards: &[Card], gateways: &[Ipv4Addr]) -> Option<u32> {
+    cards.iter().find(|c| c.real && c.nets.iter().any(|n| gateways.iter().any(|g| within(*g, n.0, n.1)))).map(|c| c.no)
+}
+/// Whether a VPN carries this computer's way out: `sent_from`, the address the system sends from, is on a card that isn't
+/// a real one, while a real one leads out of the home.
+pub fn vpn(sent_from: Option<IpAddr>) -> bool {
+    let (Some((cards, gateways)), Some(me)) = (system::cards(), sent_from) else { return false };
+    by_vpn(&cards, &gateways, me)
+}
+fn by_vpn(cards: &[Card], gateways: &[Ipv4Addr], me: IpAddr) -> bool {
+    let no = with(cards, me);
+    leads_out(cards, gateways).is_some() && cards.iter().any(|c| Some(c.no) == no && !c.real)
+}
+/// Everything this socket sends goes out by that card, whatever a VPN has put in front of it.
+pub fn keep_to(s: &std::net::UdpSocket, card: u32) -> std::io::Result<()> { system::keep_to(s, card) }
+
 /// The card that has the address `me`.
 fn with(cards: &[Card], me: IpAddr) -> Option<u32> {
     let me = v4(me)?;
@@ -159,6 +181,20 @@ mod system {
         table.lines().skip(1).filter_map(one).collect()
     }
 
+    /// SO_BINDTODEVICE, which an ordinary program may use since Linux 5.7.
+    pub fn keep_to(s: &std::net::UdpSocket, card: u32) -> std::io::Result<()> {
+        let mut name = [0 as libc::c_char; libc::IF_NAMESIZE];
+        // SAFETY: if_indextoname fills at most IF_NAMESIZE bytes, and setsockopt reads no more than that.
+        unsafe {
+            if libc::if_indextoname(card, name.as_mut_ptr()).is_null()
+                || libc::setsockopt(s.as_raw_fd(), libc::SOL_SOCKET, libc::SO_BINDTODEVICE, name.as_ptr().cast(), libc::IF_NAMESIZE as libc::socklen_t) != 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        Ok(())
+    }
+
     /// Whether the other end is a neighbour on a real card. Both ends of a TCP connection have had to find each other by
     /// then, so a device on the same network is always on the list; a list that can't be read or is empty says no.
     pub fn beside(peer: IpAddr, cards: &[Card]) -> bool {
@@ -226,7 +262,7 @@ mod system {
     use std::net::{IpAddr, Ipv4Addr, TcpStream};
     use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_SUCCESS};
     use windows_sys::Win32::NetworkManagement::IpHelper::*;
-    use windows_sys::Win32::Networking::WinSock::{NlnsProbe, AF_INET, IN_ADDR, IN_ADDR_0, SOCKADDR_IN, SOCKADDR_INET, SOCKET_ADDRESS};
+    use windows_sys::Win32::Networking::WinSock::{setsockopt, NlnsProbe, AF_INET, IN_ADDR, IN_ADDR_0, IPPROTO_IP, IP_UNICAST_IF, SOCKADDR_IN, SOCKADDR_INET, SOCKET, SOCKET_ADDRESS};
 
     /// SAFETY: `a` is one the system filled.
     unsafe fn ip(a: &SOCKET_ADDRESS) -> Option<Ipv4Addr> {
@@ -280,6 +316,15 @@ mod system {
             cards.push(Card { no: row.InterfaceIndex, real, nets });
         }
         (cards, gateways)
+    }
+
+    /// IP_UNICAST_IF: the card's number, in network byte order.
+    pub fn keep_to(s: &std::net::UdpSocket, card: u32) -> std::io::Result<()> {
+        use std::os::windows::io::AsRawSocket;
+        let no = card.to_be();
+        // SAFETY: it reads the four bytes of `no`.
+        let r = unsafe { setsockopt(s.as_raw_socket() as SOCKET, IPPROTO_IP, IP_UNICAST_IF, (&no as *const u32).cast(), 4) };
+        if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
     }
 
     /// Whether the other end is a neighbour on a real card, by the system's list: a hardware address that was found (the
@@ -344,6 +389,7 @@ mod system {
     use std::net::{IpAddr, Ipv4Addr, TcpStream};
     pub fn beside(_: IpAddr, _: &[Card]) -> bool { false }
     pub fn cards() -> Option<(Vec<Card>, Vec<Ipv4Addr>)> { None }
+    pub fn keep_to(_: &std::net::UdpSocket, _: u32) -> std::io::Result<()> { Err(std::io::ErrorKind::Unsupported.into()) }
     pub fn came_in_on(_: &TcpStream, _: &[Card]) -> Option<u32> { None }
 }
 

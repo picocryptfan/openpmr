@@ -4,7 +4,9 @@
   'use strict';
   const O = root.Oproto || require('./oproto.js');
   const T = O.T, K = O.DecKind;
-  const DECODER_LABEL = 'DECODER';   // its item id is the fork's menu number, found by label (O.menuItem)
+  // The decoder as the page counts it: 0 off, 1 NavTex, 2 DSC HF, 3 DSC VHF, 4 Hell, 5 APRS, 6 SSTV, 7 WeFax. The radio's mode picks it
+  // (the settings row Mode, oproto.js RADIO_MODES): its one DSC, 15, is 2 here. An older radio had an entry of its own, DECODER.
+  const MODE_DECODER = { 14: 1, 15: 2, 16: 4, 17: 5, 18: 6, 19: 7 };
   const DECODERS = ['Off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS', 'SSTV', 'WeFax']; // the setting's values, by number
   const KEEP = 100, HELL_KEEP = 1600, TEXT_KEEP = 4000;
   // ITU-R M.493 format and category symbols, the common ones
@@ -14,15 +16,30 @@
   const latin1 = b => String.fromCharCode.apply(null, Array.from(b));
   const digits = b => latin1(b).replace(/\0+$/, '');
 
-  // the DECODER setting: read it, set it (each answered by SETTING)
+  // read it, set it (each answered by SETTING)
   async function decoderItem(s) {
-    const item = await O.menuItem(s, DECODER_LABEL);
-    if (item == null) throw new Error('no DECODER setting on this radio');
-    s.decoderItem = item;
+    const old = await O.oldDecoder(s), item = old == null ? await O.rowItem(s, 'mode') : old;
+    if (item == null) throw new Error('no decoder setting on this radio');
+    s.decoderItem = item; s.decoderByMode = old == null;
     return item;
   }
-  async function getDecoder(s) { return s.request(T.SET_GET, { item: await decoderItem(s) }, [T.SETTING]); }
-  async function setDecoder(s, value) { return s.request(T.SET_VALUE, { item: await decoderItem(s), value }, [T.SETTING]); }
+  // A SETTING of that item as the decoder: { value, text } with value counted as above
+  function decoderOf(s, f) {
+    if (!s.decoderByMode) return f;
+    const value = MODE_DECODER[f.value] || 0;
+    return Object.assign({}, f, { value, text: value ? f.text : 'off' });
+  }
+  async function getDecoder(s) { const item = await decoderItem(s); return decoderOf(s, await s.request(T.SET_GET, { item }, [T.SETTING])); }
+  // By the mode, a decoder is turned off by picking another mode: there is no value for off.
+  async function setDecoder(s, value) {
+    const item = await decoderItem(s);
+    if (s.decoderByMode) {
+      const row = Object.keys(MODE_DECODER).find(k => MODE_DECODER[k] === (value === 3 ? 2 : value));
+      if (row === undefined) throw new Error('To turn the decoder off, pick another mode.');
+      value = Number(row);
+    }
+    return decoderOf(s, await s.request(T.SET_VALUE, { item, value }, [T.SETTING]));
+  }
 
   // one DECODE's rest by kind (decodePayload has checked its length)
   function parse(f) {
@@ -351,7 +368,7 @@
     clear() { this.list = []; this.navtex = this.hell = null; }
   }
 
-  const api = { DECODER_LABEL, decoderItem, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, TEXT_SOURCE, TextLog, TextSend, textSendError, SEND_ROOM, HELL_TARGET, HELL_ROOM, HellSend, hellText, hellTime, hellError, ax25Ui, aprsPosition, packet, micE, aprsComment, gridLatLon, distBearing, Stations };
+  const api = { MODE_DECODER, decoderItem, decoderOf, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, TEXT_SOURCE, TextLog, TextSend, textSendError, SEND_ROOM, HELL_TARGET, HELL_ROOM, HellSend, hellText, hellTime, hellError, ax25Ui, aprsPosition, packet, micE, aprsComment, gridLatLon, distBearing, Stations };
   root.OprotoDecoders = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

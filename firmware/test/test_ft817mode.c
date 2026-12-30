@@ -36,6 +36,7 @@ static struct {
 static struct { int af_disabled; } ads;
 static struct { uint32_t tune_new; } df;
 static struct { int first_time; } nr_params;
+static void Pmr171TxCarrier_RxCode(uint32_t hz) { (void)hz; }   /* stock-gaps */
 static struct { uint8_t req[4]; } ft817;
 static uint8_t resp[5];
 static int bc;

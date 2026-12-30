@@ -293,6 +293,7 @@ void Board_InitMinimal()
     // expander 0 bit 5, before the display driver sends its first command
     Pmr171Expander_Init();
     Pmr171RfPath_Init();
+    Osc_Init();           // the clock chip before the receive chip, as the stock (docs/reports/stock-gaps.md)
     Pmr171Pll_Init();     // the receive LO on SPI4: set-up and start-up words
     Pmr171Bk_Init();      // the BK4819 on SPI2: start-up and receive-on at the first receive change
 #ifdef PMR171_FULL_PINS_NEGTEST
@@ -315,8 +316,10 @@ void Board_InitMinimal()
     // TODO: Move to CubeMX Config
     Board_Touchscreen_Init();
 
+#ifndef PMR171_BOARD
     // Initialize LO
     Osc_Init();
+#endif
 
     // TO HERE: Code be moved to init_full() if we figure out what causes the white screen @MiniTRX SPI
 

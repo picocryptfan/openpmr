@@ -12,6 +12,7 @@
 #define CW_KEYER_MODE_IAM_A 1
 #define CW_KEYER_MODE_STRAIGHT 2
 #define CW_KEYER_MODE_ULTIMATE 3
+#define CW_KEYER_MODE_BUG 4
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
 #ifdef CS_KEEP
@@ -61,10 +62,15 @@ void RadioManagement_Request_TxOn(void) { ts.ptt_req = true; }
 void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = true; }
 int Pmr171Oproto_InControl(int p) { return p >= 0 && p < 2; }   /* as the real one: no port (-1) holds nothing */
 int Pmr171Oproto_MenuPort(void) { return 0; }
+int Pmr171UiKeys_KeyLink(void) { return 0; }   /* link-stops: no KEY of an app's here */
+int Pmr171Oproto_KeyPort(void) { return 0; }
+void Pmr171UiKeys_Note(const char *s) { (void)s; }
 bool Pmr171Oproto_PttActive(void) { return false; }
 void Pmr171Ft8_StationText(char *b, size_t n) { snprintf(b, n, "Q9ABC FN84"); }
 uint32_t Pmr171UiKeys_KeyUpHz(void);
 uint32_t Pmr171UiKeys_KeyUpHz(void) { return 14050000u; }   /* a pre-check's TX frequency (TX VFO, XIT) */
+int Pmr171TxPolicy_LockOn(void) { return 0; }
+volatile uint32_t pmr171_txpr_trip_count;
 int Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return TXP_OK; }
 void Pmr171Olivia_PttPress(void) {}
 int Pmr171Olivia_Poll(uint32_t n, struct oproto_msg *a) { (void)n; (void)a; return -1; }
@@ -98,6 +104,7 @@ void Pmr171Sstv_PttStop(void) {}
 #define Pmr171Acall_Sending() 0
 #define Pmr171Sstv_Sending() 0
 #define Pmr171Sstv_Armed() 0
+#define Pmr171WsprTx_Sending() 0
 #define Pmr171WsprTx_Stop() ((void)0)   /* its own test: test_pttstop_glue.c */
 #define Pmr171Ft8_TxHz(a, b) ((void)(a), (void)(b))     /* window-guard: where the sends lie */
 #define Pmr171Js8_TxHz(a, b) ((void)(a), (void)(b))
@@ -106,6 +113,7 @@ void Pmr171Sstv_PttStop(void) {}
 #define Pmr171Bt_PttActive() false
 #define Pmr171Tuner_Busy() 0
 #define Pmr171Tuner_Asked() 0
+#define Pmr171WsprTx_Sending() 0
 #define Pmr171WsprTx_Stop() ((void)0)   /* its own test: test_pttstop_glue.c */
 #define Pmr171SwrSweep_Running() 0
 #define RadioManagement_Tune(x) (x)

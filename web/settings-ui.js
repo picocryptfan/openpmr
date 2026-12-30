@@ -110,7 +110,7 @@
       if (!p.rows.length) { const tr = el('tr', { className: 'dim page-note' }); tr.append(el('td', { colSpan: 3 }, 'No settings of its own yet.')); tb.append(tr); }
       const t = el('table'); t.append(tb); d.append(t); tree.append(d);
     }
-    tree.append(el('h3', {}, 'UHSDR menu'));
+    if (settings.groups().length) tree.append(el('h3', {}, 'UHSDR menu'));   // an older radio's
     for (const g of settings.groups()) {
       const d = el('details', { open: true }), tb = el('tbody');
       d.append(el('summary', {}, g.label));
@@ -133,7 +133,7 @@
     settings = st; draw(); enable();
     st.rebound(session, session.state).then(redraw, () => {});   // fix-344-4: a mode changed while it read
     const n = st.items.filter(i => i.kind !== 0).length;
-    say('Read ' + n + ' settings in ' + st.groups().length + ' groups. Changes need control; TX ones also need the radio not to be transmitting.');
+    say('Read ' + n + ' settings in ' + (st.pages().length + st.groups().length) + ' groups. Changes need control; TX ones also need the radio not to be transmitting.');
   });
   $('set-search').addEventListener('input', filter);
   $('cw-radio-set').addEventListener('click', () => {   // the radio's CW keyer settings, as its CW keyer panel has them
@@ -191,7 +191,10 @@
     const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  $('set-backup').addEventListener('click', () => { save('settings-backup.json', S.backup(settings, session.radio)); say('Saved a backup of ' + settings.backup().length + ' settings.'); });
+  $('set-backup').addEventListener('click', async () => {
+    const c = await settings.copy(session, control());
+    save('settings-backup.json', S.backup(settings, session.radio, null, c.list)); say('Saved a backup of ' + c.list.length + ' settings.' + c.note);
+  });
   $('set-restore').addEventListener('change', async () => {
     const file = $('set-restore').files[0];
     $('set-restore').value = '';
@@ -204,7 +207,7 @@
     const others = plan.changes.some(c => c.tx && !c.own);
     $('set-plan-tx').parentNode.hidden = !others;
     for (const c of plan.changes) {   // sec-fixes-3: a TX row has its own box, empty until ticked
-      const text = c.label + ': ' + c.before + ' to ' + c.after + (c.clamped !== null && c.clamped !== undefined ? ' (moved into the radio\'s range)' : '') +
+      const text = c.label + ': ' + (c.vfo ? '' : c.before + ' to ') + c.after + (c.vfo ? ' (the VFO\'s: Channel levels is on)' : '') + (c.clamped !== null && c.clamped !== undefined ? ' (moved into the radio\'s range)' : '') +
         (c.auto ? ' (TX: can transmit by itself, or when a program asks)' : c.crypt ? (c.value ? ' (another key for Crypt and Hop)' : ' (you will send in the clear)') : c.tx ? ' (TX)' : '') + (c.restart ? ' (after a restart)' : '');
       const li = el('li', {}, c.tx ? undefined : text);
       if (c.tx) {
@@ -383,6 +386,10 @@
       enable();
     },
     closed() { buttons.letGoAll(); session = null; enable(); },   // every timer stopped, every held key let go
-    withSettings(channelFile) { return settings ? S.backup(settings, session.radio, channelFile) : channelFile; },
+    async withSettings(channelFile) {   // { file, note }
+      if (!settings) return { file: channelFile, note: '' };
+      const c = await settings.copy(session, control());
+      return { file: S.backup(settings, session.radio, channelFile, c.list), note: c.note };
+    },
   };
 })();

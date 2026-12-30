@@ -49,8 +49,9 @@ const char *Pmr171Js8_AutoStop(void);
 #ifndef PMR171_RX_ONLY
 struct oproto_msg;
 int  Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, uint16_t n);   /* JS8_SEND: 0 or a code */
+void Pmr171Js8_LinkGone(int port);      /* TX image: port's session or control ended: the message it started ends */
 int  Pmr171Js8_TxMsg(struct oproto_msg *m);                          /* JS8_TX now */
-/* js8-keypad: a message written on the radio goes through Pmr171Js8_Send as a link's does, with no link to lose; how
+/* js8-keypad: a message written on the radio goes through Pmr171Js8_Send as a link's does, with no link to lose but the one whose KEY sent it; how
  * js8_run.h's (JS8R_TEXT, HB, CQ), text UTF-8, hz its audio offset. NULL when it waits for its slot, else why nothing sends */
 const char *Pmr171Js8_PanelSend(uint8_t how, const char *text, uint16_t hz);
 /* a panel key while a JS8 message is under way: true when the key was the stop and does nothing else. MENU stops any

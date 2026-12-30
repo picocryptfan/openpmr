@@ -16,6 +16,8 @@ extern uint8_t pmr171_model_ask;   /* owner-asks: the model question's answer, s
 extern int32_t pmr171_tz;   /* the time zone row, in quarter hours from UTC */
 extern uint8_t pmr171_dst, pmr171_clock_secs;   /* small-fixes: daylight time (one hour more) and the clock's seconds */
 /* settings-finish: the RTC's UTC hours and minutes to the time zone row's local time, for the clock shown */
+extern uint16_t pmr171_first_tx;   /* ui_configuration.c: ABOUT's first transmission */
+void Pmr171About_TxPoll(void);     /* the main loop: takes its day at the first key-up */
 void Pmr171UiApps_LocalTime(uint8_t* h, uint8_t* m);
 extern uint8_t pmr171_mv_disp;   /* pmr171_mainview_glue.c: the main view's layout, config id 561 */
 

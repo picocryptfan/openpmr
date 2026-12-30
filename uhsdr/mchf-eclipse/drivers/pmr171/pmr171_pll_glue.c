@@ -6,14 +6,16 @@
 #include "pmr171_pll_glue.h"
 #include "spipll.h"
 #include "pmr171_cat_glue.h"
+#include "pmr171_usercal.h"
 
 static SPI_HandleTypeDef pmr171_hspi4;
 static uint8_t pll_ready, gain_held;
 static uint32_t last_hz;
+int32_t pmr171_user_rx_freq;
 static volatile uint8_t busy;                   /* 1 while words go out: the hop tick waits a tick */
 
 /* Busy wait on SysTick, as the stock's microsecond delay does. */
-static void Pmr171Pll_DelayUs(uint32_t us)
+void Pmr171Pll_DelayUs(uint32_t us)
 {
     const uint32_t load = SysTick->LOAD + 1u;
     const uint32_t need = us * (load / 1000u);
@@ -40,7 +42,7 @@ static void Pmr171Pll_Word(uint32_t w)
 void Pmr171Pll_Tune(uint32_t hz)
 {
     spipll_words_t w;
-    if (!pll_ready || spipll_tune(&spipll_plan_pmr171, hz, pmr171_rfg, &w) != SPIPLL_OK)
+    if (!pll_ready || spipll_tune_by(&spipll_plan_pmr171, hz, spipll_user_hz(hz, pmr171_user_rx_freq), pmr171_rfg, &w) != SPIPLL_OK)
     {
         return;
     }
@@ -132,6 +134,8 @@ void Pmr171Pll_SetGain(uint8_t g)
     gain_held = 1;
     Pmr171Pll_Poll();
 }
+
+void Pmr171Pll_Again(void) { gain_held = 1; }
 
 void Pmr171Pll_Poll(void)
 {

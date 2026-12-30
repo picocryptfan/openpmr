@@ -37,6 +37,11 @@ static bool large(void) { return false; }
 static Oscillator_ResultCodes_t change(void) { return (Oscillator_ResultCodes_t)osc_rc; }
 static const struct { Oscillator_ResultCodes_t (*prepareNextFrequency)(uint32_t, float); bool (*isNextStepLarge)(void); Oscillator_ResultCodes_t (*changeToNextFrequency)(void); }
     osc_if = { prep, large, change }, *const osc = &osc_if;
+/* stock-gaps: the clock chip's writes, always before the LO's; expander 7's code */
+static int clk_n, clk_late, code_n;
+static volatile uint8_t pmr171_fm_open;
+static void Pmr171Osc_RxAgain(void) { clk_n++; clk_late = lo_n; }
+static void Pmr171TxCarrier_RxCode(uint32_t hz) { (void)hz; code_n++; }
 static void rx_lo(uint32_t hz) { lo_hz = hz; lo_n++; }
 static void (*pmr171_pll_tune)(uint32_t hz) = rx_lo;
 static void after_lo(uint32_t hz) { (void)hz; }
@@ -127,13 +132,22 @@ int main(void)
               mode, rit[r] * 20, gap[g] * 10, (unsigned)df.tune_new, (unsigned)hears());
         CHECK(lo_n == n + 1, "the LO is set once, not %d times", lo_n - n);
     }
-    /* no move while keyed: on a plain over the unkey sets nothing it didn't set before */
+    /* no move while keyed: the unkey sends the whole receive set again, as the stock's (stock-gaps; until then it sent nothing) */
     ts.dmod_mode = DEMOD_USB; ts.rit_value = 0; ts.sysclock += 1000;
     df.tune_new = 7100000u;
     loop(20);
-    const int n = lo_n;
-    turn(TRX_MODE_TX); loop(20); turn(TRX_MODE_RX); loop(20);
-    CHECK(lo_n == n && hears() == df.tune_new, "a plain over: the receive LO was right and stays");
+    const int n = lo_n, c = clk_n, x = code_n;
+    turn(TRX_MODE_TX); loop(20);
+    CHECK(lo_n == n && clk_n == c && code_n == x, "keyed: nothing of the receive set goes out");
+    turn(TRX_MODE_RX); loop(20);
+    CHECK(lo_n == n + 1 && hears() == df.tune_new, "a plain over: the receive LO is sent once more, %d times", lo_n - n);
+    CHECK(clk_n == c, "the unkey's own clock chip writes (txc_unkey) aren't repeated");
+    /* a receive tune: the clock chip once, before the LO; none while broadcast FM is open */
+    df.tune_new = 7101000u; loop(20);
+    CHECK(lo_n == n + 2 && clk_n == c + 1 && clk_late == n + 1 && code_n > x, "a tune: the clock chip once, then the LO");
+    pmr171_fm_open = 1;
+    df.tune_new = 7102000u; loop(20);
+    CHECK(lo_n == n + 3 && clk_n == c + 1, "broadcast FM open: the clock chip's address is left alone");
     printf("test_rxlo: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

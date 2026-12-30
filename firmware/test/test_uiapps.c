@@ -233,7 +233,7 @@ static void test_set(void)
         }
         CHECK(n == 0 || s.row == n - 1, "group %u: the knob stops at the last row", g);
     }
-    CHECK(seen == ST_ROWS - 9u, "every row but 523 and 540 (decoders-mode), 410 and the 3 Goertzel row (decoders-own), 173 CW offset (fix-130-2), SAM on Mode (mode-rows), FM on Mode (fm-recall), AM on Mode (am-fm-always), 75 Freq. calibration (freqcal-hide) on a page: %u", seen);
+    CHECK(seen == ST_ROWS - 11u, "every row but 523 and 540 (decoders-mode), 410 and the 3 Goertzel row (decoders-own), 173 CW offset (fix-130-2), SAM on Mode (mode-rows), FM on Mode (fm-recall), AM on Mode (am-fm-always), 75 Freq. calibration (freqcal-hide) on a page: %u", seen);
     {   /* settings-time: with the clock from GPS the Time rows leave group 7's page, the rest kept */
         uint16_t ix[ST_ROWS], all[ST_ROWS]; unsigned hid = 0;
         ua_clock = 0; ua_init(&s); s.group = 6;
@@ -601,7 +601,7 @@ static void test_about_pace(void)
 
 static void test_about(void)
 {
-    ua_about_t in = { "1.0-beta1-test.6", "22f9adf8", "", "Dec  7 2026 15:40:00", NULL, { 0x00390021u, 0x3438510Au, 0x30363630u }, UA_CAL_KEPT };
+    ua_about_t in = { "1.0-beta1-test.6", "22f9adf8", "", "Dec  7 2026 15:40:00", NULL, { 0x00390021u, 0x3438510Au, 0x30363630u }, UA_CAL_KEPT, 0 };
     ua_about_row_t r[UA_ABOUT_ROWS];
     memset(r, 0x55, sizeof r);
     CHECK(ua_about_rows(&in, r) == UA_ABOUT_ROWS, "about: row count");
@@ -611,7 +611,18 @@ static void test_about(void)
     CHECK(!strcmp(r[4].value, "not known: receive only"), "about: no board %s", r[4].value);
     CHECK(!strcmp(r[5].label, "Serial number") && !strcmp(r[5].value, "003900213438510A30363630"), "about: serial %s", r[5].value);
     CHECK(!strcmp(r[6].value, "stock, serial EEPROM") && !strcmp(r[7].value, "kept from an earlier start"), "about: cal %s / %s", r[6].value, r[7].value);
-    CHECK(!strcmp(r[8].value, "github.com/picocryptfan/openpmr") && !strcmp(r[9].value, "GPL-3.0-or-later; based on UHSDR"), "about: source and licence");
+    CHECK(!strcmp(r[9].value, "github.com/picocryptfan/openpmr") && !strcmp(r[10].value, "GPL-3.0-or-later; based on UHSDR"), "about: source and licence");
+    CHECK(!strcmp(r[8].label, "First transmission") && !strcmp(r[8].value, "none recorded"), "about: no transmission yet: %s", r[8].value);
+    in.first_tx = ua_first_tx_stamp(2026, 12, 30); ua_about_rows(&in, r);
+    CHECK(!strcmp(r[8].value, "2026-12-30"), "about: the first transmission: %s", r[8].value);
+    in.first_tx = ua_first_tx_stamp(2000, 1, 1); ua_about_rows(&in, r);
+    CHECK(in.first_tx == UA_FIRST_TX_NO_DATE && !strcmp(r[8].value, "yes, the clock wasn't set"), "about: a clock never set gives no day: %s", r[8].value);
+    for (unsigned y = 2026; y <= 2099; y++) for (unsigned m = 1; m <= 12; m++) for (unsigned d = 1; d <= 31; d++) {
+        char want[24], got[UA_ABOUT_VALUE];
+        snprintf(want, sizeof want, "%04u-%02u-%02u", y, m, d); ua_first_tx_text(ua_first_tx_stamp(y, m, d), got);
+        CHECK(!strcmp(want, got), "about: %s read back as %s", want, got);
+    }
+    CHECK(ua_first_tx_stamp(2025, 12, 31) == 1u && ua_first_tx_stamp(2026, 0, 1) == 1u && ua_first_tx_stamp(2026, 13, 1) == 1u && ua_first_tx_stamp(2026, 1, 0) == 1u && ua_first_tx_stamp(2100, 1, 1) == 1u, "about: no such day");
     for (unsigned i = 0; i < UA_ABOUT_ROWS; i++)
         CHECK(r[i].label && r[i].label[0] && strlen(r[i].value) > 0 && strlen(r[i].value) <= 32, "about: row %u fits", i);
     in.board = "PMR-171, board variant A 2";
@@ -649,7 +660,7 @@ static void test_about(void)
     CHECK(o.act == UA_A_NONE && s.about_sel == UA_ABOUT_ROWS - 1u, "about: past the end, nothing");
     o = ua_press(&s, UK_UD, 0, 1, NULL);
     CHECK(o.act == UA_A_DRAW && s.about_sel == UA_ABOUT_ROWS - 2u && s.about_top == UA_ABOUT_ROWS - UA_ABOUT_SHOWN, "about: up arrow picks the row above, list stays");
-    o = ua_press(&s, UK_UD, 0, 7, NULL);
+    o = ua_press(&s, UK_UD, 0, (int)UA_ABOUT_ROWS - 3, NULL);
     CHECK(o.act == UA_A_DRAW && s.about_sel == 1 && s.about_top == 1, "about: up to the first shown row %u %u", s.about_sel, s.about_top);
     o = ua_press(&s, UK_UD, 0, 1, NULL);
     CHECK(o.act == UA_A_DRAW && s.about_sel == 0 && s.about_top == 0, "about: above the first shown row, list follows");
@@ -900,7 +911,7 @@ static void test_hop(void)
     h.ch = 6; h.hz = 145150000u; h.pattern = 1; h.rate = 8;
     ua_hop_rows(&h, r);
     CHECK(!strcmp(r[0].value, "On") && !strcmp(r[5].value, "Slot 1, id 1A2B"), "hop: on %s, key %s", r[0].value, r[5].value);
-    CHECK(!strcmp(r[3].value, "8 hops/s, 125 ms each") && !strcmp(r[4].value, "Stock"), "hop: rate %s pattern %s", r[3].value, r[4].value);
+    CHECK(!strcmp(r[3].value, "8 hops/s, 125 ms each") && !strcmp(r[4].value, "In order"), "hop: rate %s pattern %s", r[3].value, r[4].value);
     CHECK(!strcmp(r[6].value, "Synced") && !strcmp(r[7].value, "GPS pulse (GPS only)") && !strcmp(r[8].value, "Ch 7: 145.150 MHz"), "hop: synced %s, %s, %s", r[6].value, r[7].value, r[8].value);
     h.src = UA_HSRC_APP; h.time = 0; h.sync = UA_HS_HOLD;
     ua_hop_rows(&h, r);
@@ -935,7 +946,7 @@ static void test_hop(void)
     CHECK(ua_hop_channels(&h) == 1000 && !strcmp(r[1].value, "7.000-7.999 MHz") && !strcmp(r[2].value, "1000, 1 kHz apart"), "hop: HF %s, %s", r[1].value, r[2].value);
     h.set = 1; h.mem_first = 5; h.mem_last = 12;
     ua_hop_rows(&h, r);
-    CHECK(ua_hop_channels(&h) == 8 && !strcmp(r[1].value, "Memories 5-12") && !strcmp(r[2].value, "8"), "hop: memories %s, %s", r[1].value, r[2].value);
+    CHECK(ua_hop_channels(&h) == 8 && !strcmp(r[1].value, "Stored channels 5-12") && !strcmp(r[2].value, "8"), "hop: memories %s, %s", r[1].value, r[2].value);
     h.mem_last = 4;
     CHECK(ua_hop_channels(&h) == 0, "hop: last below first");
     h.rate = 0;

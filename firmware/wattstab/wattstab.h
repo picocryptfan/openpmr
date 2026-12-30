@@ -47,7 +47,8 @@ typedef struct { uint8_t model, variant, range, band; } wattstab_key_t;
 wattstab_drive_t wattstab_drive(wattstab_key_t key, pwrtab_kind_t kind, float volts, float watts);
 
 /* The watts a position gives in kind: 0 under the table's first point, held at the band's top over its last, and -1
- * with no table, an unknown kind or a position not a number. */
+ * with no table, an unknown kind or a position not a number. On 80 m, range 0, it goes on over the top to the most read
+ * there, 27 W in FM at step 25; what CW gives past that drive isn't known. No drive is worked out over the top. */
 float wattstab_watts(wattstab_key_t key, pwrtab_kind_t kind, float volts, float pos);
 
 /* A kind's level at one drive against CW's; 1 for an unknown kind. window-guard: the drive windows were read in CW. */

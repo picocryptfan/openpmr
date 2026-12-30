@@ -8,7 +8,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-enum cwprac_mode { CWPRAC_STRAIGHT = 0, CWPRAC_IAMBIC_A, CWPRAC_IAMBIC_B, CWPRAC_ULTIMATE };
+enum cwprac_mode { CWPRAC_STRAIGHT = 0, CWPRAC_IAMBIC_A, CWPRAC_IAMBIC_B, CWPRAC_ULTIMATE, CWPRAC_BUG };   /* BUG: dits by the keyer, a dah as long as its paddle is held */
 enum cwprac_line { CWPRAC_LINE_DAH = 0, CWPRAC_LINE_DIT };
 
 #define CWPRAC_REQ_TX 1u   /* RadioManagement_Request_TxOnLine */
@@ -25,6 +25,8 @@ struct cwprac {
     bool dit_mem, dah_mem, dit_was, dah_was, squeezed;
     uint16_t dit_ms;
     uint32_t t_end;
+    struct { uint32_t ms; bool on, up; } hand[2];   /* the bug: the dah presses not sounded yet, the first one sounding */
+    uint32_t was, sent;
 };
 /* The keyer at wpm words a minute (1200 / wpm ms a dit; wpm held to 5-60). */
 void cwprac_init(struct cwprac *k, enum cwprac_mode mode, unsigned wpm);

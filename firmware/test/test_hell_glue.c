@@ -222,13 +222,13 @@ static void refusals(void)
     CHECK(Pmr171Hell_Send(0, OPROTO_TS_CLEAR, NULL, 0) == 0 && toff == 1 && Pmr171Hell_TxAudio() == 1u);
 }
 
-enum { S_PTT, S_DIT, S_KEY, S_MODE, S_DEC, S_AM, S_SIDE, S_TUNE, S_LINK, S_TRIP, S_CRYPT, S_CLEAR, S_PTTSTOP, S_EXTI, S_REFUSED, STOPS };
+enum { S_PTT, S_DIT, S_KEY, S_MODE, S_DEC, S_AM, S_SIDE, S_TUNE, S_LINK, S_TRIP, S_CRYPT, S_CLEAR, S_PTTSTOP, S_EXTI, S_ANEW, S_REFUSED, STOPS };
 static const char *const stopn[STOPS] = { "the PTT", "the key", "a panel key", "the mode", "the decoder", "AM", "the sideband", "TUNE", "the link lost",
-    "TX dropped", "Crypt", "the app's stop", "the PTT as a stop", "the PTT's interrupt", "TX never came" };
+    "TX dropped", "Crypt", "the app's stop", "the PTT as a stop", "the PTT's interrupt", "its session begun anew", "TX never came" };
 static void stops(int port)
 {
     for (int s = 0; s < STOPS; s++) {
-        if (port < 0 && s == S_LINK) continue;
+        if (port < 0 && (s == S_LINK || s == S_ANEW)) continue;
         reset();
         if (s == S_REFUSED) {
             CHECK(send_text(port, OPROTO_TS_NOW, "CQ TEST") == 0);
@@ -247,6 +247,7 @@ static void stops(int port)
         case S_SIDE: ts.dmod_mode = DEMOD_LSB; break;
         case S_TUNE: ts.tune = 1; break;
         case S_LINK: ctl = 0; break;
+        case S_ANEW: Pmr171Hell_LinkGone(port + 1); CHECK(Pmr171Hell_Sending()); Pmr171Hell_LinkGone(port); break;   /* link-stops */
         case S_TRIP: ts.txrx_mode = TRX_MODE_RX; break;
         case S_CRYPT: crypt = 1; break;
         case S_CLEAR: CHECK(Pmr171Hell_Send(0, OPROTO_TS_CLEAR, NULL, 0) == 0); break;

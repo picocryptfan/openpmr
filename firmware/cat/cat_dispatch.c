@@ -51,25 +51,28 @@ static uint32_t be32(const uint8_t *p)
 
 /* ---- 0x1D bands, keyed by board model ------------------------------------
  * Stock 0x08058054: data 1-11 select band 0-10 (160 m ... 6 m), 12 and up
- * select that band number, 0 wraps to 255.  Band 11 (4 m) can't be reached.
+ * select that band number, 0 wraps to 255.  Band 11 (26-28 MHz in the ITU plans) can't be reached.
+ * 14 is 4 m, in region 2's list alone, 15 2200 m and 16 630 m in regions 1 to 3 (docs/reports/stock-cmp-d.md);
+ * the other two lists' 14 to 16 aren't these bands: left alone.
  * Rows hold the bands the model's receive coverage has (0x080e6214 lists
  * 160 m to 70 cm, bands 0-10, 12, 13).  The image is shared by the family and
  * its handler doesn't read the model, so the TBR-119 and Q900 rows copy the
  * PMR-171's until a unit of each is traced. */
-struct cat_band_row { uint8_t wire_lo, wire_hi; int8_t shift; };
-static const struct cat_band_row band_rows[CAT_MODEL_COUNT][2] = {
-    [CAT_MODEL_PMR171] = { { 1, 11, -1 }, { 12, 13, 0 } },
-    [CAT_MODEL_TBR119] = { { 1, 11, -1 }, { 12, 13, 0 } },
-    [CAT_MODEL_Q900]   = { { 1, 11, -1 }, { 12, 13, 0 } },
+struct cat_band_row { uint8_t wire_lo, wire_hi; int8_t shift; uint8_t regions; };   /* regions: a bit each, 0x54's 0-4 */
+#define BAND_ROWS { { 1, 11, -1, 0x1F }, { 12, 13, 0, 0x1F }, { 14, 14, 0, 1u << 2 }, { 15, 16, 0, 0x0E } }
+static const struct cat_band_row band_rows[CAT_MODEL_COUNT][4] = {
+    [CAT_MODEL_PMR171] = BAND_ROWS,
+    [CAT_MODEL_TBR119] = BAND_ROWS,
+    [CAT_MODEL_Q900]   = BAND_ROWS,
 };
 
-uint8_t cat_band_from_wire(enum cat_model m, uint8_t n)
+uint8_t cat_band_from_wire(enum cat_model m, uint8_t n, uint8_t region)
 {
-    if ((unsigned)m >= CAT_MODEL_COUNT)
+    if ((unsigned)m >= CAT_MODEL_COUNT || region > 4)
         return CAT_BAND_NONE;
-    for (unsigned i = 0; i < 2; i++) {
+    for (unsigned i = 0; i < 4; i++) {
         const struct cat_band_row *r = &band_rows[m][i];
-        if (n >= r->wire_lo && n <= r->wire_hi)
+        if (n >= r->wire_lo && n <= r->wire_hi && (r->regions >> region & 1u))
             return (uint8_t)(n + r->shift);
     }
     return CAT_BAND_NONE;
@@ -199,7 +202,7 @@ static uint8_t remap(const cat_frame_t *fr)
 #define K_GS(a)   [a] = CAT_K_GETSET
 static const uint8_t kinds[CAT_CMD_MAX + 1] = {
     K_SET(0x00), [0x01] = CAT_K_UNKEY,
-    K_ECHO(0x02), K_ECHO(0x03), K_ECHO(0x04), K_ECHO(0x05), K_ECHO(0x06), K_SET(0x07), K_SET(0x08),
+    K_ECHO(0x02), K_SET(0x03), K_SET(0x04), K_SET(0x05), K_ECHO(0x06), K_SET(0x07), K_SET(0x08),
     K_SET(CAT_SET_FREQ), K_SET(CAT_SET_MODE), K_READ(CAT_STATUS), K_SET(CAT_POWER),
     K_SET(CAT_SPK_VOL), K_SET(CAT_HP_VOL), K_SET(CAT_MIC_GAIN), K_SET(CAT_COMPRESSION),
     K_SET(CAT_BASS_EQ), K_SET(CAT_TREBLE_EQ), K_SET(CAT_RF_GAIN), K_SET(CAT_IF_GAIN),
@@ -286,11 +289,18 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         return;
     case 0x01:                                 /* 0x07 d0 1: unkey          */
         key(c, false);                         /* stock echoes instead when */
+        if (o->broadcast) o->broadcast(CAT_BC_CLOSE);   /* as the stock: an unkey closes the broadcast radio too */
         reply_ack(c, CAT_PTT, 1);              /* its session word is 1     */
         return;
-    case 0x04:                                 /* 0x04, 0x02 d0 1/2: the    */
-    case 0x05:                                 /* stock replies cmd 02 only */
-        return;                                /* on a state we don't keep  */
+    case 0x03:                                 /* 0x03, 0x02 d0 0: the broadcast radio opened, echo */
+        if (o->broadcast) o->broadcast(CAT_BC_OPEN);
+        echo(c, fr);
+        return;
+    case 0x04:                                 /* 0x04, 0x02 d0 1: seek up */
+    case 0x05:                                 /* 0x02 d0 2: seek down. The reply, cmd 02 with the frequency, */
+        if (o->broadcast)                      /* comes at the seek's end; none while the radio is closed */
+            o->broadcast(h == 0x04 ? CAT_BC_UP : CAT_BC_DOWN);
+        return;
     case 0x07:                                 /* 0x08: clamp 5..48, echo   */
         level(c, CAT_KEY_SPEED, clampi(d[0], 5, 48));
         if (dl > 1 && dl - 1u <= CAT_CW_TEXT_MAX && o->cw_text)
@@ -312,9 +322,9 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     case CAT_STATUS:                           /* 0x0B: build the big reply */
         cat_push_status(c);
         return;
-    case CAT_POWER:                            /* 0x0C: 0 off / 1 on; the   */
-        echo(c, fr);                           /* echo goes first, before   */
-        if (dl >= 1 && d[0] == 0 && o->power_off) o->power_off();  /* power */
+    case CAT_POWER:                            /* 0x0C: the stock's sleep, never a power-off; 0 sleeps, 1 wakes (the */
+        echo(c, fr);                           /* stock turns it over whatever d0 is: Hamlib's off and on do what they say here) */
+        if (dl >= 1 && o->sleep) o->sleep(d[0] == 0);
         return;
     case CAT_VFO_AB:                           /* 0x1B: 0 A / 1 B / 2 A=B;  */
         if (dl >= 1 && !in_tx(c) && o->vfo_ab_busy && o->vfo_ab_busy(d[0]))
@@ -330,7 +340,8 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         echo(c, fr);
         return;
     case CAT_BAND: {                           /* 0x1D: ignored in TX; echo */
-        uint8_t b = dl ? cat_band_from_wire(c->board_model, d[0]) : CAT_BAND_NONE;
+        const uint8_t rg = o->region ? (uint8_t)o->region(-1) : c->region;
+        uint8_t b = dl ? cat_band_from_wire(c->board_model, d[0], rg) : CAT_BAND_NONE;
         if (b != CAT_BAND_NONE && !in_tx(c) && o->set_band) o->set_band(b);
         echo(c, fr);
         return;
@@ -374,9 +385,12 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         break;
     /* the CW_SET panel 0x2F-0x37: the wire byte, for firmware/rxpanel/cwpanel */
     case CAT_KEY_MODE:  case CAT_SIDETONE_GAIN: case CAT_SIDETONE_HZ:
-    case CAT_LTIME:     case CAT_CW_33:         case CAT_TRAINING:
+    case CAT_LTIME:     case CAT_TRAINING:
     case CAT_CW_SPEED:  case CAT_DECODE:        case CAT_DECODE_THRESH:
         if (dl) level(c, h, d[0]);
+        break;
+    case CAT_CW_33:          /* 0x33: USB audio (0) or I/Q (1); the stock's other sources are left alone */
+        if (dl && d[0] <= 1 && !in_tx(c)) level(c, h, d[0]);
         break;
     case CAT_CTCSS:          /* 0x26: tx idx, rx idx, tone burst            */
         if (dl >= 3) level(c, h, (d[0] & 0xFF) | (d[1] << 8) | (d[2] << 16));

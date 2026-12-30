@@ -83,6 +83,7 @@ SPECS = [
     ("text_send_clear", T.TEXT_SEND, 15, {"target": 1, "flags": 2, "text": ""}),
     ("text_state_get", T.TEXT_STATE_GET, 16, {"target": 1}),
     ("text_state", T.TEXT_STATE, 16, {"target": 1, "wpm": 22, "queued": 12, "room": 244}),
+    ("text_state_stops", T.TEXT_STATE, 16, {"target": 1, "wpm": 22, "queued": 0, "room": 256, "stops": 255}),
     ("text_send_olivia", T.TEXT_SEND, 19, {"target": 4, "flags": 1, "text": "CQ"}),
     ("text_state_get_olivia", T.TEXT_STATE_GET, 20, {"target": 4}),
     ("text_send_hell", T.TEXT_SEND, 21, {"target": 5, "flags": 1, "text": "CQ"}),
@@ -719,6 +720,13 @@ SPECS_SCAN = [
     ("wspr_state", T.WSPR_STATE, 0, {"run": 0, "flags": 4, "every": 0, "hours": 2, "stop": 9, "dw": 10, "gives_dw": 7, "last_dw": 9,
                                      "last_swr": 125, "tone": 0, "air_hz": 1503, "sent": 12, "next_s": 65535, "end_s": 4294967295,
                                      "text": "Outside the WSPR windows"}),
+    # sweep-app: SWEEP both ways, second word bit 10
+    ("sweep_start", T.SWEEP, 71, {"op": 1}), ("sweep_stop", T.SWEEP, 72, {"op": 0}), ("sweep_ask", T.SWEEP, 73, {"op": 2}),
+    ("sweep_state", T.SWEEP, 71, {"op": 3, "run": 1, "end": 0, "flags": 1, "id": 4, "done": 12, "total": 25, "lo_hz": 7001563,
+                                  "hi_hz": 7298437, "watts": 5, "text": ""}),
+    ("sweep_ended", T.SWEEP, 0, {"op": 3, "run": 2, "end": 3, "flags": 1, "id": 4, "done": 13, "total": 25, "lo_hz": 7001563,
+                                 "hi_hz": 7298437, "watts": 5, "text": "Stopped by PTT: sweep ended"}),
+    ("sweep_points", T.SWEEP, 0, {"op": 4, "id": 4, "first": 11, "points": [[7137645, 131], [7150000, 0], [7162000, 65535]]}),
 ]
 BAD_PAYLOAD_SCAN = [
     ("scan_ctl_action", "bad_value", T.SCAN_CTL, bytes((3, 0, 0))),
@@ -733,7 +741,21 @@ BAD_PAYLOAD_SCAN = [
     ("wspr_ctl_short", "bad_length", T.WSPR_CTL, bytes(6)),
     ("wspr_state_run", "bad_value", T.WSPR_STATE, bytes((4,)) + bytes(24)),
     ("wspr_state_short", "bad_length", T.WSPR_STATE, bytes(24)),
+    ("sweep_empty", "bad_length", T.SWEEP, b""),
+    ("sweep_op_5", "bad_value", T.SWEEP, b"\x05"),
+    ("sweep_state_short", "bad_length", T.SWEEP, bytes((3,)) + bytes(16)),
+    ("sweep_state_run", "bad_value", T.SWEEP, bytes((3, 3)) + bytes(16)),
+    ("sweep_points_none", "bad_length", T.SWEEP, bytes((4, 1, 0, 0))),
+    ("sweep_points_cut", "bad_length", T.SWEEP, bytes((4, 1, 0, 0)) + bytes(8)),
+    ("sweep_points_33", "bad_length", T.SWEEP, bytes((4, 1, 0, 0)) + bytes(33 * 6)),
 ]
+
+
+def test_sweep():
+    from pmr171.oproto import CAP2_SWEEP
+    h = (Path(__file__).resolve().parents[2] / "firmware" / "oproto" / "oproto.h").read_text()
+    assert (T.SWEEP, CAP2_SWEEP) == (0xDD, 1 << 10) and "#define OPROTO_CAP2_SWEEP       (1u << 10)" in h
+    assert [needs_control(T.SWEEP, {"op": o}) for o in range(3)] == [False, True, False]
 
 
 def test_wspr_ctl():
@@ -834,6 +856,8 @@ def test_state_watts():
     assert "drive_dw" not in decode_payload(T.STATE, p[:21]) and decode_payload(T.STATE, p[:21])["step_top"] == 30
     assert "step_top" not in decode_payload(T.STATE, p[:19])
     assert "trip_dw" not in decode_payload(T.STATE, p)
+    h = decode_payload(T.STATE, p + struct.pack("<HHBb", 13, 24, 1, 57))   # full-power: why the power is held, the PA's degrees
+    assert (h["tune_dw"], h["held"], h["held_c"]) == (24, 1, 57) and "held" not in decode_payload(T.STATE, p + struct.pack("<HH", 13, 24))
     p = encode_payload(T.STATE, dict(_ST, power_step=10, tune_dw=24))   # one limit, no watts known
     assert p[21:] == struct.pack("<HHHH", 0, 0, 0, 24) and decode_payload(T.STATE, p)["tune_dw"] == 24
     with pytest.raises(OprotoError):

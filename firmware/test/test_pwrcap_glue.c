@@ -10,11 +10,12 @@ static void Pmr171TxProtect_PaOff(void) { }
 static void CwGen_AbortSending(void) { }
 static void CwGen_DropKept(void) { }
 #define Pmr171Meters_TxLastKey(k, ms, f, known, c) ((void)(k), (void)(ms), (void)(f), (void)(known), (void)(c))
+static uint16_t hold_dw = TXPR_DW_ANY;      /* a hold in watts */
 static void tick(uint8_t step_max, int power_min)   /* one Pmr171TxProtect_Tick, its caps from the test */
 {
     const uint32_t freq = dial, ms = 0;
     txpr_in_t in = { .keyed = ts.txrx_mode == TRX_MODE_TX };
-    txpr_out_t out = { .step_max = step_max, .power_min = power_min != 0, .hold_next = power_min != 0 };
+    txpr_out_t out = { .dw_max = hold_dw, .step_max = step_max, .power_min = power_min != 0, .hold_next = power_min != 0 };
 #include PROT_TICK
 }
 
@@ -118,6 +119,73 @@ static void caps_down(void)
     CHECK(n > 1600u && over == 0u && back == 0u && prot == 0u);
 }
 
+/* the heat's 15, 10 and 5 W and the long sending's 4 W: on every band, range, supply and mode, by the built-in table and by the
+ * user's own points, the drive under a hold is at most what those watts set give and at most what was asked, no more than a
+ * step under it, and a power set under them isn't touched */
+static void holds(void)
+{
+    static const uint16_t hs[] = { 150, 100, 50, 40 };
+    unsigned n = 0, over = 0, low = 0, less = 0, back = 0, said = 0;
+    rx(); pmr171_watt_w = 20; pmr171_low_power = 1;
+    for (unsigned t = 0; t < 2u; t++) for (unsigned v = 0; v < 2u; v++) {
+        table(t != 0u);
+        EACH(range, i, mode) for (unsigned h = 0; h < 4u; h++) {
+            PUT(range, i, mode); volts = v ? 13.8f : 12.0f;
+            hold_dw = TXPR_DW_ANY; rx();
+            if (!can_w(200) || !can_w(20)) continue;
+            CHECK(set_w(hs[h]) == NULL);
+            const float at = key_up();                  /* what the hold's watts give as a power set */
+            const int edge = win.put > 0.0f && win.put < win.from;
+            CHECK(set_w(20) == NULL);
+            const float two = key_up();
+            for (unsigned a = 0; a < 3u; a++) {         /* 20 W set, step 30, 2 W set */
+                int8_t c;
+                hold_dw = TXPR_DW_ANY; rx();
+                if (a == 1u) CHECK(RadioManagement_SetPowerStep(30));
+                else CHECK(set_w(a ? 20 : 200) == NULL);
+                const uint8_t lvl = ts.power_level;
+                const float full = key_up();
+                hold_dw = hs[h];
+                tick(20, 0);                            /* the step the row has beside the watts: not on a band whose watts are known */
+                key(); tick(20, 0);
+                const float f = ts.tx_power_factor;
+                n++;
+                if ((f > at * 1.0002f || f > full) && over++ < 6u)
+                    printf("  over: range %u %.2f MHz mode %u table %u, %u dW held, set %u: %.4f for %.4f, %.4f full\n", range, dial / 1e6, mode, t, hs[h], a, (double)f, (double)at, (double)full);
+                low += a < 2u && !edge && full >= at && f < at * 0.80f && !(win.put > 0.0f && win.put < win.from);
+                less += a == 2u && (f != two || Pmr171EepromCal_HeldBy(dial, &c) != OPROTO_HELD_NO);
+                said += a == 0u && f < full * 0.99f && win.put >= win.from && Pmr171EepromCal_HeldBy(dial, &c) == OPROTO_HELD_NO;
+                ts.txrx_mode = TRX_MODE_RX;
+                hold_dw = TXPR_DW_ANY; tick(30, 0);
+                back += ts.power_level != lvl || key_up() != full;
+            }
+        }
+    }
+    table(false); rx();
+    printf("holds in watts: %u key-ups, over the hold or the power set %u, over a step short of it %u, a lower power touched %u, no word %u, not back %u\n", n, over, low, less, said, back);
+    CHECK(n > 5000u && over == 0u && low == 0u && less == 0u && back == 0u && said == 0u);
+    /* no watts known: the row's own step */
+    dial = 145000000u; CHECK(Pmr171EepromCal_DwStep(dial, 150u) == 0u);
+    hold_dw = 150; tick(20, 0); CHECK(level_cap == PMR171_POWER_STEPS - 20u);
+    hold_dw = TXPR_DW_ANY; dial = 7100000u; rx();
+    CHECK(Pmr171EepromCal_DwStep(dial, 0u) == 0u);
+    pmr171_txcal.ok = 0; CHECK(Pmr171EepromCal_DwStep(dial, 150u) == 0u); pmr171_txcal.ok = 1u;
+    /* the watts, for the report */
+    static const uint8_t bs[] = { 1, 3, 5, 6 };
+    for (uint8_t r = 0; r < 2u; r++) for (unsigned h = 0; h < 4u; h++) {
+        printf("  range %u, 13.8 V, CW, %.0f W held:", r, hs[h] / 10.0);
+        for (unsigned b = 0; b < 4u; b++) {
+            PUT(r, bs[b], DEMOD_CW); volts = 13.8f;
+            const uint8_t s = Pmr171EepromCal_DwStep(dial, hs[h]);
+            const uint16_t w = Pmr171EepromCal_StepWatts(dial, PWRTAB_K_CW, s);
+            CHECK(s != 0u && w != 0u && w <= hs[h]);
+            printf(" %.1f MHz %.1f W (%u)", dial / 1e6, w / 10.0, s);
+        }
+        printf("\n");
+    }
+    volts = 0;
+}
+
 /* one step down from watts never drives more: every figure up to 3 W and some over, Low power as an older build left it too */
 static void one_down(void)
 {
@@ -147,7 +215,7 @@ static void one_down(void)
 /* a sweep, the carrier for an outside tuner and a tune as the TX power: never over the watts set, each as the carrier it is */
 static void sweeps(void)
 {
-    unsigned n = 0, over = 0, low = 0, chan = 0, old = 0;
+    unsigned n = 0, over = 0, low = 0, chan = 0, old = 0, bad = 0;
     rx();
     for (unsigned t = 0; t < 2u; t++) {
         table(t != 0u);
@@ -163,16 +231,26 @@ static void sweeps(void)
             float most = key_up();                          /* TUNE as the TX power: the watts set, as a carrier */
             if (win.put > 0.0f) most = win.from;            /* window-guard: as set, before the guard took it under the window */
             tuning = false;
-            const float f = tune_up(sws, &set), g = tune_up(car, &set);
+            sweeping = 1;               /* sweep-fix: its own step whatever watts are set: that step's drive, never more */
+            const float f = tune_up(sws, &set);
+            pmr171_pwr_w = 200u;
+            const float f20 = tune_up(sws, &set);
+            pmr171_pwr_w = dw;
+            sweeping = 0;
+            const uint16_t sdw = Pmr171EepromCal_SweepDw(dial, sws);
+            if (!(f == f20 && set == 0u && (sws == 1u || sdw <= (t ? 200u : 60u))) && bad++ < 6u)
+                printf("  range %u %.2f MHz mode %u table %u, %.1f W set: sweep to step %u, %.1f W, drive %.4f and %.4f, set %u\n", range, dial / 1e6, mode, t, dw / 10.0, sws, sdw / 10.0, (double)f, (double)f20, set);
+            const float g = tune_up(car, &set);
             ts.dmod_mode = mode;
             n++;
-            if ((f > most || g > most) && (dw >= 10u ? over++ : low++) < 4u)
+            if (g > most && (dw >= 10u ? over++ : low++) < 4u)
                 printf("  range %u %.2f MHz mode %u table %u, %.1f W: sweep %.4f, carrier %.4f for %.4f\n", range, dial / 1e6, mode, t, dw / 10.0, (double)f, (double)g, (double)most);
             /* a channel's watts over the watt protection: held to it, on the user's own table too */
             Pmr171EepromCal_PutChan(wattset_chan_byte(200), 3, 0);
             pmr171_watt_w = 5;
             const float c = key_up();
-            if (can_w(50)) { CHECK(set_w(50) == NULL); chan += c != key_up(); }
+            if (can_w(50)) { CHECK(bad == 0u);   /* about 5 W by the built-in table; the user's own never over the Watt protection */
+            CHECK(set_w(50) == NULL); chan += c != key_up(); }
             if (t != 0u && can_w(50)) {         /* and watts an older build stored, without this build's mark */
                 const float five = key_up();
                 pmr171_pwr_w = 200u; pmr171_pwr_built = 0u;
@@ -187,13 +265,14 @@ static void sweeps(void)
     CHECK(n > 4000u && over == 0u && chan == 0u && old == 0u && low == 0u);
 }
 
+static void out_moves(void);
 /* tune-watts: the outside tuner's carrier at 7.0 W: its drive is, to the bit, what 7.0 W set gives in CW on the same band (or what
  * Watt protection leaves of it), or the power set's own where that is less; every cap holds it, and nothing of it is left */
 static int bits_same(float a, float b) { return memcmp(&a, &b, sizeof a) == 0; }
-static float out_key(void)          /* its key-up, as the tuner glue and RadioManagement_Tune make it */
+static float out_key_at(uint16_t dw)      /* its key-up, as the tuner glue and RadioManagement_Tune make it */
 {
     ts.dmod_mode = DEMOD_CW;
-    if (!Pmr171EepromCal_OutStart(dial, 70u)) return -1.0f;
+    if (!Pmr171EepromCal_OutStart(dial, dw)) return -1.0f;
     ts.tune_power_level = PA_LEVEL_TUNE_KEEP_CURRENT;
     tuning = true;
     const float f = key_up();
@@ -201,6 +280,7 @@ static float out_key(void)          /* its key-up, as the tuner glue and RadioMa
     ts.tune = 1;
     return f;
 }
+static float out_key(void) { return out_key_at(70u); }
 static void out_unkey(uint8_t mode)
 {
     ts.tune = 0; tuning = false;
@@ -208,6 +288,61 @@ static void out_unkey(uint8_t mode)
     Pmr171EepromCal_OutEnd();
     tick(30, 0);
     ts.dmod_mode = mode;
+}
+/* tune-out-two: the carrier keyed at a step and moved to its watts while keyed, up and down: each drive is, to the bit, that of
+ * a key-up at those watts; under a hold never over its step; nothing is left; and no other call raises it */
+static void out_moves(void)
+{
+    static const uint16_t to[] = { 25, 50, 70, 41, 70 };
+    static const uint8_t wps[] = { 20, 4 };
+    unsigned n = 0, differs = 0, up = 0, down = 0, held = 0, left = 0, crept = 0, idle = 0;
+    for (unsigned t = 0; t < 2u; t++) {
+        table(t == 1u);
+        EACH(range, i, mode) for (unsigned p = 0; p < sizeof wps; p++) for (unsigned set = 30; set <= 200; set += 85) {
+            rx(); PUT(range, i, mode);
+            volts = 13.2f; pmr171_watt_w = 20;
+            if (!can_w((uint16_t)set) || set_w((uint16_t)set) != NULL) continue;
+            pmr171_watt_w = wps[p];
+            const uint8_t lvl = ts.power_level;
+            const float mine = key_up();
+            float want[5];
+            for (unsigned k = 0; k < 5u; k++) { want[k] = out_key_at(to[k]); out_unkey(mode); }
+            if (!(want[0] > 0.0f)) continue;
+            for (unsigned hold = 0; hold < 2u; hold++) {
+                ts.dmod_mode = DEMOD_CW;
+                const uint8_t user = ts.power_level;
+                ts.power_temp = user;
+                ts.tune_power_level = PMR171_POWER_STEPS - 7u;      /* the stages' step, as RadioManagement_Tune keys it */
+                ts.power_level = ts.tune_power_level;
+                tuning = true; (void)key_up(); ts.txrx_mode = TRX_MODE_TX; ts.tune = 1;
+                if (hold) tick(9, 0);
+                float was = ts.tx_power_factor;
+                for (unsigned k = 0; k < 5u; k++) {
+                    if (k == 0) { ts.power_level = user; ts.tune_power_level = PA_LEVEL_TUNE_KEEP_CURRENT; }
+                    if (!Pmr171EepromCal_OutStart(dial, to[k])) { differs++; break; }
+                    RadioManagement_TuneMove(&band_any, (power_level_t)ts.power_level);
+                    const float f = ts.tx_power_factor;
+                    n++;
+                    if (hold) held += f > at_step(9) || f > want[k] || !(f > 0.0f);
+                    else if (!bits_same(f, want[k]) && differs++ < 6u)
+                        printf("  moved: range %u %.2f MHz table %u, %u dW set, %u W: to %u dW %.6f for %.6f\n", range, dial / 1e6, t, set, wps[p], to[k], (double)f, (double)want[k]);
+                    up += f > was; down += f < was;
+                    was = f;
+                    (void)Pmr171EepromCal_OutStart(dial, 200u);     /* another figure, and a call that isn't the tuner's: no more */
+                    RadioManagement_SetPowerLevel(&band_any, (power_level_t)ts.power_level);
+                    crept += ts.tx_power_factor > f;
+                }
+                out_unkey(mode);
+                left += ts.power_level != lvl || !bits_same(key_up(), mine);
+            }
+            const float rest = ts.tx_power_factor;                  /* in receive it does nothing */
+            RadioManagement_TuneMove(&band_any, PA_LEVEL_FULL);
+            idle += !bits_same(ts.tx_power_factor, rest) || ts.power_level != lvl;
+        }
+    }
+    table(false); rx(); volts = 0; pmr171_watt_w = 20;
+    printf("carrier moved while keyed: %u, up %u, down %u, another drive %u, over a hold %u, left %u, crept up %u, in receive %u\n", n, up, down, differs, held, left, crept, idle);
+    CHECK(n > 4000u && up > 1000u && down > 300u && differs == 0u && held == 0u && left == 0u && crept == 0u && idle == 0u);
 }
 static void outside(void)
 {
@@ -286,6 +421,7 @@ static void outside(void)
            "watts told wrong %u, why told wrong %u, none %u\n", n, seven, under, edge, differs, over, capped, held_n, bad, lifted, left, told, said, none);
     CHECK(n > 8000u && seven > 4000u && under > 3000u && edge > 50u && lifted > 10u && bad == 0u && held_n == 0u);
     CHECK(differs == 0u && over == 0u && capped == 0u && left == 0u && told == 0u && said == 0u && none == 0u);
+    out_moves();
     /* asked for in receive it changes no key-up but TUNE's; a beacon on the air keeps its own power; not in steps: none */
     PUT(0, 5, DEMOD_CW); CHECK(set_w(150) == NULL);
     const float f15 = key_up();
@@ -401,6 +537,7 @@ int main(void)
     tn.lay = tun_layout(EEPROMCAL_MODEL_PMR171, 2);
     ts.tune_power_level = PA_LEVEL_TUNE_KEEP_CURRENT;
     caps_down();
+    holds();
     one_down();
     sweeps();
     outside();

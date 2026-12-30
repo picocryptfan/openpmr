@@ -84,7 +84,7 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
         NUM("Notch", " Hz", 200, 5000, 5, 800, MENU, UK_MENU_NOTCH_F),          /* the menu's bounds and step */
         NUM("Notch width", " Hz", 10, 600, 10, 80, MENU, UK_MENU_NOTCH_W),
         OPT("TONE", o_onoff, 0, MENU, UK_MENU_PEAK) } },
-    [UK_P_PA] = { "Power", UK_PA, UK_ROWS(10) {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
+    [UK_P_PA] = { "Power", UK_PA, UK_ROWS(11) {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
         NUM("Power step", "", 1, 30, 1, 5, PWR, UK_PWR_STEP),
         /* keys-ind: the Transmit group's power rows, their ranges and defaults (settings.c 673, 490, 313); watt-protect: one watt row */
         NUM("Watt protection", " W", 1, 50, 1, 20, SET, UK_SET_WATT), OPT("TX range", o_txrange, 0, SET, UK_SET_TX_RANGE),
@@ -93,16 +93,17 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
          * settings.c 426, 437, 878, 566-568, their stored ranges, shown in their own words by the glue). def is only what shows
          * before the panel first reads the rows: the Settings value replaces it at each open. */
         NUM("SWR trip", ":1", 2, 10, 1, 2, SET, UK_SET_SWR_TRIP), NUM("TX timer", " s", 40, 65, 1, 61, SET, UK_SET_TX_TIMER),
-        NUM("PA temp limit", " C", 40, 70, 1, 40, SET, UK_SET_PA_TEMP), OPT("Antenna tuner", o_offon, 0, SET, UK_SET_ATU),
+        NUM("PA temp limit", " C", 40, 70, 1, 40, SET, UK_SET_PA_TEMP), NUM("PA throttle from", " C", 40, 66, 1, 50, SET, UK_SET_PA_THROTTLE),   /* full-power */
+        OPT("Antenna tuner", o_offon, 0, SET, UK_SET_ATU),
         NUM("Auto tune at SWR", "", 14, 80, 1, 14, SET, UK_SET_ATU_AUTO), NUM("Tuner accepts SWR", "", 15, 80, 1, 15, SET, UK_SET_ATU_ACCEPT) } },
     [UK_P_CW] = { "CW keyer", UK_BAND, UK_ROWS(4) {
         NUM("Speed", " WPM", 5, 48, 1, 22, CW, CWP_SPEED), OPT("Keyer", o_key, 0, CW, CWP_KEY),
         NUM("Pitch", " Hz", 400, 2000, 10, 600, CW, CWP_STF), OPT("Break-in", o_bkin, 0, NONE, 0) } },
-    /* dead-keys: SPLIT held, the stock's T-CTSS, R-CTSS and L-Voice: the FM panel's tone items and
-     * Settings' FM tone burst; the stock's L-Time has nothing behind it (UHSDR's burst is a fixed 1 s) */
-    [UK_P_CTCSS] = { "CTCSS", UK_SPLIT, UK_ROWS(3) {
+    /* dead-keys: SPLIT held, the stock's T-CTSS, R-CTSS L-Voice and L-Time: the FM panel's tone items,
+     * Settings' FM tone burst and, since stock-small M15, its length (10 ms units, as the stock's) */
+    [UK_P_CTCSS] = { "CTCSS", UK_SPLIT, UK_ROWS(4) {
         NUM("TX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_TX), NUM("RX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_RX),
-        OPT("Tone burst", o_burst, 0, SET, UK_SET_BURST) } },
+        OPT("Tone burst", o_burst, 0, SET, UK_SET_BURST), NUM("Burst length", "0 ms", 50, 300, 1, 100, SET, UK_SET_BURST_T) } },
     /* dead-keys: RF held, the stock's USB or SDR; the line in jack's gain (Settings 79): since usb-gain-fix USB TX
      * takes the computer's level, so the row is the line in gain alone (settings-app-fix) */
     [UK_P_USBA] = { "USB audio", UK_RF, UK_ROWS(2) {
@@ -154,9 +155,9 @@ int32_t uk_spec_from_uhsdr(unsigned ctl, int32_t u)
 
 unsigned uk_set_key(unsigned ctl)
 {
-    static const uint16_t key[UK_SETS] = { 372, 303, 436, 79, 673, 490, 313, 426, 437, 878, 566, 567, 568 };   /* Line out level, FM tone burst, USB to the PC, Line in gain;
+    static const uint16_t key[UK_SETS] = { 372, 303, 508, 436, 79, 673, 490, 313, 426, 437, 878, 637, 566, 567, 568 };   /* Line out level, FM tone burst and its length, USB to the PC, Line in gain;
                                                                     * keys-ind: Watt protection (watt-protect), TX range, Tune power;
-                                                                    * menus-fix: SWR trip, TX timer, PA temp limit, Antenna tuner, Auto tune at SWR, Tuner accepts SWR */
+                                                                    * menus-fix: SWR trip, TX timer, PA temp limit, PA throttle from (full-power), Antenna tuner, Auto tune at SWR, Tuner accepts SWR */
     return ctl < UK_SETS ? key[ctl] : 0u;
 }
 
@@ -870,7 +871,7 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     o.panel = is_long ? e->lp : e->sp;
     o.arg = arg;
     o.tx = (uint8_t)(is_long && e->ltx);
-    if (key == UK_NUM && is_long && (arg < 1 || arg > 4)) { o.act = UK_A_NONE; o.tx = 0; }
+    if (key == UK_NUM && is_long && (arg < 1 || arg > 4)) { o.act = e->l == UK_A_AUTOCALL && arg == 7 ? UK_A_SNAP : UK_A_NONE; o.tx = 0; }
 #ifdef PMR171_RX_ONLY
     if (o.tx) { s->msg = UK_MSG_TX; return o; }   /* the receive-only image: nothing sends */
 #endif
@@ -941,7 +942,7 @@ static const uk_pair_t bar_keydir[] = {{"knob", "move"}, {"MENU", "close"}};
 /* menus-fix: MENU held, a row per key, short ; held (docs/manual/03-keys-and-screens.md) */
 const uk_pair_t uk_keydir[] = {
     {"Knob", "step; hold: Apps"}, {"MENU", "Apps; hold: this list"}, {"Up Down", "tune; hold: x10"},
-    {"Left Right", "1 step; hold: scan"}, {"0-9", "freq; hold 1-4: TX A-CALL"}, {"MODE", "Modes; hold: its page"},
+    {"Left Right", "1 step; hold: scan"}, {"0-9", "freq; hold 1-4: TX A-CALL"}, {"7", "hold: onto a carrier"}, {"MODE", "Modes; hold: its page"},
     {"BAND", "bands; hold: channels"}, {"BW", "width; hold: Spectrum"}, {"A/B", "swap; hold: A to B"},
     {"SPLIT", "split; hold: CTCSS"}, {"AF", "Audio; hold: mute"}, {"RF", "RF, IF; hold: USB audio"},
     {"R/X", "RIT, XIT; hold: offsets"}, {"NR", "NR; hold: display"}, {"DSP", "DSP; hold: DSP off, on"},

@@ -77,6 +77,7 @@ CAP2_TUNE = 1 << 3                                # TUNER_CTL (ctl-tune)
 CAP2_DIAG = 1 << 0                                # HELLO_ACK's second word: DIAG_GET, DIAG, RESTART
 STATE_ABOUT = 0x40                                # STATE flags: the watts on the TX frequency are a guess, not measured there
 CAP2_IQ = 1 << 9                                  # IQ, stream 7: the receiver's I/Q
+CAP2_SWEEP = 1 << 10                             # SWEEP: the radio's SWR sweep
 CAP2_HAND = 1 << 8                                # STATE_SET takes "by": a person's tap or a program's set
 CAP2_WSPR = 1 << 6                                # WSPR_CTL, WSPR_STATE: the radio's WSPR beacons
 WSPR_TEXT_MAX = 64
@@ -207,6 +208,7 @@ class T(enum.IntEnum):
     SCAN_STATE = 0xD9                            # ctl-scan
     WSPR_CTL = 0xDA                              # wspr-send-3
     WSPR_STATE = 0xDB
+    SWEEP = 0xDD                                 # sweep-app: the SWR sweep, both ways
     IQ = 0xDC
     SAT_LIST = 0xAA
     SAT_SET = 0xAB
@@ -418,6 +420,43 @@ def _diag_decode(mtype: "T", p: bytes) -> dict:
     return out if mtype == T.DIAG_GET else dict(out, data=p[2:])
 
 
+SWEEP_STOP, SWEEP_START, SWEEP_ASK, SWEEP_STATE, SWEEP_POINTS = range(5)
+_SWEEP_STATE = struct.Struct("<BBBBHHIIB")
+_SWEEP_NAMES = ("run", "end", "flags", "id", "done", "total", "lo_hz", "hi_hz", "watts")
+
+
+def _sweep_decode(p: bytes) -> dict:
+    """SWEEP by its first byte, with the radio's length and value checks (as firmware/oproto)."""
+    if not p:
+        raise OprotoError(Err.BAD_LENGTH, "SWEEP: 0 bytes")
+    if p[0] > SWEEP_POINTS:
+        raise OprotoError(Err.BAD_VALUE, f"SWEEP: {p[0]}")
+    if p[0] == SWEEP_STATE:
+        if len(p) < 1 + _SWEEP_STATE.size:
+            raise OprotoError(Err.BAD_LENGTH, f"SWEEP: {len(p)} bytes")
+        out = dict(zip(_SWEEP_NAMES, _SWEEP_STATE.unpack_from(p, 1)), op=SWEEP_STATE)
+        text = p[1 + _SWEEP_STATE.size:]
+        if out["run"] > 2 or len(text) > 64:
+            raise OprotoError(Err.BAD_VALUE, "SWEEP: state")
+        return dict(out, text=text.decode("ascii", "replace"))
+    if p[0] == SWEEP_POINTS:
+        if not 10 <= len(p) <= 4 + 32 * 6 or (len(p) - 4) % 6:
+            raise OprotoError(Err.BAD_LENGTH, f"SWEEP: {len(p)} bytes")
+        return {"op": SWEEP_POINTS, "id": p[1], "first": int.from_bytes(p[2:4], "little"),
+                "points": [list(x) for x in struct.iter_unpack("<IH", p[4:])]}
+    return {"op": p[0]}
+
+
+def _sweep_encode(f: dict) -> bytes:
+    p = bytes((f["op"],))
+    if f["op"] == SWEEP_STATE:
+        p += _SWEEP_STATE.pack(*(f[n] for n in _SWEEP_NAMES)) + f.get("text", "").encode("ascii")
+    elif f["op"] == SWEEP_POINTS:
+        p += struct.pack("<BH", f["id"], f["first"]) + b"".join(struct.pack("<IH", *x) for x in f["points"])
+    _sweep_decode(p)
+    return p
+
+
 def _diag_encode(mtype: "T", f: dict) -> bytes:
     p = bytes((f["how"],)) if mtype == T.RESTART else bytes((f["section"], f.get("arg", 0))) + bytes(f.get("data", b""))
     _diag_decode(mtype, p)
@@ -427,6 +466,8 @@ def _diag_encode(mtype: "T", f: dict) -> bytes:
 def encode_payload(mtype: int, fields: dict) -> bytes:
     if mtype in (T.DIAG_GET, T.DIAG, T.RESTART):
         return _diag_encode(T(mtype), fields)
+    if mtype == T.SWEEP:
+        return _sweep_encode(fields)
     if mtype == T.HELLO_ACK and "release" in fields:   # 1.3: the release name; then the second capability word
         rel = fields["release"].encode()
         if len(rel) > NAME_MAX:
@@ -493,6 +534,8 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
         out += bytes((fields["scale"],))
     if mtype == T.FT8_STATE:
         out += struct.pack("<I", fields.get("slice_cycles", 0))
+    if mtype == T.TEXT_STATE and "stops" in fields:     # CW: the radio's count of stops
+        out += bytes((fields["stops"] & 0xFF,))
     if mtype == T.PONG and "too_big" in fields:
         out += struct.pack("<4I", *(fields.get(n, 0) for n in PONG_COUNTS))
     if len(out) > PAYLOAD_MAX:
@@ -503,6 +546,8 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
 def decode_payload(mtype: int, p: bytes) -> dict:
     if mtype in (T.DIAG_GET, T.DIAG, T.RESTART):
         return _diag_decode(T(mtype), bytes(p))
+    if mtype == T.SWEEP:
+        return _sweep_decode(bytes(p))
     if mtype == T.HELLO_ACK and len(p) > 11:   # 1.3: the release name; then the second capability word; the rest ignored
         end = 12 + p[11]
         if p[11] > NAME_MAX or end > len(p):
@@ -523,6 +568,8 @@ def decode_payload(mtype: int, p: bytes) -> dict:
             out["drive_dw"], out["top_dw"] = struct.unpack("<HH", p[21:25])
         if len(p) >= 29:
             out["trip_dw"], out["tune_dw"] = struct.unpack("<HH", p[25:29])
+        if len(p) >= 31:
+            out["held"], out["held_c"] = struct.unpack("<Bb", p[29:31])   # full-power: why the power is under what is set
         return out
     """The fields of one message; OprotoError with the radio's error code when it can't be read."""
     try:
@@ -599,6 +646,8 @@ def decode_payload(mtype: int, p: bytes) -> dict:
         if len(p) < size + 4:
             raise OprotoError(Err.BAD_LENGTH, f"FT8_STATE: {len(p)} bytes")
         out["slice_cycles"] = struct.unpack_from("<I", p, size)[0]
+    if mtype == T.TEXT_STATE and len(p) > size:         # absent from a radio that doesn't count its stops
+        out["stops"] = p[size]
     if mtype == T.PONG and len(p) > size:               # 1.2: the drop counts, all four or none
         if len(p) < size + 16:
             raise OprotoError(Err.BAD_LENGTH, f"PONG: {len(p)} bytes, {size} or {size + 16}")
@@ -799,6 +848,8 @@ def encode(mtype: int, seq: int, fields: dict | None = None) -> bytes:
 
 
 def needs_control(mtype: int, fields: dict) -> bool:
+    if mtype == T.SWEEP:   # sweep-app: only a start needs it
+        return fields.get("op") == SWEEP_START
     if mtype in (T.SAT_CTL, T.SSTV_SEND, T.SCAN_CTL, T.TUNER_CTL, T.WSPR_CTL):   # a stop needs no control
         return fields.get("action", 0) != 0
     return mtype in CONTROL_TYPES or (mtype == T.PTT and fields.get("on", 0) != 0)

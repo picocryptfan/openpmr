@@ -16,11 +16,18 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch);
 /* The battery and NTC reads on the meters' cadence (meters_tick: every 80 ms), called each
  * main-loop tick with HAL_GetTick() before the TX protection's: pwmt.voltage in 10 mV; true when it changed. */
 int Pmr171Meters_Tick(uint32_t ms);
+/* Each main-loop tick: the low voltage cutoff's seconds left (meters_lowv_left), by the saved voltmeter calibration, so
+ * no CAT program can bring it on; busy: an update's question or notice is up, or one is being received; touched_ms: the
+ * last key or knob turn. */
+int Pmr171Meters_LowVoltLeft(uint32_t ms, int busy, uint32_t touched_ms);
 /* The same reading for the checks (TX protection, firmware update): by the saved voltmeter calibration, while
  * pwmt.voltage, the one shown, follows CAT 0x63's too. In 10 mV, 0 before the first reading. */
 uint32_t Pmr171Meters_Supply10mv(void);
 /* watts-power: the supply a key-up's drive is worked out with, in volts: the highest average read wholly in receive over
  * the last 10 s of receiving; 0 none (the 13.8 V row) */
+int  Pmr171Meters_RawKnown(void);   /* tune-wire: 1 when this board's raw-count curve is measured */
+int  Pmr171Meters_RawRest(float *fwd, float *rev);   /* the detectors' counts in receive, the last result; 0 none yet */
+/* Pmr171Meters_RawNow, the last result less those, is declared where it is used: meters.h's bool isn't the UI files' */
 float Pmr171Meters_RxVolts(void);
 /* watts-screen: the watts, 0.1 W rounded up, under which the SWR trip's time doesn't run at hz: txprotect's own forward
  * floor through the meter's curve and the band's trim; 0 not known (V/UHF, no curve) */

@@ -15,6 +15,7 @@ uint8_t RadioManagement_PowerLevelMin(void);
 typedef struct { uint32_t hz; } BandInfo;            /* the SWR sweep's step up, keyed: test_tuneoff */
 const BandInfo *RadioManagement_GetBand(uint32_t freq);
 bool RadioManagement_SetPowerLevel(const BandInfo *band, uint8_t level);
+void RadioManagement_TuneMove(const BandInfo *band, uint8_t level);
 uint8_t RadioManagement_PowerStepSet(void);          /* power-steps-3 (master): 0, UHSDR levels */
 uint8_t RadioManagement_PowerStepDrive(uint8_t set);  /* tuner-floor: the step a kept one drives at */
 #define PMR171_POWER_STEPS 30u

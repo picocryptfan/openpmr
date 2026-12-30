@@ -420,6 +420,10 @@ void Pmr171Olivia_PttPress(void)
 /* text held (typed, its Send not asked) isn't a send: a press keys, and drops the text as before */
 _Bool Pmr171Olivia_Sending(void) { return ov_on && (ov_state != OV_IDLE || !ov_held); }
 void Pmr171Olivia_PttStop(void) { if (ov_on) ov_cancel(true); }
+void Pmr171Olivia_LinkGone(int port)          /* link-stops: port's session or control ended */
+{
+    if (ov_on && port >= 0 && ov_owner == port) ov_cancel(!(Board_PttDahLinePressed() || Board_DitLinePressed()));
+}
 void Pmr171Olivia_TxHz(uint16_t *from_hz, uint16_t *to_hz)
 {
     uint8_t k;

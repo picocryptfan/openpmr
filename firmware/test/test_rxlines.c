@@ -198,6 +198,11 @@ static void t_paths(void)
     s = load(FORK "/hardware/uhsdr_board.c");
     ORDER("void Board_Powerdown()", "Pmr171Expander_PowerOff();", "__disable_irq();", "Pmr171RxLines_Hold();", "HAL_RCC_DeInit();",
           "GPIO_ResetBits(PMR171_FULL_POWER_HOLD_PORT", "for(;;)");
+    /* stock-gaps: the start's order: expanders, clock chip, receive chip, BK4819, then the panel */
+    ORDER("void Board_InitMinimal()", "Pmr171Expander_Init();", "Pmr171RfPath_Init();", "\n    Osc_Init();", "Pmr171Pll_Init();",
+          "Pmr171Bk_Init();", "Pmr171Expander_PanelReset();", "#ifndef PMR171_BOARD\n    // Initialize LO");
+    s = load(FORK "/drivers/pmr171/pmr171_expander_glue.c");
+    ORDER("void Pmr171Expander_Init(void)", "expander_start_front_off(&pmr171_expanders", "\n}\n");
     /* a fault: after TX off, before the reset (test_fault runs it) */
     s = load(FORK "/drivers/pmr171/pmr171_fault.c");
     ORDER("void Pmr171Fault_Reset(void)", "Pmr171TxProtect_FaultOff();", "Pmr171RxLines_Hold();", "NVIC_SystemReset();");

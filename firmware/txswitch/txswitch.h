@@ -13,6 +13,9 @@
 #define TXSW_ANY_VARIANT 0u
 #define TXSW_PMR171      6u      /* the stock's model identity of the PMR-171 (as TXPR_PMR171) */
 #define TXSW_NONE        0xffu   /* no value: no write */
+/* T/R pin to drive, in counts of the 1 ms tick: 10 ms at least. The stock waits for the BK4819 alone (3 to 6 ms, worked out, not
+ * measured); what PB1 switches is not known, and a relay that still moves must not switch power */
+#define TXSW_TR_WAIT_MS 11u
 #define TXSW_MAX_OPS     23u   /* the unkey: 6 steps and two latches of 6 (bit 12, code, strobe low, wait, high, bit 12),
                                   the receive band bits again (txsw_unkey_rx, at most 4), then the speaker amp on again
                                   (txsw_spk_unkey) */

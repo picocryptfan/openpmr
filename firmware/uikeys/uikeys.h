@@ -49,6 +49,7 @@ enum uk_act {
     UK_A_TONE_BURST,    /* channel mode's BW held: the FM tone burst (in FM), else the next RX filter */
     UK_A_SPLIT,         /* SPLIT pressed: split on or off (the glue's glue_set_split, the other VFO for TX) */
     UK_A_TX_LOCK,       /* PA held (keys-ind): arg 1 TX off (the TX lock setting on), 0 TX on; the glue sets the row */
+    UK_A_SNAP,          /* 7 held, the stock's: tune onto the carrier in the passband (snap_start, pmr171_uikeys_glue.c) */
     UK_A_PANEL_EDIT,    /* menus-fix: a panel's row entered or left (uk_state_t.edit), arg the row */
     UK_ACTS
 };
@@ -155,9 +156,9 @@ enum { UK_SRC_NONE = 0, UK_SRC_RX, UK_SRC_CW, UK_SRC_SPEC, UK_SRC_MENU, UK_SRC_N
 enum uk_rxo_ctl { UK_RXO_RIT = 0, UK_RXO_XIT };
 /* UK_SRC_SET rows (dead-keys): a Settings row by its config id (uk_set_key), read and set as the
  * link sets it (Pmr171UiApps_RowGet, Pmr171UiApps_RowSetLink); the row's range is the Settings row's. */
-enum uk_set_ctl { UK_SET_LINE_OUT = 0, UK_SET_BURST, UK_SET_USB_FMT, UK_SET_LINE_IN,
+enum uk_set_ctl { UK_SET_LINE_OUT = 0, UK_SET_BURST, UK_SET_BURST_T, UK_SET_USB_FMT, UK_SET_LINE_IN,
     UK_SET_WATT, UK_SET_TX_RANGE, UK_SET_TUNE_PWR,   /* keys-ind: the PA panel's */
-    UK_SET_SWR_TRIP, UK_SET_TX_TIMER, UK_SET_PA_TEMP, UK_SET_ATU, UK_SET_ATU_AUTO, UK_SET_ATU_ACCEPT,   /* menus-fix: the PA panel's too */
+    UK_SET_SWR_TRIP, UK_SET_TX_TIMER, UK_SET_PA_TEMP, UK_SET_PA_THROTTLE, UK_SET_ATU, UK_SET_ATU_AUTO, UK_SET_ATU_ACCEPT,   /* menus-fix: the PA panel's too */
     UK_SETS };
 unsigned uk_set_key(unsigned ctl);   /* the config id, 0 for none */
 /* R/X (dead-keys): RIT, XIT or off, the stock's R/X press; the two offsets kept apart (the stock's

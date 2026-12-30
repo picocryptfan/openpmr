@@ -15,6 +15,7 @@
 #include <math.h>
 #include <unistd.h>
 #include <sys/wait.h>
+static _Bool Pmr171WsprTx_Sending(void) { return 0; }
 static void Pmr171WsprTx_Stop(void) { }   /* its own test: test_pttstop_glue.c */
 #include "uhsdr_board.h"
 #define __IO volatile
@@ -22,6 +23,7 @@ static void Pmr171WsprTx_Stop(void) { }   /* its own test: test_pttstop_glue.c *
 #define CW_KEYER_MODE_IAM_A 1
 #define CW_KEYER_MODE_STRAIGHT 2
 #define CW_KEYER_MODE_ULTIMATE 3
+#define CW_KEYER_MODE_BUG 4
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
 #ifdef CS_KEEP
@@ -112,10 +114,15 @@ static int txp_look(uint32_t hz, uint8_t m) { (void)hz; (void)m; return txp_now;
 #undef RadioManagement_Tune
 int Pmr171Oproto_InControl(int p) { return p >= 0 && p < 2; }   /* as the real one: no port (-1) holds nothing */
 int Pmr171Oproto_MenuPort(void) { return 0; }
+int Pmr171UiKeys_KeyLink(void) { return 0; }   /* link-stops: no KEY of an app's here */
+int Pmr171Oproto_KeyPort(void) { return 0; }
+void Pmr171UiKeys_Note(const char *s) { (void)s; }
 bool Pmr171Oproto_PttActive(void) { return app_ptt; }
 void Pmr171Ft8_StationText(char *b, size_t n) { snprintf(b, n, "Q9ABC FN84"); }
 uint32_t Pmr171UiKeys_KeyUpHz(void);
 uint32_t Pmr171UiKeys_KeyUpHz(void) { return 14050000u; }
+int Pmr171TxPolicy_LockOn(void) { return 0; }
+volatile uint32_t pmr171_txpr_trip_count;
 int Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return TXP_OK; }
 void Pmr171Olivia_PttPress(void) {}
 int Pmr171Olivia_Poll(uint32_t n, struct oproto_msg *a) { (void)n; (void)a; return -1; }

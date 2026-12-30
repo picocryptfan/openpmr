@@ -64,7 +64,7 @@ int main(void)
 #ifdef PMR171_RX_ONLY
         const uint32_t tune = 0u;                    /* the receive-only image: never offered */
 #else
-        const uint32_t tune = OPROTO_CAP2_WSPR | OPROTO_CAP2_HELL | (tuner ? OPROTO_CAP2_TUNE : 0u);   /* and the WSPR beacons and Feld Hell */
+        const uint32_t tune = OPROTO_CAP2_WSPR | OPROTO_CAP2_HELL | OPROTO_CAP2_SWEEP | (tuner ? OPROTO_CAP2_TUNE : 0u);   /* and the WSPR beacons and Feld Hell */
 #endif
         for (int again = 0; again < 2; again++) {    /* and at a second HELLO of the same start */
             hello(seq++);

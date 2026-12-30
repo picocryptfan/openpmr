@@ -76,6 +76,7 @@
     return now === null || now === i.value.text || i.kind !== 2 ? say(v) : null;
   }
   const low = x => String(x === undefined || x === null ? '' : x).trim().toLowerCase();
+  const CW_TAIL = 0x4000 + 89;   // TX to RX delay
   // Rows whose stored values were numbered otherwise in a release, each numbering's words from 0 up (from its settings.c,
   // web/test/fixtures/settings-words.json): Linked view to test.10, Tuning step to test.10, Tune power in test.5 and 6,
   // then to test.12.
@@ -107,6 +108,7 @@
     if (i.kind !== 2) return choices.includes(said) || said === 'off';
     if (GLUE.has(i.item) && !/^\d+$/.test(said)) return false;   // a satellite's name and pass, "set by computer"
     const n = parseFloat(said);
+    if (i.item === CW_TAIL && n === v * 10) return false;   // test.16 and before said 10 ms a step: the setting is the same, the time was longer
     return Number.isNaN(n) ? said === 'off' || said === zero : n !== numberOf(i, v);
   }
   // What a restore's plan leaves out for its words, for the page: rows renumbered since, then an older version's watts, then rows that disagree.
@@ -160,7 +162,7 @@
     ['tot-timer', [437]], ['tune power level', [313]], ['mic/line select', [5]], ['mic input gain', [78]],
     ['line input gain', [79]], ['tx compressor', [655]], ['tx eq bass', [364]], ['tx eq treble', [365]],
     ['tx eq 500hz', [652]], ['tx eq 1khz', [653]], ['tx eq 2khz', [654]], ['vox_en', [506]], ['vox_threshold', [507]],
-    ['agc wdsp mode', [375]], ['agc wdsp threshold', [376]], ['rx nb setting', [76]], ['dsp nb time', [565]], ['dsp nr strength', [161]], ['dsp nr type', [563]], ['dsp lms gain', [564]], ['dsp notch width', [648]],
+    ['agc wdsp mode', [375]], ['agc wdsp threshold', [376]], ['rx nb setting', [76]], ['dsp nb time', [565]], ['dsp nr strength', [161]], ['dsp nr type', [563]], ['dsp lms gain', [564]], ['dsp notch width', [648]], ['dsp nb', [0x1000 + 65]], ['dsp notch freq', [356]],
     ['rx edge low', [656]], ['rx edge high', [657]], ['cw edge low', [658]], ['cw edge high', [659]], ['band-pull', [505]],
     ['cw keyer speed', [13]], ['cw keyer mode', [14]], ['cw keyer weight', [388]], ['cw side/offset freq', [80]],
     ['cw sidetone gain', [15]], ['cw paddle reverse', [88]], ['cw tx->rx delay', [89]],
@@ -178,7 +180,13 @@
     ['tuner time', [569]], ['tuner steps', [570]], ['low voltage shutdown', [0x1008]], ['low voltage threshold', [387, v => v + 30]],
     ['save out-of-band freq.', [0x1003]], ['rx filter model', [434, v => (v > 7 ? 8 : v)]],
   ]);
+  const DSP_MODE = 0x1000 + 66, FM_ROWS = [4, 17];   // settings.c ST_R_DSP_MODE; the Mode row's FM and APRS
   const RF_GAIN = 0x1000 + 59, PREAMP = 0x1000 + 62;   // settings.c ST_R_RF_GAIN, ST_R_PREAMP
+  // Channel levels, and the rows a channel's own levels stand in for while it is in use (pmr171_chanui_glue.c lv_get):
+  // volume, handset volume, FM squelch, RF gain, preamp, AGC and its threshold, RX bass and treble, mic gain. The app can't
+  // tell whether a channel is in use, so with the setting on a settings copy is taken and put back with it off for the while.
+  const CHAN_LEVELS = 0x4000 + 510;
+  const LEVELS = new Set([0x1000 + 58, 0x4000 + 488, 0x4000 + 304, RF_GAIN, PREAMP, 0x4000 + 375, 0x4000 + 376, 0x4000 + 360, 0x4000 + 361, 0x4000 + 78]);
   // fix-344-4: what a row's live range follows on the radio (settings.c row_lo, row_hi): the mode (Tune power's lowest
   // is 5 in FM, 0 outside it on a top-30 board) and the board's step tops, as STATE gives them
   const boundKey = s => (s ? [s.mode, s.step_top, s.step_fm_top].join('/') : '');
@@ -381,6 +389,32 @@
     backup() {
       return this.items.filter(i => valued(i) && i.value).map(i => ({ item: i.item, label: this.path(i), value: texted(i) ? 0 : i.value.value, text: texted(i) ? rowText(i) : i.value.text, ...(texted(i) ? { kind: 6 } : {}) }));
     }
+    levelsOn() { const i = this.byId.get(CHAN_LEVELS); return !!(i && i.value && i.value.value); }
+    // Runs fn with Channel levels off, so that the level rows are the radio's own and not a channel's, then puts it back on.
+    // Gives what fn gave; throws when it can't be turned off, with fn not run; left: called when it can't be put back.
+    async ownLevels(session, fn, left) {
+      await this.set(session, CHAN_LEVELS, 0);
+      try {
+        for (const item of LEVELS) if (this.byId.has(item)) await this.refresh(session, item);
+        return await fn();
+      } finally {
+        try { await this.set(session, CHAN_LEVELS, 1); } catch (e) { left(errorText(e)); }
+      }
+    }
+    // A copy of the settings: { list, note }. On a channel with levels of its own the radio's are asked for, which takes control.
+    async copy(session, control) {
+      if (!this.levelsOn()) return { list: this.backup(), note: '' };
+      let note = '';
+      try {
+        if (!control) throw new Error('ask for control first');
+        const list = await this.ownLevels(session, () => this.backup(), why => { note = ' Channel levels is off now and could not be turned on again: ' + why + '.'; });
+        const row = list.find(s => s.item === CHAN_LEVELS);
+        if (row) { row.value = 1; row.text = 'on'; }
+        return { list, note };
+      } catch (e) {
+        return { list: this.backup(), note: ' Channel levels is on: if a channel is in use, this file has its volume, gains and squelch, not the VFO\'s (' + errorText(e) + ').' };
+      }
+    }
     // A backup's setting on this radio: by id (a table row's id is stable; another's when its label matches too),
     // else by label, so a file from before the table finds its rows.
     match(s) {
@@ -409,10 +443,11 @@
       const i = this.match(s);
       if (i && (i.item === s.item || low(this.path(i)) === low(s.label))) return s;
       const a = V1.get(String(s.label).split(' / ').pop().toLowerCase());
-      return a ? { ...s, item: 0x4000 + a[0], value: a[1] ? a[1](s.value) : s.value } : s;
+      return a ? { ...s, item: a[0] < 0x1000 ? 0x4000 + a[0] : a[0], value: a[1] ? a[1](s.value) : s.value } : s;
     }
     plan(list) {
-      const preamp = list.some(s0 => { const s = this.alias(s0), i = this.match(s); return !!i && i.item === PREAMP && !!i.value && Number(s.value) !== i.value.value; });   // the file changes it
+      const lv = this.levelsOn(), level = i => lv && LEVELS.has(i.item);   // what these rows show may be a channel's: set whatever they show
+      const preamp = list.some(s0 => { const s = this.alias(s0), i = this.match(s); return !!i && i.item === PREAMP && !!i.value && (level(i) || Number(s.value) !== i.value.value); });   // the file changes it
       const out = [], missing = [], clamped = [], refused = [], moved = [], older = [], vox = this.voxIn(list), newer = list.some(s => s.item === POWER_WATTS);   // no version with it counts Tune power from 25
       for (const s0 of list) {
         const s = this.alias(s0), i = this.match(s);
@@ -431,10 +466,10 @@
         if (s === s0 || s.value === s0.value) if (disagrees(i, n, s.text, s !== s0)) { refused.push({ item: i.item, label: this.path(i) }); continue; }
         // watts from a build with the Low power row: on a band not measured it keyed the step, which the file has not; here they are watts. Only less than the watts in use
         if (i.item === POWER_WATTS && n > 0 && !(n < i.value.value) && list.some(o => o.item === LOW_POWER)) { if (n !== i.value.value) older.push({ item: i.item, label: this.path(i) }); continue; }
-        if (n === i.value.value) continue;   // as the radio stores it, out of the mode's live range or not (Tune power's 0 in FM)
+        if (n === i.value.value && !level(i)) continue;   // as the radio stores it, out of the mode's live range or not (Tune power's 0 in FM)
         if (i.item === RF_GAIN && preamp) {   // held to the range the radio gives after its new preamp: restore()
           const after = wordsOf(i, n);
-          out.push({ item: i.item, label: this.path(i), before: i.value.text, after: after === null ? 'stored value ' + n : after, value: n, clamped: null, tx: i.tx, own: false, auto: false, crypt: false, restart: i.restart, live: true });
+          out.push({ item: i.item, label: this.path(i), before: i.value.text, after: after === null ? 'stored value ' + n : after, value: n, clamped: null, tx: i.tx, own: false, auto: false, crypt: false, restart: i.restart, live: true, vfo: level(i) });
           continue;
         }
         if (i.item === POWER_WATTS && n > 0 && n < 10 && !this.byId.get(POWER_PCT)) { missing.push(s); continue; }   // watts-app
@@ -447,18 +482,31 @@
         const to = v === n ? null : i.kind === 1 && i.desc && i.desc.choices && i.desc.choices[v - lo] !== undefined ? i.desc.choices[v - lo] : String(numberOf(i, v));
         if (to !== null) clamped.push({ item: i.item, label: this.path(i), saved: String(numberOf(i, n)), to, change: i.value.value !== v });
         const auto = this.startsTx(i, v, vox), crypt = this.changesCrypt(i, v), own = auto || crypt, after = wordsOf(i, v);
-        if (i.value.value !== v) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: after === null ? 'stored value ' + v : after, value: v, clamped: to, tx: i.tx || own, own, auto, crypt, restart: i.restart });
+        if (i.value.value !== v || level(i)) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: after === null ? 'stored value ' + v : after, value: v, clamped: to, tx: i.tx || own, own, auto, crypt, restart: i.restart, vfo: level(i) });
       }
       const at = id => out.findIndex(c => c.item === id), p = at(PREAMP), g = at(RF_GAIN);
       if (g >= 0 && p > g) out.splice(g, 0, ...out.splice(p, 1));   // preamp B holds RF gain to 48, so the preamp goes first (Aram, #414)
+      // app-noise: the radio takes no DSP mode in FM, so it is set while the radio is out of FM: before a Mode that goes there, after one that leaves
+      const d = at(DSP_MODE), m = at(O.MODE_ROW);
+      if (d >= 0 && m >= 0) { const [c] = out.splice(d, 1), k = at(O.MODE_ROW); out.splice(FM_ROWS.includes(out[k].value) ? k : k + 1, 0, c); }
       return { changes: out, missing, clamped, refused, moved, older };
     }
     // Sets each change; TX-related ones only when withTx, or withTx(change) when it is a function. Returns { done, skipped, crypt, errors: [{ label, error }],
     // held: [{ label, text }] }: crypt, the names of the Crypt rows among the skipped; held, a value the radio took as another (the range moved since the plan), and what it holds.
     // After a Stop the rest goes on, but for the rows that let the radio transmit by itself: those are among the errors.
     async restore(session, plan, withTx) {
-      const r = { done: 0, skipped: 0, crypt: [], errors: [], held: [] }, stopped = () => (session ? session.stops : 0), stops = stopped();
-      for (const c of plan.changes) {
+      const r = { done: 0, skipped: 0, crypt: [], errors: [], held: [] };
+      const own = plan.changes.filter(c => c.vfo), rest = plan.changes.filter(c => !c.vfo && c.item !== CHAN_LEVELS), last = plan.changes.filter(c => c.item === CHAN_LEVELS);
+      if (!own.length || !this.levelsOn()) { await this.put(session, [...own, ...rest, ...last], withTx, r); return r; }
+      // the levels with Channel levels off, so that they are the VFO's, whatever channel is in use
+      try { await this.ownLevels(session, () => this.put(session, own, withTx, r), why => r.errors.push({ label: 'Channel levels', error: 'left off: ' + why })); }
+      catch (e) { for (const c of own) r.errors.push({ label: c.label, error: errorText(e) }); }
+      await this.put(session, [...rest, ...last], withTx, r);
+      return r;
+    }
+    async put(session, changes, withTx, r) {
+      const stopped = () => (session ? session.stops : 0), stops = stopped();
+      for (const c of changes) {
         if (c.tx && !(typeof withTx === 'function' ? withTx(c) : withTx)) { r.skipped++; if (c.crypt) r.crypt.push(String(c.label).split(' / ').pop()); continue; }
         if (stopped() !== stops && (c.auto || this.starts(c.item, c.value))) { r.errors.push({ label: c.label, error: 'Cancelled before it was sent.' }); continue; }
         try {
@@ -471,7 +519,6 @@
           r.errors.push({ label: c.label, error: errorText(e) });
         }
       }
-      return r;
     }
   }
   // fix-66-4 (Q10): ERROR 3's detail on SET_VALUE and SET_STEP, the reason a power row was refused (protocol.md §5)
@@ -499,8 +546,8 @@
 
   const C = root.OprotoChan || require('./channels.js');
   // A settings backup, or the channel backup with the settings beside its channels.
-  function backup(settings, radio, channelFile) {
-    const list = settings.backup(), sum = C.crc32(JSON.stringify(list));
+  function backup(settings, radio, channelFile, list = settings.backup()) {
+    const sum = C.crc32(JSON.stringify(list));
     if (channelFile) return JSON.stringify(Object.assign(JSON.parse(channelFile), { settings: list, settings_checksum: sum }), null, 1);
     return JSON.stringify({ format: 'pmr171-settings', version: 2, model: radio.model, variant: radio.variant, settings: list, settings_checksum: sum }, null, 1);
   }
@@ -555,7 +602,7 @@
     const p = panelFor(radio), why = p && p.pressOnly && p.pressOnly[name];
     return why ? keyLabel(name) + ': a short press only from the app; ' + why + '.' : null;
   }
-  // How long the app waits for a HOLD's answer: the radio answers at its long press (1500 ms, firmware/keys/keys.c
+  // How long the app waits for a HOLD's answer: the radio answers at its long press (1000 ms, firmware/keys/keys.c
   // long_ms) or when the key is let go, and lets go itself after 5 s with no release (docs/protocol.md, Keys).
   const HOLD_MS = 6000;
   // Keys with no KEY id that VFO_CTL (cap bit 21) does instead, and what each says on hover

@@ -109,6 +109,7 @@ bool Ft817Cat_TxOnCat(void);
 #undef RadioManagement_Request_TxOnCat
 #define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
 static volatile uint8_t ft817_port;
+static void cat_from(enum cat_iface port) { (void)port; }   /* its own test: test_gpsout.c */
 static struct { uint8_t dev_state; } pmr171_ft817_link;
 static struct cat_ctx ctx;
 static bool RadioManagement_Request_TxOnCat(void) { tx_ons++; return true; }
@@ -141,6 +142,8 @@ static void Pmr171Oproto_Poll(int connected);
 static void Pmr171Oproto_PassStart(void);
 static void Pmr171Pll_Poll(void) {}
 static void Pmr171Cat_Init(void) {}
+static void broadcast_poll(void) {}   /* test_broadcast */
+static void Pmr171About_TxPoll(void) {}   /* test_firsttx */
 static void cw_told_pass(void) {}   /* the code CW was told by: test_modeset_glue */
 static bool cat_kept_now(void) { return false; }   /* the CAT mode's hold (test_catfreq_glue) */
 static void Pmr171Chan_Poll(void) {}
@@ -215,6 +218,7 @@ static void streams_off(void) {}
 static void link_keys_off(void) {}
 static void Pmr171Sstv_SessionEnd(int port) { (void)port; }
 static void Pmr171WsprTx_LinkGone(int port) { (void)port; }   /* its own test: wsprsend.h */
+static void runs_gone(int port) { (void)port; }   /* its own test: test_send_glue.c */
 static void Pmr171Aprs_KissClosed(int port) { (void)port; }
 static void Pmr171Menu_SetCancel(void) {}
 static int opctl_lines(struct opctl *c, struct oproto_link *l, uint32_t count) { (void)l; c->lines = count; closes++; return 0; }

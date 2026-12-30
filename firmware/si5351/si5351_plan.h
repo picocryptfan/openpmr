@@ -37,6 +37,12 @@ int si5351_rx_plan(uint32_t xtal_hz, si5351_plan_t *p);
  * bits 2-0 are reserved, and it read 0x02 on a radio, not 0. */
 int si5351_start_plan(uint32_t xtal_hz, si5351_plan_t *p);
 
+/* The stock's writes before each receive tune (0x0804537c(0), 0x08045110): register 3, PLL B, the CLK1 divider and
+ * CLK1's control byte, the receive state's own values, with no PLL reset. After the first write wait
+ * SI5351_AGAIN_WAIT_US. */
+#define SI5351_AGAIN_WAIT_US 100u
+int si5351_rx_again_plan(uint32_t xtal_hz, si5351_plan_t *p);
+
 /* The transmit state: CLK2 at 4 x (tx_if_hz + offset_hz) by the stock's output rule
  * (a third of that above 270 MHz, a fifth above 810 MHz; R /64 up to 500 kHz and /8
  * up to 4 MHz; fractional multisynth from PLL A at 32 x crystal up to 100 MHz,

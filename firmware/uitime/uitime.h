@@ -10,12 +10,40 @@
 #include <stdint.h>   /* plain _Bool, no <stdbool.h>: UHSDR's files define their own bool */
 
 /* A note on screen: shown, then cleared once its time is up. A new note restarts it. */
-typedef struct { uint32_t until; _Bool up; } uitime_note_t;
+typedef struct { uint32_t until, at, dial; _Bool up, words, dial_known, tx; } uitime_note_t;
 
 static inline void uitime_note_show(uitime_note_t *n, uint32_t now_ms, uint32_t hold_ms)
 {
     n->until = now_ms + hold_ms;
+    n->at = now_ms;
     n->up = 1;
+    n->words = 0;
+}
+
+/* tune-wire: a tune's end words, with a power and an SWR to read: shown for UITIME_WORDS_MS, or until a key pressed
+ * after UITIME_WORDS_SEEN_MS (an earlier one was meant for the tune), a dial move or a key-up. dial_ok 0: the dial is
+ * not the user's yet (the tune's CW carrier moves it). uitime_note_pass each pass, before uitime_note_due. */
+#define UITIME_WORDS_MS 4000u
+#define UITIME_WORDS_SEEN_MS 300u
+static inline void uitime_note_words(uitime_note_t *n, uint32_t now_ms, _Bool tx)
+{
+    uitime_note_show(n, now_ms, UITIME_WORDS_MS);
+    n->words = 1;
+    n->dial_known = 0;
+    n->tx = tx;
+}
+
+static inline void uitime_note_pass(uitime_note_t *n, uint32_t now_ms, _Bool key, _Bool tx, _Bool dial_ok, uint32_t dial)
+{
+    if (!n->up || !n->words)
+        return;
+    if ((key && now_ms - n->at >= UITIME_WORDS_SEEN_MS) || (tx && !n->tx) || (dial_ok && n->dial_known && dial != n->dial))
+        n->until = now_ms;
+    n->tx = tx;
+    if (dial_ok) {
+        n->dial = dial;
+        n->dial_known = 1;
+    }
 }
 
 /* True once, when a shown note's time is up: the caller clears it from the screen. */

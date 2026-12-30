@@ -280,6 +280,27 @@ test('ctl-rx: the Receive view has a labelled control for each', () => {
   }
 });
 
+// one squelch control: the row of the mode the radio is in, FM's or the other
+test('ctl-rx: Squelch is the mode\'s own row', () => {
+  const S = require('../strip.js');
+  const tab = fs.readFileSync(path.join(__dirname, '../../firmware/settings/settings.c'), 'utf8');
+  const m = tab.match(/\{ (534), 4, ST_NUM, 0, A, 1, (\d+), (\d+), (\d+), "Squelch, not FM"/);
+  const FM = O.MODES.indexOf('FM'), fm = 0x4000 + 304, other = 0x4000 + +m[1];
+  const c = S.rxCtl('sql', 1);
+  assert.deepEqual([c.min, c.max, c.step], [+m[2], +m[3], +m[4]]);
+  O.MODES.forEach((name, mode) => {
+    const mine = mode === FM ? fm : other, not = mode === FM ? other : fm;
+    assert.equal(S.rxCtl('sql', mode).item, mine, name);
+    assert.deepEqual(S.rxSet('sql', 7, mode), { type: O.T.SET_VALUE, fields: { item: mine, value: 7 } });
+    assert.equal(S.rxShown({ item: mine, flags: 3, value: 7, min: 0, max: 20, text: '7' }, mode).value, 7);
+    assert.equal(S.rxShown({ item: not, flags: 3, value: 7, min: 0, max: 20, text: '7' }, mode), null, name + ' shows the other one');
+    assert.equal(S.rxCtl('vol', mode).item, 0x1000 + 58);
+  });
+  assert.deepEqual([[1, 0], [1, FM], [FM, 2], [FM, FM]].map(([a, b]) => S.sqlMoved(a, b)), [false, true, true, false]);
+  const app = fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8');
+  assert.ok(/S\.sqlMoved\(rowAt, state\.mode\)\) rxRead\('sql'\);\s*rowAt = state\.mode;/.test(app), 'the page reads it again');
+});
+
 // preamp-row: A and B beside RF gain
 test('preamp-row: the row is the table\'s, a change sends SET_VALUE, an answer shows', () => {
   const S = require('../strip.js');

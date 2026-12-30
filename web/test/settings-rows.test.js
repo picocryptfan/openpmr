@@ -8,7 +8,7 @@ const { DemoRadio, DemoTransport } = require('../demo.js');
 const S = require('../settings.js');
 const flush = () => new Promise(r => setImmediate(r));
 async function ready() {
-  const clock = { t: 1000 }, radio = new DemoRadio();
+  const clock = { t: 1000 }, radio = new DemoRadio({ tree: require('./fixtures/old-tree.js') });
   const s = new Session(new DemoTransport({ radio, now: () => clock.t, auto: false }), { name: 'node test', now: () => clock.t });
   await s.open();
   const st = new S.Settings();
@@ -132,17 +132,17 @@ test('a row with a multiplier: typed and stepped as shown, both ways', async () 
 
 test('a TX row with a multiplier waits for Set, takes the value as shown, refuses out of range', async () => {
   const { radio, s, st } = await ready();
-  const d = st.byId.get(16473);   // TX to RX delay: stored 0..50, shown x10 ms, a TX row
+  const d = st.byId.get(16473);   // TX to RX delay: stored 0..50, shown x40 ms, a TX row
   assert.ok(d.tx);
-  const before = held(radio, d), to = before === 20 ? 300 : 200;
+  const before = held(radio, d), to = before === 5 ? 320 : 200;
   const w = await st.change(s, d.item, String(to), 'change');
   assert.deepEqual([w.sent, w.wait], [false, true]);
   assert.equal(held(radio, d), before);
   assert.ok((await st.change(s, d.item, String(to), 'set')).ok);
-  assert.deepEqual([held(radio, d), d.value.text], [to / 10, to + ' ms']);
-  const r = await st.change(s, d.item, '510', 'set');
-  assert.deepEqual([r.sent, r.ok, r.error], [false, false, 'out of range: 0 to 500 ms']);
-  assert.equal(held(radio, d), to / 10);
+  assert.deepEqual([held(radio, d), d.value.text], [to / 40, to + ' ms']);
+  const r = await st.change(s, d.item, '2010', 'set');
+  assert.deepEqual([r.sent, r.ok, r.error], [false, false, 'out of range: 0 to 2000 ms']);
+  assert.equal(held(radio, d), to / 40);
 });
 
 test('#77 round 4: a TX row\'s - and + buttons send nothing; a select or number waits for Set, the others ask', async () => {

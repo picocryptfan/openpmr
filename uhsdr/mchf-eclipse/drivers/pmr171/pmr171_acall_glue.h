@@ -35,4 +35,5 @@ void    Pmr171Acall_Line(unsigned i, char *buf, size_t n);
  * No t9.h here: it takes <stdbool.h>, and pmr171_uiapps_glue.c, which reads this, has UHSDR's bool */
 const char *Pmr171Acall_Fill(unsigned slot, char *out, size_t n);
 int     Pmr171Acall_Running(void);
+void    Pmr171Acall_LinkGone(int port);   /* port's session or control ended: the calls its KEY started end */
 #endif

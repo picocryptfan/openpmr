@@ -13,7 +13,7 @@ static int fails;
 #define LOGN 64
 static uint8_t log_reg[LOGN];
 static uint16_t log_val[LOGN];
-static unsigned nlog, wait_at, wait_ms_seen;
+static unsigned nlog, wait_at, wait_us_seen;
 
 static void send(void *ctx, const uint8_t f[3])
 {
@@ -21,7 +21,7 @@ static void send(void *ctx, const uint8_t f[3])
     if (nlog < LOGN) { log_reg[nlog] = f[0]; log_val[nlog] = (uint16_t)(f[1] << 8 | f[2]); }
     nlog++;
 }
-static void wait(void *ctx, unsigned ms) { (void)ctx; wait_at = nlog; wait_ms_seen = ms; }
+static void wait(void *ctx, unsigned us) { (void)ctx; wait_at = nlog; wait_us_seen = us; }
 static const bk4819_t bk = { send, wait, NULL };
 
 /* Independent: the stock's formula, value x (1 + c / 10^7) / 10, with a floor that
@@ -121,7 +121,7 @@ int main(void)
         CHECK(!bk4819_write_is_tx(log_reg[i], log_val[i]) && log_reg[i] != 0x36 && log_reg[i] != 0x38 && log_reg[i] != 0x39,
               "startup %u sends %02x %04x", i, log_reg[i], log_val[i]);
     }
-    CHECK(log_val[0] == 0x8000 && log_val[1] == 0 && wait_at == 1 && wait_ms_seen == 10, "reset");
+    CHECK(log_val[0] == 0x8000 && log_val[1] == 0 && wait_at == 1 && wait_us_seen == 10, "reset");
     CHECK(log_val[nlog - 1] == 0xBFF1 && log_val[nlog - 3] == 0x1F0F, "startup ends without receive-on");
 
     /* frequency: one hand-worked word, then every band edge and one inside each */

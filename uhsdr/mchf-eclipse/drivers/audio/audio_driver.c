@@ -102,6 +102,7 @@ float32_t			__MCHF_SPECIALMEM decimZoomFFTQState[FIR_RXAUDIO_BLOCK_SIZE + FIR_RX
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 #include "pmr171_ft8_glue.h"
 #include "pmr171_dec_glue.h"
+#include "pmr171_rxsql_glue.h"
 #endif
 static	arm_fir_interpolate_instance_f32 INTERPOLATE_RX[NUM_AUDIO_CHANNELS];
 float32_t			__MCHF_SPECIALMEM interpState[NUM_AUDIO_CHANNELS][FIR_RXAUDIO_BLOCK_SIZE + FIR_RXAUDIO_NUM_TAPS];
@@ -2214,6 +2215,18 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
     ts.enable_leaky_LMS = pmr171_nr_type != 0;   // pmr171: the stored NR choice (EEPROM_PMR171_NR_TYPE) rules
 #endif
 
+    // text-ahead-of-nr: the CW, RTTY and PSK decoders hear the sound after the AGC, ahead of the blanker and noise reduction,
+    // which weakens a steady tone as much as noise. The second channel carries it, through the same filters, gain and notch.
+    // In stereo that channel is in use (of their modes only SAM's tune helper), and they hear the first, as the speaker
+#ifdef USE_TWO_CHANNEL_AUDIO
+    const bool text_on = !use_stereo && sampleRateDecim == 12000
+            && (is_demod_rtty() || is_demod_psk() || dmod_mode == DEMOD_CW || dmod_mode == DEMOD_AM || dmod_mode == DEMOD_SAM);
+#else
+    const bool text_on = false;
+#endif
+    bool text_early = false;   // the leaky LMS noise reduction runs ahead of the AGC: their sound is taken before it
+    float32_t * const text = text_on ? a_buffer[1] : a_buffer[0];
+
     if (ts.dsp.inhibit == false)
     {
         if((dsp_active & DSP_NOTCH_ENABLE) && (dmod_mode != DEMOD_CW) && !(dmod_mode == DEMOD_SAM && sampleRateDecim == 24000))       // No notch in CW
@@ -2239,6 +2252,11 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
         {
             if(ts.enable_leaky_LMS)
             {
+                  if (text_on)
+                  {
+                      arm_copy_f32(a_buffer[0], a_buffer[1], blockSizeDecim);
+                      text_early = true;
+                  }
                   AudioDriver_LeakyLmsNr(a_buffer[0], a_buffer[0], blockSizeDecim, 0);
             }
         }
@@ -2251,7 +2269,7 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
     {
         Pmr171Afx_RxEdges(a_buffer[0], 0, blockSizeDecim);
 #ifdef USE_TWO_CHANNEL_AUDIO
-        if(use_stereo)
+        if(use_stereo || text_early)
         {
             Pmr171Afx_RxEdges(a_buffer[1], 1, blockSizeDecim);
         }
@@ -2263,16 +2281,25 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
     {
         arm_iir_lattice_f32(&IIR_PreFilter[0], a_buffer[0], a_buffer[0], blockSizeDecim);
 #ifdef USE_TWO_CHANNEL_AUDIO
-        if(use_stereo)
+        if(use_stereo || text_early)
         {
              arm_iir_lattice_f32(&IIR_PreFilter[1], a_buffer[1], a_buffer[1], blockSizeDecim);
         }
 #endif
     }
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    if (dmod_mode != DEMOD_AM && dmod_mode != DEMOD_SAM)   // AM's carrier is no sound: AudioDriver_RxProcessor measures it
+    {
+        Pmr171RxSql_Feed(a_buffer[0], NULL, blockSizeDecim, sampleRateDecim);
+    }
+#endif
     // now process the samples and perform the receiver AGC function
-    AudioAgc_RunAgcWdsp(blockSizeDecim, a_buffer, use_stereo);
-
+    AudioAgc_RunAgcWdsp(blockSizeDecim, a_buffer, use_stereo ? AGC_STEREO : text_early ? AGC_FOLLOW : AGC_MONO);
+    if (text_on && !text_early)
+    {
+        arm_copy_f32(a_buffer[0], a_buffer[1], blockSizeDecim);
+    }
 
     // DSP noise reduction using LMS (Least Mean Squared) algorithm
     // This is the post-filter, post-AGC instance
@@ -2317,7 +2344,7 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
     // this is the biquad filter, a notch, peak, and lowshelf filter
     arm_biquad_cascade_df1_f32 (&IIR_biquad_1[0], a_buffer[0],a_buffer[0], blockSizeDecim);
 #ifdef USE_TWO_CHANNEL_AUDIO
-    if(use_stereo)
+    if(use_stereo || text_on)
     {
         arm_scale_f32(a_buffer[1],scale_gain, a_buffer[1], blockSizeDecim); // apply fixed amount of audio gain scaling to make the audio levels correct along with AGC
         arm_biquad_cascade_df1_f32 (&IIR_biquad_1[1], a_buffer[1],a_buffer[1], blockSizeDecim);
@@ -2332,18 +2359,18 @@ static void RxProcessor_DemodAudioPostprocessing(float32_t (*a_buffer)[AUDIO_BLO
 #ifdef USE_RTTY_PROCESSOR
         if (is_demod_rtty()) // only works when decimation rate is 4 --> sample rate == 12ksps
         {
-            AudioDriver_RxProcessor_Rtty(a_buffer[0], blockSizeDecim);
+            AudioDriver_RxProcessor_Rtty(text, blockSizeDecim);
         }
 #endif
         if (is_demod_psk()) // only works when decimation rate is 4 --> sample rate == 12ksps
         {
-            AudioDriver_RxProcessor_Bpsk(a_buffer[0], blockSizeDecim);
+            AudioDriver_RxProcessor_Bpsk(text, blockSizeDecim);
         }
 
         if((dmod_mode == DEMOD_CW || dmod_mode == DEMOD_AM || dmod_mode == DEMOD_SAM))
             // switch to use TUNE HELPER in AM/SAM
         {
-            CwDecode_RxProcessor(a_buffer[0], blockSizeDecim);
+            CwDecode_RxProcessor(text, blockSizeDecim);
         }
     }
 
@@ -2541,6 +2568,12 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
                 arm_fir_decimate_f32(&DECIMATE_RX_Q, adb.iq_buf.q_buffer, adb.iq_buf.q_buffer, blockSize);      // LPF built into decimation (Yes, you can decimate-in-place!)
             }
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            if (dmod_mode == DEMOD_SAM || dmod_mode == DEMOD_AM)
+            {
+                Pmr171RxSql_Feed(adb.iq_buf.i_buffer, adb.iq_buf.q_buffer, blockSizeIQ, sampleRateIQ);
+            }
+#endif
             if(dmod_mode != DEMOD_SAM && dmod_mode != DEMOD_AM) // for SAM & AM leave out this processor-intense filter
             {
             	// SECOND: Hilbert transform (for all but AM/SAM)
@@ -2670,8 +2703,10 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
     bool do_mute_output = external_mute == true || (signal_active == false);
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
     Pmr171Keyer_RxAudio(adb.a_buffer[1], blockSize, do_mute_output, LINE_OUT_SCALING_FACTOR);   // the voice keyer's recorder: a copy only, every mode, at the line out's level
+    bool sql_may = dmod_mode != DEMOD_FM;   // FM has its own squelch
     if (Pmr171Keyer_SpkAudio(adb.a_buffer[1], blockSize, LINE_OUT_SCALING_FACTOR))   // KEYER's PLAY: the clip in place of receive
     {
+        sql_may = false;
         arm_copy_f32(adb.a_buffer[1], adb.a_buffer[0], blockSize);   // both channels: in stereo receive [0] would keep the received audio
         do_mute_output = false;
     }
@@ -2722,6 +2757,12 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
 #endif
     }
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    // the squelch outside FM: what it takes off the codec's copy below; the beep, the sidetones, the app and the USB sound
+    // stay whole
+    float32_t sql_l[IQ_BLOCK_SIZE], sql_r[IQ_BLOCK_SIZE];
+    const bool sql_cut = sql_may && !do_mute_output && Pmr171RxSql_Cut(adb.a_buffer[1], adb.a_buffer[0], sql_l, sql_r, blockSize);
+#endif
     float32_t usb_audio_gain = ts.rx_gain[RX_AUDIO_DIG].value/31.0;
 
     // we may have to play a key beep. We apply it to the left and right channel in OVI40 (on mcHF etc on left only because it is the speakers channel, not line out)
@@ -2756,7 +2797,11 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
 #ifdef PMR171_BOARD
         	// the speaker's sample gain passes 1 above volume step 23 (spkvol): clip to the
         	// 16-bit range here, so a loud sample saturates instead of wrapping in the shift below
+#ifdef PMR171_CAT
+        	const float32_t l = adb.a_buffer[1][i] - (sql_cut ? sql_l[i] : 0.0f), r = adb.a_buffer[0][i] - (sql_cut ? sql_r[i] : 0.0f);
+#else
         	const float32_t l = adb.a_buffer[1][i], r = adb.a_buffer[0][i];
+#endif
         	dst[i].l = l > 32767.0f ? 32767 : (l < -32768.0f ? -32768 : (audio_data_t)l);
         	dst[i].r = r > 32767.0f ? 32767 : (r < -32768.0f ? -32768 : (audio_data_t)r);
 #else

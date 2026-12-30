@@ -15,12 +15,12 @@ const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 class Keyer {
   constructor(o) { Object.assign(this, { wpm: 20, late: 20, t: 0, q: '', at: 0, off: 0, on: false, toldAt: -1e9, had: false, wire: [], keyed: [], took: false, seq: 0 }, o); this.tm = Cw.times(this.wpm); }
   later(fn) { this.last = Math.max(this.last || 0, this.t + (typeof this.late === 'function' ? this.late() : this.late)); this.wire.push([this.last, fn]); }   // a port keeps the order
-  say(seq) { const f = { target: 1, wpm: this.wpm, queued: this.q.length, room: 128 - this.q.length, seq }; this.later(() => this.onText(f)); }
+  say(seq) { const f = { target: 1, wpm: this.wpm, queued: this.q.length, room: 128 - this.q.length, seq }; if (this.stops !== undefined) f.stops = this.stops & 255; this.later(() => this.onText(f)); }
   air(on) { if (this.on !== on) { this.on = on; this.later(() => this.onAir(on)); } }
   give(w) { const seq = ++this.seq; this.later(() => { this.q += w; this.say(seq); }); return seq; }
   ask() { this.later(() => this.say(++this.seq)); }
-  clear() { const seq = ++this.seq; this.later(() => { this.q = ''; this.say(seq); this.drop(); }); }
-  drop() { this.q = ''; this.at = this.t; this.off = 0; this.air(false); }
+  clear() { const seq = ++this.seq; this.later(() => { this.q = ''; if (this.stops !== undefined) { this.drop(); this.say(seq); } else { this.say(seq); this.drop(); } }); return seq; }
+  drop() { if (this.stops !== undefined) { this.stops++; this.tell = true; } this.q = ''; this.at = this.t; this.off = 0; this.air(false); }
   step(ms) {
     this.t += ms;
     const now = this.wire.filter(x => x[0] <= this.t); this.wire = this.wire.filter(x => x[0] > this.t);
@@ -31,16 +31,16 @@ class Keyer {
       this.at = Math.max(this.at, this.t - ms) + (c === ' ' ? this.tm.word - this.tm.char : Cw.duration(c, this.tm));
       this.keyed.push([this.t, c]); this.off = this.at + 300;
     }
-    if (this.q && this.t - this.toldAt >= 500) { this.toldAt = this.t; this.had = true; this.say(0); } else if (!this.q && this.had) { this.had = false; this.say(0); }
+    if (this.tell) { this.tell = this.had = false; this.toldAt = this.t; this.say(this.push = (this.push || 0) + 1 & 255); } else if (this.q && this.t - this.toldAt >= 500) { this.toldAt = this.t; this.had = true; this.say(0); } else if (!this.q && this.had) { this.had = false; this.say(0); }
     if (this.on && !this.q && this.t >= this.off) this.air(false);
   }
 }
 // app.js's wiring in small: what the radio says goes to the sender, and a cut clears both
 function rig(o, text) {
   const k = new Keyer(o), s = new Cw.Sender(w => k.give(w), () => k.ask()), r = { k, s, cuts: 0 };
-  const cut = yes => { if (yes) { r.cuts++; s.clear(); k.clear(); } };
+  const cut = yes => { if (yes) { r.cuts++; const bare = s.bare; s.clear(); if (!bare) { r.clears = (r.clears || 0) + 1; s.cleared(k.clear(), k.t); } } };
   k.onText = f => cut(s.radio(f, k.t)); k.onAir = on => { if (!on) cut(s.offAir(k.t)); };
-  s.radio({ queued: 0, room: 128, wpm: k.wpm }, 0);
+  s.radio({ queued: 0, room: 128, wpm: k.wpm, stops: k.stops }, 0);
   if (text) s.add(text);
   let next = 0;
   r.run = (ms, tick) => { for (const end = k.t + ms; k.t < end;) { k.step(10); if (k.t >= next) { next = k.t + (tick || 50); s.tick(k.t); } } };
@@ -79,6 +79,14 @@ test('a text nobody stops goes out whole: a slow page, a slow line, a word that 
     r.run(240000, tick);
     assert.equal(r.k.keyed.map(k => k[1]).join('').trim(), TEXT, `${wpm} wpm, tick ${tick}`);
     assert.equal(r.cuts, 0, `${wpm} wpm, tick ${tick}`);
+  }
+});
+
+test('the speed turned down at the radio in a text: its keyer keeps the one it began with, and the text goes out whole', () => {
+  for (const [from, to] of [[60, 5], [40, 10], [30, 10], [20, 5]]) for (let at = 500; at < 9000; at += 370) {
+    const r = rig({ wpm: from }, TEXT);
+    r.run(at); r.k.wpm = to; r.run(120000);
+    assert.equal(r.k.keyed.map(k => k[1]).join('').trim(), TEXT, `${from} to ${to} wpm at ${at} ms`);
   }
 });
 
@@ -165,10 +173,68 @@ test("app.js: each of them empties the page's CW queue and sends the clear behin
     p.tick(100); assert.equal(p.texts().length, 1, 'the radio has enough');
     stop(p);
     assert.equal(p.cwSender.queued, '', name);
-    assert.equal(p.clears(), 1, name);
+    const clears = name === 'its queue is empty too soon' ? 0 : 1;   // the radio itself says it holds nothing: no clear on top
+    assert.equal(p.clears(), clears, name);
     p.tick(3000); p.tick(3000);
-    assert.equal(p.texts().length, 2, name + ': nothing after it');
+    assert.equal(p.texts().length, 1 + clears, name + ': nothing after it');
     assert.match(p.els['cw-why'].textContent, /^The sending was stopped: 3 words were not sent\.$/, name);
+  }
+});
+
+// ---- a radio that counts its stops: its count alone says that one came
+const SHORT = 'E E T I E E 5E E E T E E I E E E T T E E E I I E E T E';
+test('the count of stops: nothing goes out after one, at any speed, on a slow line and with the page in the background', () => {
+  let tried = 0;
+  for (const [text, speeds, tick, late] of [[TEXT, [8, 20, 60], 50, 20], [TEXT, [13, 60], 1000, 20], [SHORT, [40, 60], 50, 20], [TEXT, [20, 40], 50, 150]])
+    for (const wpm of speeds) for (let at = 200; at < 7000; at += 170) {
+      const r = rig({ wpm, late, stops: at }, text);
+      r.run(at, tick);
+      if (!r.s.words.length) continue;
+      tried++;
+      r.k.drop(); const t0 = r.k.t, n = r.k.keyed.length;
+      r.run(15000, tick);
+      const after = r.k.keyed.slice(n).filter(([t]) => t - t0 > 400 + 3 * late);
+      assert.ok(!after.length && !r.s.words.length && r.cuts === 1, `${wpm} wpm, tick ${tick}, line ${late}, stopped at ${at}: ${r.cuts} cuts, "${after.map(x => x[1]).join('')}" after it`);
+    }
+  assert.ok(tried > 200, String(tried));
+});
+test('the count of stops: with it no text is cut by the clock, not when the radio keys faster than it says', () => {
+  for (const wpm of [13, 60]) {
+    const r = rig({ wpm, stops: 7 }, TEXT); r.k.say = seq => { const q = r.k.q.length, f = { target: 1, wpm: 5, queued: q, room: 128 - q, seq, stops: 7 }; r.k.later(() => r.k.onText(f)); };
+    r.run(120000);
+    assert.equal(r.k.keyed.map(k => k[1]).join('').trim(), TEXT, `${wpm} wpm`);
+    assert.equal(r.cuts, 0);
+  }
+});
+test('the count of stops: one from before the text is not its own, and the page\'s own clear is nobody else\'s', () => {
+  const old = rig({ stops: 3 }); old.k.stops = 90;   // stops the page was not told of: the text before was another port's
+  old.s.add(TEXT); old.run(90000);
+  assert.equal(old.k.keyed.map(k => k[1]).join('').trim(), TEXT);
+  const lost = rig({ stops: 3 }); lost.k.stops = 90;   // the same, and the first word's answer is lost
+  const say = lost.k.say; lost.k.say = () => { lost.k.say = say; }; lost.s.add(TEXT); lost.run(90000);
+  assert.equal(lost.k.keyed.map(k => k[1]).join('').trim(), TEXT);
+  for (const late of [20, 150]) for (const gap of [0, 30, 200, 1000]) {
+    const r = rig({ late, stops: 255 }, TEXT);
+    r.run(3000); r.s.clear(); r.s.cleared(r.k.clear(), r.k.t); r.run(gap); r.s.add('NEXT TEXT K'); const n = r.k.keyed.length;
+    r.run(60000);
+    assert.equal(r.cuts, 0, `${late}, ${gap}`);
+    assert.match(r.k.keyed.slice(n).map(k => k[1]).join('').trim(), /NEXT TEXT K$/, `${late}, ${gap}`);
+  }
+});
+test('the count of stops: a clear lost on the way hides no later stop', () => {
+  const r = rig({ stops: 1 }, TEXT);
+  r.run(2000); r.s.clear(); r.s.cleared(200, r.k.t); r.run(9000); r.s.add(TEXT); r.run(4000);
+  r.k.drop(); r.run(200);
+  assert.deepEqual([r.cuts, r.s.words.length], [1, 0]);
+});
+test('app.js: the count moved ends the words here; the clear goes behind it only when the radio may hold something', () => {
+  for (const [queued, clears] of [[0, 0], [10, 1]]) {
+    const p = page(), say = (q, stops, seq) => p.from(T.TEXT_STATE, { target: 1, wpm: 20, queued: q, room: 128 - q, stops }, seq);
+    say(0, 4, 0); assert.ok(p.cwQueue('PARISPARIS PARIS PARIS PARIS'));
+    say(10, 9, p.texts()[0][2]); assert.equal(p.cwSender.queued, 'PARIS PARIS PARIS', 'the first answer gives the count to go by');
+    p.tick(100); say(queued, 10, 0);
+    assert.deepEqual([p.cwSender.queued, p.clears()], ['', clears]);
+    p.tick(3000); assert.equal(p.texts().length, 1 + clears);
   }
 });
 

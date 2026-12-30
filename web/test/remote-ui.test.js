@@ -12,7 +12,7 @@ function el(tag) {
     addEventListener(e, f) { this.on[e] = f; }, append(...k) { this.kids.push(...k); }, replaceChildren(...k) { this.kids = k; },
     setAttribute(k, v) { this.attrs[k] = v; } };
 }
-const IDS = ['remote', 'remote-on', 'remote-text', 'remote-code-make', 'remote-code', 'remote-list', 'remote-bar', 'remote-bar-text', 'remote-cut', 'remote-seen', 'remote-holds'];
+const IDS = ['remote', 'remote-on', 'remote-text', 'remote-code-make', 'remote-code', 'remote-list', 'remote-bar', 'remote-bar-text', 'remote-cut', 'remote-seen', 'remote-holds', 'remote-away'];
 const off = { on: false, address: '', port: 7171, trouble: '', code: '', code_s: 0, code_fate: '', devices: [] };
 const phone = { key_hash: 'ab', name: 'Phone', level: 'listen', paired_s: 1800000000, seen_s: 1800000100, cut: false, here: false, tuning: false };
 
@@ -154,6 +154,93 @@ test('the list: what each may do, let back in, remove', async () => {
   assert.equal(p.els['remote-list'].kids[0], same, 'an unchanged list was made anew under the pointer');
 });
 
+// The line from away (app/link/src/far/)
+const texts = e => (e.kids || []).map(k => (typeof k === 'string' ? k : [k.textContent, texts(k)].flat().join(' '))).join(' ');
+const tablet = { ...phone, key_hash: 'cd', name: 'Tablet', away: false };
+const find = (e, words) => e.kids.find(k => k.tag === 'label' && texts(k).includes(words));
+
+test('without the road nothing of connecting from away is on the page', async () => {
+  const p = page(() => ({ ...off, on: true, devices: [phone] }));
+  await tick();
+  assert.deepEqual([p.els['remote-away'].hidden, p.els['remote-away'].kids.length], [true, 0]);
+  assert.deepEqual(p.els['remote-list'].kids[0].kids.map(k => k.tag), ['strong', 'p', 'label', 'div']);
+  for (const e of [p.els['remote-list'], p.els['remote-away']]) assert.doesNotMatch(texts(e), /away|VPN/);
+  const panel = html.slice(html.indexOf('<details id="remote"'), html.indexOf('</details>', html.indexOf('<details id="remote"')));
+  assert.doesNotMatch(panel, /from away|lookup network/);
+});
+
+test('from away: a tick for each device, off at first, with all it means in words', async () => {
+  let st = { ...off, on: true, away: 'ready', devices: [phone, tablet] };
+  const p = page((cmd, a) => {
+    if (cmd === 'remote_away') st = { ...st, devices: [phone, { ...tablet, away: a.on }] };
+    return st;
+  });
+  await tick();
+  const box = p.els['remote-away'], says = texts(box);
+  assert.equal(box.hidden, false);
+  for (const re of [/listen, tune if "May tune" is ticked, and stop what the radio is sending/, /can never start a sending/, /on and awake, with this app open and sharing on/,
+    /no server in between, and nothing to set in your router/, /While a tick is on, strangers' computers in that network can see the internet addresses of this computer and of the device/]) assert.match(says, re);
+  assert.match(says, /the next time it connects on this home network, so let it do that before you leave/);
+  assert.doesNotMatch(says, /VPN/);
+  const [old, now] = p.els['remote-list'].kids;
+  assert.match(texts(old), /pair it again at home to use this/);
+  assert.equal(find(old, 'from away'), undefined, 'no tick for a device paired before');
+  const t = find(now, 'May connect from away').kids[0];
+  assert.deepEqual([t.type, t.checked], ['checkbox', false]);
+  t.checked = true;
+  await t.on.change();
+  assert.deepEqual(p.calls.at(-1), ['remote_away', { who: 'cd', on: true }]);
+  assert.equal(find(p.els['remote-list'].kids[1], 'May connect from away').kids[0].checked, true);
+  st = { ...st, away: 'trouble' };
+  p.timers.pop()[0]();
+  await tick();
+  assert.match(texts(box), /could not start on this computer\. Turn sharing off and on again/);
+});
+
+test('from away: each refusal says what to do, stays there, and puts the tick back', async () => {
+  for (const [no, re] of [['off', /doesn't connect devices from away\. The device can still connect on the home network/], ['cut', /was cut off\. Press Let back in, then pair it again at home/],
+    ['no such pair', /Pair it again at home, then tick this/], ['no space left', /no space left\. Is this computer's disk full\? Try again/]]) {
+    const st = { ...off, on: true, away: 'ready', devices: [tablet] };
+    const p = page(cmd => (cmd === 'remote_away' ? new Error(no) : st));
+    await tick();
+    const li = p.els['remote-list'].kids[0], t = find(li, 'from away').kids[0];
+    t.checked = true;
+    await t.on.change();
+    p.timers.pop()[0]();
+    await tick();
+    assert.equal(t.checked, false);
+    assert.equal(p.els['remote-list'].kids[0], li);
+    assert.match(texts(li), re);
+  }
+});
+
+test('from away: the way round a VPN is offered only when the app names one, and says what goes round', async () => {
+  let st = { ...off, on: true, away: 'ready', round: false, devices: [{ ...tablet, away: true }] };
+  const p = page((cmd, a) => {
+    if (cmd === 'remote_round') st = { ...st, round: a.on, devices: [{ ...tablet, away: true, round: 'blocked' }] };
+    return st;
+  });
+  await tick();
+  const box = p.els['remote-away'], t = find(box, 'Go round the VPN').kids[0];
+  assert.equal(t.checked, false);
+  for (const re of [/two things go round the VPN/, /the connection with your own devices from away, and the questions that find the way for it/, /see your own internet address beside the VPN's/,
+    /Everything else stays in the VPN/, /blocks all other ways out is left alone/]) assert.match(texts(box), re);
+  t.checked = true;
+  await t.on.change();
+  assert.deepEqual(p.calls.at(-1), ['remote_round', { on: true }]);
+  assert.equal(find(box, 'Go round the VPN').kids[0].checked, true);
+  for (const [round, re] of [['blocked', /can't connect from away while the VPN is on/], ['past', /goes round the VPN\./], ['nohelp', /didn't help/], ['nocard', /No way round the VPN was found/], ['nosocket', /couldn't open a network connection/]]) {
+    st = { ...st, devices: [{ ...tablet, away: true, round }] };
+    p.timers.pop()[0]();
+    await tick();
+    assert.match(texts(p.els['remote-list'].kids[0]), re);
+  }
+});
+
+test('from away: a pairing that could not be saved for it says so', () => {
+  assert.match(R.codeText({ ...off, code_fate: 'half' }), /^Paired, for this home network only: .*could not be saved, here or on the device.*Make room, then pair it again/);
+});
+
 test('with no card to pair over there is no address and no code, but what to do', async () => {
   let st = { ...off, on: true, address: '192.0.2.7', code: '12345678', code_s: 200, no_card: true };
   assert.match(R.stateText(st), /^On, port 7171\. The devices listed here still get in, and no new one can pair now\.$/);
@@ -202,4 +289,43 @@ test('what went wrong is said, and an older look never undoes a press', async ()
   slow(off);
   await tick();
   assert.equal(els['remote-on'].checked, true);
+});
+
+test('from away: how long this computer stays reachable, with its end, and what always means', async () => {
+  let st = { ...off, on: true, away: 'ready', stay: { hours: 24, until: 0, on: false }, devices: [tablet] };
+  const p = page((cmd, a) => {
+    if (cmd === 'remote_stay') st = { ...st, stay: { hours: a.hours, until: a.hours ? 1798560000 : 0, on: true } };
+    return st;
+  });
+  await tick();
+  const box = p.els['remote-away'], pick = () => find(box, 'Stay reachable from away').kids.find(k => k.tag === 'select');
+  assert.deepEqual([pick().value, pick().kids.map(k => k.textContent)], ['24', ['6 hours', '24 hours', '7 days', 'Always']]);
+  assert.match(texts(box), /begins when you tick the first device/);
+  pick().value = '168';
+  await pick().on.change();
+  await tick();
+  assert.deepEqual(p.calls.at(-1), ['remote_stay', { hours: 168 }]);
+  assert.match(texts(box), /Until .* as often as they like/);
+  pick().value = '0';
+  await pick().on.change();
+  await tick();
+  assert.match(texts(box), /Always means until you change it here.*restarted/);
+});
+
+test('from away: a time that is over with its end still to come says why, without that date; a fault here is said', async () => {
+  const now = Math.floor(Date.now() / 1000), at = until => ({ ...off, on: true, away: 'ready', stay: { hours: 6, until, on: false }, devices: [{ ...tablet, away: true, round: 'broke' }] });
+  const words = async st => { const p = page(() => st); await tick(); return [texts(p.els['remote-away']), texts(p.els['remote-list'])]; };
+  const [early, list] = await words(at(now + 7200));
+  assert.match(early, /The time is over: it ran out by the app's own count, or this computer's clock was changed\. No device gets in from away\. The ticks stay/);
+  assert.match(list, /stopped by a fault in this app\. It starts again by itself/);
+  assert.match((await words(at(now - 60)))[0], /The time is over \([^)]+\), so no device gets in from away\. The ticks stay/);
+});
+
+test('a device that is there from away is told from one at home, and what to do about a lost one', async () => {
+  const p = page(() => ({ ...off, on: true, away: 'ready', devices: [{ ...phone, here: true, far: true }, { ...tablet, here: true }] }));
+  await tick();
+  const list = texts(p.els['remote-list']);
+  assert.match(list, /Connected now, from away\./);
+  assert.match(list, /Connected now\. /);
+  assert.match(texts(p.els['remote-away']), /can also tell that it is OpenPMR that asks[\s\S]*lost or stolen, press Remove/);
 });

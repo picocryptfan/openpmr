@@ -1,5 +1,6 @@
 /* Frequency hopping: see hop.h. */
 #include "hop.h"
+#include <stdio.h>
 #include <string.h>
 #include "crypt.h"
 #include "rfp_exp4.h"
@@ -128,6 +129,31 @@ hop_err_t hop_set_build(hop_set_t *set, const hop_settings_t *s, const uint32_t 
         }
     }
     return HOP_OK;
+}
+
+hop_err_t hop_mem_build(hop_set_t *set, const hop_settings_t *s, hop_mem_fn hz_of, void *ctx,
+                        const rfp_variant_t *v, txp_mode_t mode, uint16_t *bad)
+{
+    uint32_t bad_hz = 0;
+    hop_err_t e;
+    if (!set || !s || !hz_of || !bad || s->set != HOP_SET_MEMORIES) return HOP_ERR_ARG;
+    *bad = 0;
+    set->n = 0;
+    if ((e = hop_settings_validate(s)) != HOP_OK) return e;
+    for (unsigned m = s->mem_first; m <= s->mem_last; m++)
+        if (!(set->hz[m - s->mem_first] = hz_of(ctx, (uint16_t)m))) { *bad = (uint16_t)m; return HOP_ERR_EMPTY; }
+    e = hop_set_build(set, s, set->hz, v, NULL, mode, &bad_hz);   /* in place: entry i is read, then written */
+    for (unsigned m = s->mem_first; e != HOP_OK && !*bad && m <= s->mem_last; m++)
+        if (set->hz[m - s->mem_first] == bad_hz) *bad = (uint16_t)m;
+    return e;
+}
+
+void hop_note(char out[HOP_NOTE], hop_err_t e, uint16_t bad)
+{
+    if (bad && e == HOP_ERR_EMPTY) snprintf(out, HOP_NOTE, "channel %u is empty", bad);
+    else if (bad && e == HOP_ERR_FILTER_EDGE) snprintf(out, HOP_NOTE, "channel %u needs other filters", bad);
+    else if (bad) snprintf(out, HOP_NOTE, "channel %u: %s", bad, hop_err_text(e));
+    else snprintf(out, HOP_NOTE, "%s", hop_err_text(e));
 }
 
 hop_err_t hop_begin(hop_t *h, const hop_set_t *set, uint8_t pattern, const uint8_t master[32])

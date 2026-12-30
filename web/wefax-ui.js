@@ -35,13 +35,12 @@
     cv.getContext('2d').putImageData(new ImageData(c.rgba(), c.width, c.rows), 0, 0);
     cv.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = W.fileName(station, c.time); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }, 'image/png');
   }
-  // the menu's WEFAX LPM and WEFAX IOC items, by label, read once a connection
+  // the settings rows WeFax lines/min and WeFax IOC (oproto.js ROWS), read once a connection
   async function setMenu(lpm, ioc) {
     if (!control()) throw new Error('Take control of the radio first.');
     if (!items) items = await O.menuRead(session);
-    const find = l => items.find(i => String(i.label).toUpperCase() === l);
-    const a = find('WEFAX LPM'), b = find('WEFAX IOC');
-    if (!a || !b) throw new Error('This radio\'s menu has no WEFAX LPM or WEFAX IOC.');
+    const a = O.rowOf(items, 'wefax_lpm'), b = O.rowOf(items, 'wefax_ioc');
+    if (!a || !b) throw new Error("This radio's settings have no WeFax lines or IOC.");
     await session.request(T.SET_VALUE, { item: a.item, value: W.LPM.indexOf(lpm) }, [T.SETTING]);
     await session.request(T.SET_VALUE, { item: b.item, value: W.IOC.indexOf(ioc) }, [T.SETTING]);
   }

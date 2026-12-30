@@ -164,6 +164,30 @@ static void t_sun(void)
     CHECK(gps_sun(0, 0, 2024, 3, 20, &r, &s) == GPS_SUN_OK && s - r >= 724 && s - r <= 730 && r >= 0 && s < 1440, "sun: equator day %d", s - r);
 }
 
+/* stock-small M17: the sentences passed on, whole and as they came */
+static void t_out(void)
+{
+    static struct gps_out o;
+    char got[1024];
+    size_t at = 0;
+    const char *in = "3,N*11\r\n$GNGGA,123519,4807.038,N*00\r\n$GNRMC,1235$GNVTG,1,T*5E\r\nnoise$GN\n";
+    for (const char *p = in; *p; p++) {
+        const size_t n = gps_out_feed(&o, (uint8_t)*p);
+        memcpy(got + at, o.line, n);
+        at += n;
+    }
+    got[at] = 0;
+    CHECK(!strcmp(got, "$GNGGA,123519,4807.038,N*00\r\n$GNVTG,1,T*5E\r\n$GN\n"), "whole sentences only: %s", got);
+    at = 0;
+    at += gps_out_feed(&o, '$');
+    for (int i = 0; i < 300; i++) at += gps_out_feed(&o, 'A');
+    at += gps_out_feed(&o, '\n');
+    CHECK(at == 0, "one with no end in %u is dropped", GPS_OUT_MAX);
+    gps_out_feed(&o, '$');
+    for (unsigned i = 0; i < GPS_OUT_MAX - 2u; i++) gps_out_feed(&o, 'B');
+    CHECK(gps_out_feed(&o, '\n') == GPS_OUT_MAX, "the longest goes");
+}
+
 int main(void)
 {
     t_sun();
@@ -172,6 +196,7 @@ int main(void)
     t_midnight();
     t_grid();
     t_pcas();
+    t_out();
     printf("gps: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }

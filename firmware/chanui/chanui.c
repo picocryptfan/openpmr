@@ -104,6 +104,34 @@ void chanui_name_done(const struct chanui_name *n, char out[CHAN_NAME_LEN])
 
 static bool is_watts(uint8_t b) { return (b & CHANUI_WATTS_BIT) != 0u && (b & 0x7Fu) < CHANUI_WATTS_N; }
 
+/* ---- the levels saved with a channel (M16) --------------------------------------------- */
+/* what the stock adds to a level to keep it in a byte: AGC threshold -20.., the compressor -1.., bass and treble -20.. */
+static const int8_t lv_add[CUI_LV_N] = { [CUI_LV_THRESH] = 20, [CUI_LV_COMP] = 1, [CUI_LV_BASS] = 20, [CUI_LV_TREBLE] = 20 };
+
+__attribute__((weak)) bool chanui_levels_now(int16_t lv[CUI_LV_N]) { (void)lv; return false; }
+
+bool chanui_levels(uint16_t idx, int16_t lv[CUI_LV_N])
+{
+    if (!chanui_in_use(idx)) return false;
+    const chan_record_t *r = chan_get(idx);
+    if (!(r->flags & CHAN_FLAG_LEVELS)) return false;
+    for (unsigned i = 0; i < CUI_LV_N; i++) lv[i] = (int16_t)(r->levels[i] - lv_add[i]);
+    return true;
+}
+
+bool chanui_levels_next(struct chanui_lv_own *s, uint16_t idx, bool on, const int16_t now[CUI_LV_N], int16_t set[CUI_LV_N])
+{
+    if (on && idx != CHANUI_ON_NONE && chanui_levels(idx, set)) {
+        if (!s->in) memcpy(s->own, now, sizeof s->own);
+        s->in = true;
+        return true;
+    }
+    if (!s->in) return false;
+    s->in = false;
+    memcpy(set, s->own, sizeof s->own);
+    return true;
+}
+
 /* ---- the store ---------------------------------------------------------------------- */
 int chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[CHAN_NAME_LEN])
 {
@@ -122,6 +150,14 @@ int chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[C
     r.flags &= ~CHAN_FLAG_TX_OFF;                    /* a save from the VFO: TX on (review-251 F7); the programmer's TX row keeps the user's */
     memcpy(r.name, name, CHAN_NAME_LEN);
     r.filter_path = v->filter < CHANUI_FILTER_PATHS ? v->filter : 0;
+    int16_t lev[CUI_LV_N];                           /* always saved, as the stock's: the setting says only whether a recall sets them */
+    if (chanui_levels_now(lev)) {
+        for (unsigned i = 0; i < CUI_LV_N; i++) {
+            const int b = lev[i] + lv_add[i];
+            r.levels[i] = (uint8_t)(b < 0 ? 0 : b > 255 ? 255 : b);
+        }
+        r.flags |= CHAN_FLAG_LEVELS;
+    } else if (!was) r.flags &= ~CHAN_FLAG_LEVELS;
     uint8_t x[CHAN_EXT_SIZE], o[CHAN_EXT_SIZE];      /* the power; a new channel's extension starts clean */
     ext_read(idx, x);
     memcpy(o, x, sizeof o);
@@ -565,7 +601,7 @@ enum chanui_act chanui_copy(struct chanui *u, uint16_t idx)
     r.tx_ctcss = c.tx_ctcss;
     r.rx_ctcss = c.rx_ctcss;
     r.filter_path = 0;                                    /* the mode's */
-    r.flags = (r.flags & ~(CHAN_FLAG_SKIP | CHAN_FLAG_TX_OFF | CHAN_FLAG_SPLIT)) | c.flags;
+    r.flags = (r.flags & ~(CHAN_FLAG_SKIP | CHAN_FLAG_TX_OFF | CHAN_FLAG_SPLIT | CHAN_FLAG_LEVELS)) | c.flags;
     memcpy(r.name, c.name, CHAN_NAME_LEN);
     uint8_t x[CHAN_EXT_SIZE], o[CHAN_EXT_SIZE];           /* the power as the VFO's, no DCS */
     ext_read((uint16_t)to, o);
@@ -780,7 +816,7 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
             chan_record_t r = *chan_get(u->cur);
             r.rx_hz = r.tx_hz = 0;
             memset(r.name, 0, CHAN_NAME_LEN);
-            r.flags &= ~(CHAN_FLAG_SKIP | CHAN_FLAG_TX_OFF);
+            r.flags &= ~(CHAN_FLAG_SKIP | CHAN_FLAG_TX_OFF | CHAN_FLAG_LEVELS);
             if (chan_write_record(u->cur, &r)) { u->state = CUI_MENU; return CUI_A_REFUSED; }
             if (u->list) { u->state = CUI_LIST; return CUI_A_DRAW; }
             const int n = chanui_next(u->cur, 1, u->count);

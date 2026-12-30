@@ -194,8 +194,9 @@ typedef struct {
     const char *board;      /* rfp_board_label: NULL when no board was found ("not known") */
     uint32_t uid[3];        /* the MCU's 96-bit unique id, word 0 first */
     uint8_t cal;            /* ua_cal */
+    uint16_t first_tx;      /* ua_first_tx_stamp's, 0: none recorded */
 } ua_about_t;
-#define UA_ABOUT_ROWS   10u
+#define UA_ABOUT_ROWS   11u
 #define UA_ABOUT_SHOWN  8u   /* the rows the body holds below its title */
 #define UA_ABOUT_VALUE  40u
 /* A picked value too long for its place scrolls sideways: a pause at its start, then one character each
@@ -210,12 +211,21 @@ typedef struct { const char *label; char value[UA_ABOUT_VALUE]; } ua_about_row_t
 #define UA_ABOUT_LICENCE "GPL-3.0-or-later; based on UHSDR"
 /* The rows, in order (UA_ABOUT_ROWS of them): their count. Runs of spaces become one. */
 unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *out);
+/* stock-small M21: the day of the first transmission, kept in 16 bits. The stock stamps the day TX-EN is first turned on
+ * and takes the clock as it stands; ours transmits from the start, so it is the first key-up, and a clock never set (before
+ * 2026, or no date at all) is kept as "not known", never as a made-up day. Never 0. */
+#define UA_FIRST_TX_NO_DATE 1u
+uint16_t ua_first_tx_stamp(unsigned year, unsigned month, unsigned day);
+void ua_first_tx_text(uint16_t kept, char out[UA_ABOUT_VALUE]);
 /* The calibration's source and its state, as the rows say them. */
 void ua_about_cal(unsigned cal, const char **source, const char **state);
 
 #define UA_MSG_SWEEP "The sweep transmits: off in this receive-only image"
 #define UA_MSG_NONE  "Nothing on this key here"
 #define UA_MK_STEP   5000u
+/* VSWR: the marker's frequency on a chart of lo to hi, a range inside band_lo to band_hi: its place in the band, held to
+ * the chart. s->mk stays a whole step and at most one past the chart's end, so every press moves it. */
+uint32_t ua_swr_marker(ua_state_t *s, uint32_t lo, uint32_t hi);
 
 /* GPS (DIR in the stock): what the screen shows, read once a second by the glue (Pmr171Gps_Screen) */
 #define UA_GPS_NODATA_MS   5000u   /* no NMEA line for this long: "No GPS data" */

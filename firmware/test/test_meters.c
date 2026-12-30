@@ -267,6 +267,37 @@ static void test_meter_floors(void)
  * 80, 40, 20 and 15 m; 40 m step 10 missed, 15 m step 10 0.46 W below his fit's range) */
 static float fit_count(float w) { return 62.0f + (sqrtf(w) - 0.343f) / 0.002125f; }
 
+/* full-power: power range 0's own curve. The pairs are averages over several key-ups, bands and steps of a wattmeter's watts
+ * and the forward count (docs/reports/full-power.md): each within 4 %, where range 1's curve reads 14 % or more under them all */
+static void test_meter_range(void)
+{
+    static const struct { float w, n; } pair[] = { { 1.24f, 359 }, { 2.29f, 524 }, { 5.15f, 853 }, { 10.92f, 1310 }, { 20.21f, 1851 } };
+    const meters_board_t *one = meters_board(METERS_PMR171, 0), *b = meters_board_range(one, METERS_RANGE_20W);
+    CHECK(one && one->range == METERS_RANGE_5W && b != one && b && b->range == METERS_RANGE_20W, "a row for each power range");
+    CHECK(meters_board_range(one, METERS_RANGE_5W) == one && meters_board_range(b, METERS_RANGE_5W) == one && meters_board_range(one, 7u) == one
+          && meters_board_range(b, 7u) == b, "by the range, either way; a range with no row: as it was");
+    for (unsigned i = 0; b && i < sizeof pair / sizeof pair[0]; i++) {
+        meters_power_t p = { .swr = 1.0f }, q = p;
+        meters_power_scaled(b, pair[i].n, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+        meters_power_scaled(one, pair[i].n, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &q);
+        CHECK(fabsf(p.shown_w / pair[i].w - 1.0f) <= 0.04f, "range 0, %.2f W: shown %.2f", (double)pair[i].w, (double)p.shown_w);
+        CHECK(q.shown_w <= 0.86f * pair[i].w, "range 1's curve there: %.2f of %.2f", (double)q.shown_w, (double)pair[i].w);
+        /* what trips and matches reads what it did: the stock's watts, the SWR, and the watt limit by range 1's curve */
+        CHECK(p.fwd_w == q.fwd_w && p.swr == q.swr && p.limit_w == q.shown_w && q.limit_w == q.shown_w, "%.2f W: the limit's watts %.3f and %.3f",
+              (double)pair[i].w, (double)p.limit_w, (double)q.limit_w);
+        meters_power_scaled(b, pair[i].n, 62.0f, 100, 100, 100, 200, &q);
+        CHECK(fabsf(q.shown_w - 2.0f * p.shown_w) < 1e-3f, "the user's scale on top");
+    }
+    /* put in a running meter: only the curve moves, and the live curve's marker with it */
+    static meters_t m;
+    meters_init(&m, METERS_PMR171, 0);
+    CHECK(m.b == one, "the row till the range is read");
+    meters_set_range(&m, METERS_RANGE_20W);
+    CHECK(m.b == b && pmr171_meter_curve_live[2] == b->fwd_curve_b, "range 0's row and its marker");
+    meters_set_range(&m, METERS_RANGE_5W);
+    CHECK(m.b == one && pmr171_meter_curve_live[2] == one->fwd_curve_b, "and back");
+}
+
 static void test_meter_fit(void)
 {
     static const float real[14] = { 2.06f, 8.56f, 13.6f, 15.8f, 3.82f, 11.2f, 16.2f,
@@ -763,6 +794,14 @@ static void test_meter_fit4(void)
     CHECK(c[0] == 0.0f && c[1] == 0.0f && c[2] == 0.0f, "marker with no row: %g %g %g", c[0], c[1], c[2]);
     meters_init(&m, METERS_PMR171, 0);
     CHECK(c[1] == 0.343f, "marker after a second init: %g", c[1]);
+    /* sweep-low: real watts from either detector's counts: the curve, and with none the Watt protection's factor */
+    const meters_board_t *cb = meters_board(METERS_PMR171, 0);
+    meters_power_t q = { .swr = 1.0f };
+    meters_power_scaled(cb, 953.0f, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &q);
+    CHECK(meters_real_w(cb, 100, 953.0f) == q.shown_w && fabsf(q.shown_w - 5.0f) < 0.02f, "953 counts: %g W, shown %g", meters_real_w(cb, 100, 953.0f), q.shown_w);
+    CHECK(meters_real_w(cb, 100, 40.0f) == meters_real_w(cb, 100, 62.0f) && meters_real_w(cb, 100, 62.0f) < 0.12f && isnan(meters_real_w(cb, 100, NAN)), "at rest, and a failed read");
+    meters_power_scaled(nocurve(), 953.0f, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &q);
+    CHECK(fabsf(meters_real_w(nocurve(), 100, 953.0f) - 14.12f * q.fwd_w) < 0.001f && isnan(meters_real_w(nocurve(), 100, NAN)), "no curve: %g", meters_real_w(nocurve(), 100, 953.0f));
     /* 4: at 300 counts the curve shows about 0.72 W, the stock's watts stay under the 0.25 W gate */
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     meters_power_t p = { .swr = 1.0f };
@@ -902,6 +941,110 @@ static void test_rx_window(void)
     CHECK(lsb.lo == -2850.0f && lsb.hi == -150.0f && !lsb.snap && lsb.snap_lo == lsb.lo && lsb.snap_hi == lsb.hi,
           "PSK on LSB: meter %g..%g, snap %d", lsb.lo, lsb.hi, lsb.snap);
     CHECK(two.lo == -2850.0f && two.hi == 2850.0f && !two.snap, "both sidebands: meter %g..%g, snap %d", two.lo, two.hi, two.snap);
+}
+
+/* tune-stages: watts and SWR from the raw counts alone */
+static double raw_v(double n) { return 0.343 + 0.002125 * n; }   /* the bench fit's root of the watts, worked here */
+static meters_raw_t raw(float f, float r, float rf, float rr)
+{
+    meters_raw_t x;
+    meters_raw_swr(METERS_PMR171, 2, f, r, rf, rr, &x);
+    return x;
+}
+static void test_raw_swr(void)
+{
+    /* the 78 bench key-ups into a dummy load, each with its own rest counts: the watts within the fit's error (-5.2 to
+     * +5.8 % from 1 W, meter-fit.md, at a rest of 62) and what this key-up's own rest count moves them, reflected never seen but where it stands 25 counts up, and no SWR ever over 2 from
+     * 1.5 W up, since the load was a good one */
+    FILE *f = fopen("test/data/meter-fit-78.txt", "r");
+    CHECK(f != NULL, "test/data/meter-fit-78.txt: not found (run from firmware/)");
+    char line[200], mode[8];
+    unsigned n = 0, step, rf, rr, sf, sr;
+    double mhz, real;
+    while (f && fgets(line, sizeof line, f)) {
+        if (line[0] == '#' || sscanf(line, "%lf %7s %u %lf %u %u %u %u", &mhz, mode, &step, &real, &rf, &rr, &sf, &sr) != 8)
+            continue;
+        n++;
+        const meters_raw_t x = raw((float)sf, (float)sr, (float)rf, (float)rr);
+        const double moved = 2.0 * 0.002125 * fabs(62.0 - rf) / sqrt(real);
+        CHECK(real < 1.0 || fabs(x.fwd_w / real - 1.0) <= 0.06 + moved, "%.3f MHz step %u: %.2f W real, raw %.2f W", mhz, step, real, x.fwd_w);
+        CHECK(x.kind == (sr >= rr + 25u ? METERS_RAW_SWR : METERS_RAW_UNDER), "%.3f MHz step %u: kind %u", mhz, step, x.kind);
+        CHECK(x.kind != METERS_RAW_UNDER || x.rev_w == 0.0f, "reflected watts where none shows");
+        CHECK(real < 1.5 || (x.swr_x100 >= 100u && x.swr_x100 <= 200u), "%.3f MHz step %u, %.2f W into a dummy load: SWR %u",
+              mhz, step, real, x.swr_x100);
+    }
+    if (f) fclose(f);
+    CHECK(n == 78, "%u key-ups read, want 78", n);
+    /* the radio's own records, 20 to 25 Dec 2026 */
+    f = fopen("test/data/tune-counts.txt", "r");
+    CHECK(f != NULL, "test/data/tune-counts.txt: not found (run from firmware/)");
+    unsigned khz, m = 0, none = 0, high = 0;
+    while (f && fgets(line, sizeof line, f)) {
+        unsigned pf, pr;
+        double said;
+        if (line[0] == '#' || sscanf(line, "%u %u %lf %u %u %u %u", &khz, &step, &said, &pf, &pr, &rf, &rr) != 7)
+            continue;
+        m++;
+        const meters_raw_t x = raw((float)pf, (float)pr, (float)rf, (float)rr);
+        if (pf < 90u) {   /* a key-up at a step that shows nothing */
+            none++;
+            CHECK(x.kind == METERS_RAW_NO_FWD && x.fwd_w == 0.0f && x.swr_x100 == 0u, "%u kHz step %u, no power: kind %u", khz, step, x.kind);
+            continue;
+        }
+        const double vf = raw_v((double)pf - rf), vr = raw_v((double)pr - rr), want = vr < 0.98 * vf ? (vf + vr) / (vf - vr) : 99.0;
+        if (pr >= rr + 25u)
+            CHECK(x.kind == METERS_RAW_SWR && fabs(x.swr_x100 / 100.0 - want) <= 0.011 + want * 1e-3, "%u kHz step %u: SWR %u, want %.2f", khz, step, x.swr_x100, want);
+        else
+            CHECK(x.kind == METERS_RAW_UNDER, "%u kHz step %u: kind %u, want under", khz, step, x.kind);
+        CHECK(fabs(x.fwd_w - vf * vf) < 1e-3, "%u kHz step %u: %.3f W, want %.3f", khz, step, x.fwd_w, vf * vf);
+        if (said >= 13.99) {   /* the radio's own meter at its end stop */
+            high++;
+            CHECK(x.swr_x100 >= 260u, "%u kHz step %u: the radio said 14, raw SWR %u", khz, step, x.swr_x100);
+        }
+    }
+    if (f) fclose(f);
+    CHECK(m == 34 && none == 8 && high == 6, "%u records read, %u with no power, %u at 14", m, none, high);
+
+    meters_raw_t x = raw(327, 333, 64, 59);   /* 20 m, 25 Dec: reflected over forward */
+    CHECK(x.kind == METERS_RAW_SWR && x.swr_x100 == METERS_RAW_SWR_MAX, "reflected over forward: kind %u, SWR %u", x.kind, x.swr_x100);
+    x = raw(400, 400, 60, 60);
+    CHECK(x.kind == METERS_RAW_SWR && x.swr_x100 == METERS_RAW_SWR_MAX && x.rev_w == x.fwd_w, "reflected the same as forward: %u", x.swr_x100);
+    x = raw(60, 60, 60, 60);
+    CHECK(x.kind == METERS_RAW_NO_FWD && x.fwd_w == 0.0f && x.rev_w == 0.0f && x.swr_x100 == 0u, "rest only: kind %u, %.3f W", x.kind, x.fwd_w);
+    x = raw(60, 400, 60, 60);
+    CHECK(x.kind == METERS_RAW_NO_FWD && x.fwd_w == 0.0f && x.rev_w > 1.0f && x.swr_x100 == 0u, "reflected with no forward: kind %u", x.kind);
+    /* the edges of showing at all, and the bound: what reflected at 25 counts would read, never a fixed 2, never 1.0 */
+    CHECK(raw(84, 60, 60, 60).kind == METERS_RAW_NO_FWD && raw(85, 60, 60, 60).kind == METERS_RAW_UNDER, "forward's 25 counts");
+    CHECK(raw(700, 84, 60, 60).kind == METERS_RAW_UNDER && raw(700, 85, 60, 60).kind == METERS_RAW_SWR, "reflected's 25 counts");
+    CHECK(raw(700, 84, 60, 60).swr_x100 == raw(700, 85, 60, 60).swr_x100, "the bound is not what 25 counts read");
+    static const struct { double w; unsigned lo, hi; } bound[] = { { 0.7, 275, 285 }, { 1.0, 228, 236 }, { 1.5, 190, 198 }, { 2.5, 164, 170 }, { 5.0, 140, 146 } };
+    for (unsigned i = 0; i < sizeof bound / sizeof bound[0]; i++) {
+        x = raw((float)(60.0 + (sqrt(bound[i].w) - 0.343) / 0.002125), 60, 60, 60);
+        CHECK(x.kind == METERS_RAW_UNDER && x.swr_x100 >= bound[i].lo && x.swr_x100 <= bound[i].hi, "%.1f W: SWR under %u", bound[i].w, x.swr_x100);
+    }
+    /* each detector takes its own rest count */
+    CHECK(raw(400, 100, 60, 80).kind == METERS_RAW_UNDER && raw(400, 100, 80, 60).kind == METERS_RAW_SWR, "the rest counts are swapped");
+    CHECK(raw(400, 200, 40, 60).fwd_w > raw(400, 200, 80, 60).fwd_w, "forward's rest count is not used");
+    /* not read: no row for the model or the variant, a rest count that is none, a failed or impossible count */
+    for (unsigned mo = 0; mo < 8; mo++)
+        for (unsigned v = 0; v < 8; v++) {
+            const bool k = mo == METERS_PMR171 && v == 2;
+            meters_raw_swr((uint8_t)mo, (uint8_t)v, 400, 200, 60, 60, &x);
+            CHECK(meters_raw_known((uint8_t)mo, (uint8_t)v) == k, "model %u variant %u known", mo, v);
+            CHECK(k ? x.kind == METERS_RAW_SWR : x.kind == METERS_RAW_NOT_READ && x.fwd_w == 0.0f && x.rev_w == 0.0f && x.swr_x100 == 0u,
+                  "model %u variant %u: kind %u", mo, v, x.kind);
+        }
+    static const float bad[][4] = { { 400, 200, 0, 60 }, { 400, 200, 60, 0 }, { 400, 200, 35, 60 }, { 400, 200, 60, 85 },
+        { NAN, 200, 60, 60 }, { 400, NAN, 60, 60 }, { 400, 200, NAN, 60 }, { 400, 200, 60, NAN }, { METERS_READ_FAILED, 200, 60, 60 },
+        { 400, METERS_READ_FAILED, 60, 60 }, { -1, 200, 60, 60 }, { 400, -1, 60, 60 } };
+    for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        x = raw(bad[i][0], bad[i][1], bad[i][2], bad[i][3]);
+        CHECK(x.kind == METERS_RAW_NOT_READ && x.fwd_w == 0.0f && x.rev_w == 0.0f, "bad counts %u: kind %u", i, x.kind);
+    }
+    /* one curve: the shown watts' row and this one */
+    const meters_board_t *b = meters_board(METERS_PMR171, 2);
+    const double v = b->fwd_curve_a + b->fwd_curve_b * 340.0;
+    CHECK(fabs(raw(400, 60, 60, 60).fwd_w - v * v) < 1e-4, "not the shown watts' curve");
 }
 
 /* watts-screen: the shown watts where forward reaches a floor in the stock's own watts, at each side of it */
@@ -1298,8 +1441,71 @@ static void vu_rows_test(void)
     CHECK(m.pwr.fwd_w < 1.0f, "HF with a row left over: %f", (double)m.pwr.fwd_w);
 }
 
+/* stock-gaps: Low voltage cutoff, 10.0 V set (0x80 | 70) */
+#define LV(at, v, c, may, touch) meters_lowv_left(&s, t + (at), v, c, may, t + (uint32_t)(touch))
+static void test_lowv(void)
+{
+    const uint8_t on = 0x80 | 70;
+    const uint32_t t = 0xFFFFFF00u;                 /* over the tick's end */
+    meters_lowv_t s = { 0 };
+    CHECK(LV(0, 1000, on, true, -20000) == -1, "at the level: not counting");
+    CHECK(LV(0, 999, on, true, -20000) == 60, "under it: 60 s");
+    CHECK(LV(59999, 999, on, true, -20000) == 1 && LV(60000, 999, on, true, -20000) == 0, "off at 60 s, not before");
+    CHECK(LV(60001, 999, on, true, -20000) == 0 && LV(63000, 999, on, true, -20000) == 0, "and stays off");
+    /* a flat pack from the start: the level the radio starts with counts at once */
+    s = (meters_lowv_t){ 0 };
+    CHECK(LV(0, 999, on, true, -20000) == 60 && LV(60000, 999, on, true, -20000) == 0, "flat at the start: off after 60 s");
+    /* FT8 on a flat pack: 15 s keyed, 15 s of receive: the time in receive adds up, however many key-ups */
+    s = (meters_lowv_t){ 0 };
+    int left = 0;
+    uint32_t at = 0;
+    for (; at < 200000u; at += 10u) {
+        const bool rx = at / 15000u % 2u == 0u;
+        left = LV(at, rx ? 999 : 900, on, rx, -20000);
+        if (left == 0) break;
+        CHECK(rx ? left > 0 && left <= 60 : left == -1, "at %u ms: %d", (unsigned)at, left);
+    }
+    CHECK(left == 0 && at >= 105000u && at <= 120100u,   /* a look every 10 ms, the first of each over not counted */
+          "repeated sends: off after 60 s of receive in all, at %u ms", (unsigned)at);
+    /* held, not begun again: a key-up, a supply not known. Begun again: the supply back at the level, the row off */
+    static const struct { uint32_t v; uint8_t cfg; bool may, again; } brk[] = { { 999, 0x80 | 70, false, false }, { 0, 0x80 | 70, true, false },
+        { 1000, 0x80 | 70, true, true }, { 1000, 0x80 | 70, false, true } };
+    for (unsigned i = 0; i < sizeof brk / sizeof brk[0]; i++) {
+        s = (meters_lowv_t){ 0 };
+        CHECK(LV(0, 999, on, true, -20000) == 60 && LV(50000, 999, on, true, -20000) == 10, "case %u: counting", i);
+        CHECK(LV(50010, brk[i].v, brk[i].cfg, brk[i].may, -20000) == -1 && LV(90000, brk[i].v, brk[i].cfg, brk[i].may, -20000) == -1, "case %u: not counting", i);
+        CHECK(LV(90010, 999, on, true, -20000) == (brk[i].again ? 60 : 10), "case %u: then", i);
+        CHECK(LV(100010, 999, on, true, -20000) == (brk[i].again ? 50 : 0), "case %u: and on", i);
+    }
+    /* one look at a key-up, then none for as long as it lasts (the main loop held up): that time isn't receive */
+    s = (meters_lowv_t){ 0 };
+    CHECK(LV(0, 999, on, true, -20000) == 60 && LV(50000, 999, on, true, -20000) == 10 && LV(50010, 999, on, false, -20000) == -1, "a key-up after 50 s");
+    CHECK(LV(90010, 999, on, true, -20000) == 10 && LV(100009, 999, on, true, -20000) == 1 && LV(100010, 999, on, true, -20000) == 0, "40 s keyed with one look at it: held, not counted");
+    /* a key or a knob puts the end off by 10 s, begins nothing again, and holds nothing on at 5.5 V */
+    s = (meters_lowv_t){ 0 };
+    CHECK(LV(0, 999, on, true, -1) == 60 && LV(30000, 999, on, true, 29999) == 30, "touched early: the count as it was");
+    CHECK(LV(59000, 999, on, true, 58000) == 9 && LV(61000, 999, on, true, 60500) == 10 && LV(70499, 999, on, true, 60500) == 1
+          && LV(70500, 999, on, true, 60500) == 0, "touched at the end: 10 s from there");
+    CHECK(LV(71000, 551, on, true, 70900) == 10 && LV(71000, 550, on, true, 70900) == 0, "at 5.5 V no key holds it on");
+    /* a level over the supply, or the switch, written while it runs: nothing, until the supply has been at it once */
+    static const struct { uint8_t was, now; } ch[] = { { 70, 0x80 | 70 }, { 0x80 | 60, 0x80 | 70 }, { 0x80 | 60, 0x80 | 126 }, { 0, 0x80 | 126 } };
+    for (unsigned i = 0; i < sizeof ch / sizeof ch[0]; i++) {
+        s = (meters_lowv_t){ 0 };
+        CHECK(LV(0, 950, ch[i].was, true, -20000) == -1, "change %u: the supply over the old one", i);
+        CHECK(LV(5, 0, ch[i].now, true, -20000) == -1, "change %u: written with the supply not known", i);
+        for (uint32_t k = 10u; k < 200000u; k += 1000u)
+            CHECK(LV(k, 950, ch[i].now, k / 10000u % 2u == 0u, -20000) == -1, "change %u: written from afar, at %u ms", i, (unsigned)k);
+        CHECK(LV(200000, 1560, ch[i].now, true, -20000) == -1 && LV(200010, 950, ch[i].now, true, -20000) == 60
+              && LV(260010, 950, ch[i].now, true, -20000) == 0, "change %u: once met, it counts", i);
+    }
+    /* and one that was counting already isn't stopped by another level the supply is under too */
+    s = (meters_lowv_t){ 0 };
+    CHECK(LV(0, 950, on, true, -20000) == 60 && LV(30000, 950, 0x80 | 75, true, -20000) == 30 && LV(60000, 950, 0x80 | 66, true, -20000) == 0, "still under: counts on");
+}
+
 int main(int argc, char **argv)
 {
+    test_lowv();
     (void)argv;
     say_table = argc > 1;
     if (x1_shown() != 0) { printf("FAIL x1_shown\n"); return 1; }
@@ -1309,7 +1515,9 @@ int main(int argc, char **argv)
     test_meter_scale();
     test_meter_floors();
     test_meter_fit();
+    test_meter_range();
     test_meter_fit78();
+    test_raw_swr();
     test_meter_fit4();
     test_followup();
     test_fix67();

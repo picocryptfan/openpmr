@@ -27,8 +27,10 @@
 #ifndef USART_ICR_NECF
 #define USART_ICR_NECF USART_ICR_NCF
 #endif
-#define GPS_BAUD        9600u
-#define GPS_RX_SIZE     512u      /* half a second of NMEA at 9600 */
+#ifndef USART_CR1_FIFOEN
+#define USART_CR1_FIFOEN 0u
+#endif
+#define GPS_RX_SIZE     512u      /* half a second of NMEA at 9600; five sentences at 115200, where one is asked for at a time */
 #define GPS_TX_SIZE     64u       /* one $PCAS03 */
 #define GPS_SLICE       128u      /* bytes parsed a pass at most */
 #define GPS_START_MS    1000u     /* the module's own start-up before $PCAS03 */
@@ -41,6 +43,9 @@ extern RTC_HandleTypeDef hrtc;
 uint8_t pmr171_gps_en = PMR171_GPS_EN_DEFAULT;
 uint8_t pmr171_gps_clock = PMR171_GPS_CLOCK_DEFAULT;
 uint8_t pmr171_gps_grid = PMR171_GPS_GRID_DEFAULT;
+uint8_t pmr171_gps_out = PMR171_GPS_OUT_DEFAULT;
+static struct gps_out out_line;
+int Pmr171Cat_GpsLine(const uint8_t *line, uint32_t n);   /* pmr171_cat_glue.c */
 
 static volatile uint8_t rx_buf[GPS_RX_SIZE];
 static volatile uint32_t rx_head, rx_tail;        /* head: the interrupt; tail: main loop */
@@ -48,7 +53,9 @@ static volatile uint8_t tx_buf[GPS_TX_SIZE];
 static volatile uint32_t tx_head, tx_tail;        /* head: main loop; tail: the interrupt */
 static volatile uint32_t line_errors;
 static struct gps G;
+static struct gps_mod mod;    /* which GPS part the radio has, and the port's speed */
 static uint8_t running, pcas_due;
+static uint8_t out_ok;        /* the sentence goes to the computer: a second told again by the module does not */
 static uint32_t line_ms;      /* the tick at the last NMEA line, good or bad */
 static uint8_t have_line;
 _Static_assert(UA_GPS_F_POS == GPS_F_POS && UA_GPS_F_ALT == GPS_F_ALT && UA_GPS_F_SPEED == GPS_F_SPEED
@@ -81,7 +88,7 @@ void USART2_IRQHandler(void)
         USART2->ICR = GPS_ERR_ICR;
         line_errors++;
     }
-    if (isr & USART_ISR_RXNE) {                   /* the ring, nothing more */
+    while (USART2->ISR & USART_ISR_RXNE) {        /* the ring, nothing more; one byte at 9600, the port's buffer at 115200 */
         const uint8_t c = (uint8_t)USART2->RDR;
         const uint32_t h = (rx_head + 1u) % GPS_RX_SIZE;
         if (h != rx_tail) {
@@ -104,11 +111,11 @@ void UART4_IRQHandler(void)
 }
 
 /* The kernel clock is PCLK1 unless the clock set-up picked another source: then no GPS. */
-static void port_start(void)
+static void port_start(uint32_t baud)
 {
     if (RCC->D2CCIP2R & RCC_D2CCIP2R_USART28SEL_Msk)
         return;
-    const uint32_t brr = (HAL_RCC_GetPCLK1Freq() + GPS_BAUD / 2u) / GPS_BAUD;
+    const uint32_t brr = (HAL_RCC_GetPCLK1Freq() + baud / 2u) / baud;
     HAL_NVIC_DisableIRQ(USART2_IRQn);
     HAL_NVIC_DisableIRQ(UART4_IRQn);
     __HAL_RCC_USART2_CLK_ENABLE();
@@ -124,15 +131,20 @@ static void port_start(void)
     UART4->BRR = brr;
     rx_head = rx_tail = tx_head = tx_tail = 0;
     USART2->ICR = GPS_ERR_ICR;
-    USART2->CR1 = USART_CR1_RE | USART_CR1_RXNEIE | USART_CR1_UE;   /* receive only */
+    /* receive only. At 115200 with the port's 16-byte buffer: the audio interrupts, which come first, can hold this one off
+     * for longer than the 87 us a byte takes there */
+    const uint32_t fifo = baud == GPS_BAUD_PLAIN ? 0u : USART_CR1_FIFOEN;
+    USART2->CR1 = fifo;                                             /* taken only while the port is off */
+    USART2->CR1 = fifo | USART_CR1_RE | USART_CR1_RXNEIE | USART_CR1_UE;
     UART4->CR1 = USART_CR1_TE | USART_CR1_UE;                       /* send only */
     HAL_NVIC_SetPriority(USART2_IRQn, 14, 0);
     HAL_NVIC_SetPriority(UART4_IRQn, 14, 0);
     HAL_NVIC_EnableIRQ(USART2_IRQn);
     HAL_NVIC_EnableIRQ(UART4_IRQn);
     gps_init(&G);
+    G.polled = baud != GPS_BAUD_PLAIN;
     running = 1;
-    pcas_due = 1;
+    pcas_due = baud == GPS_BAUD_PLAIN;
 }
 
 static void port_stop(void)
@@ -145,10 +157,8 @@ static void port_stop(void)
     running = 0;
 }
 
-static void send_pcas03(void)
+static void send_text(const char *line, size_t n)
 {
-    char line[GPS_TX_SIZE];
-    const size_t n = gps_pcas03(line, sizeof line);
     if (n == 0 || n >= GPS_TX_SIZE)
         return;
     for (size_t i = 0; i < n; i++)
@@ -222,9 +232,10 @@ void Pmr171Gps_Tick(void)
 {
     const uint32_t now = HAL_GetTick();
     if (pmr171_gps_en != running) {
-        if (pmr171_gps_en)
-            port_start();
-        else
+        if (pmr171_gps_en) {
+            gps_mod_init(&mod, now);
+            port_start(mod.baud);
+        } else
             port_stop();
         if (!running)
             return;
@@ -233,15 +244,30 @@ void Pmr171Gps_Tick(void)
         return;
     if (pcas_due && now >= GPS_START_MS) {
         pcas_due = 0;
-        send_pcas03();
+        char line[GPS_TX_SIZE];
+        send_text(line, gps_pcas03(line, sizeof line));
     }
     for (uint32_t i = 0; i < GPS_SLICE && rx_tail != rx_head; i++) {
         const uint8_t c = rx_buf[rx_tail];
         rx_tail = (rx_tail + 1u) % GPS_RX_SIZE;
-        if (gps_feed(&G, c, now) != GPS_NONE) {
+        gps_mod_rx(&mod, c);
+        const int k = gps_feed(&G, c, now);
+        if (k != GPS_NONE) {
             line_ms = now;
             have_line = 1;
+            out_ok = !G.polled || (k > GPS_NONE && (k != GPS_RMC || G.fresh));
         }
+        const size_t n = gps_out_feed(&out_line, c);
+        if (n != 0 && pmr171_gps_out && (out_ok || !G.polled))
+            (void)Pmr171Cat_GpsLine((const uint8_t *)out_line.line, (uint32_t)n);
+    }
+    if (rx_tail == rx_head) {     /* all that came is looked at: its answer is in */
+        const uint32_t was = mod.baud;
+        const char *const cmd = gps_mod_tick(&mod, &G, now);
+        if (mod.baud != was)
+            port_start(mod.baud);
+        else if (cmd != NULL)
+            send_text(cmd, strlen(cmd));
     }
     clock_tick(now);
 }

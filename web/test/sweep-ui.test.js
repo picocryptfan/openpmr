@@ -14,21 +14,22 @@ function page() {
     addEventListener(k, f) { this.on[k] = f; }, appendChild(c) { this.children.push(c); return c; },
     append(...c) { this.children.push(...c); }, click() { clicked.push(this); } });
   const ctx = new Proxy({ fillText: t => texts.push(t) }, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
-  const document = { getElementById: id => byId[id] || (byId[id] = Object.assign(el('x'), id === 'sweep-plot' ? { width: 720, height: 320, getContext: () => ctx } : {})),
+  const txStop = { source() {}, report() {}, drop() {} };
+  const document = { addEventListener() {}, getElementById: id => byId[id] || (byId[id] = Object.assign(el('x'), id === 'sweep-plot' ? { width: 720, height: 320, getContext: () => ctx } : {})),
     createElement: el, documentElement: {} };
   const store = {}, localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
   byId['sweep-kind'] = Object.assign(el('select'), { value: 'swr' });
-  const window = { Sweep: S, localStorage };
+  const window = { Sweep: S, localStorage, addEventListener() {}, pmrTxStop: txStop, Oproto: require('../oproto.js') };
   const ctxt = vm.createContext({ window, document, localStorage, getComputedStyle: () => ({ getPropertyValue: () => '#000' }),
     URL: { createObjectURL: b => (clicked.blob = b, 'blob:x'), revokeObjectURL() {} }, Blob, setTimeout: () => 0, Date, Math, Object, Set, Promise });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'sweep-ui.js'), 'utf8'), ctxt);
-  return { $: id => document.getElementById(id), texts, clicked, store };
+  return { $: id => document.getElementById(id), texts, clicked, store, window };
 }
 
 test('the stand-in shows its figures; save, compare, CSV and a file in work with no radio', async () => {
   const { $, texts, clicked, store } = page();
   assert.ok($('sweep-save').disabled && $('sweep-csv').disabled, 'nothing to save before a sweep');
-  assert.ok(texts.some(t => /No sweep shown yet/.test(t)));
+  assert.ok(texts.some(t => /No sweep yet/.test(t)));
   $('sweep-demo').on.click();
   assert.equal($('sweep-low').textContent, '1.15 at 7.175862 MHz');
   assert.match($('sweep-what').textContent, /^Made up, not read from a radio: Stand-in \(made up\), /);
@@ -66,4 +67,32 @@ test('the stand-in shows its figures; save, compare, CSV and a file in work with
   li.children[3].on.click();
   assert.deepEqual(JSON.parse(store[S.KEY]), []);
   assert.equal($('sweep-saved').children[0].textContent, 'No saved sweeps yet.');
+});
+
+test('the radio\'s own sweep: one key, the chart over the whole band from its first point, the stand-in only in the demo', () => {
+  const O = require('../oproto.js'), { $, texts, window } = page();
+  assert.ok($('sweep-go').disabled && $('sweep-demo').hidden && /Connect the radio/.test($('sweep-how').textContent));
+  const on = {}, sent = [];
+  const s = { connected: true, access: O.Access.CONTROL, t: {}, has2: b => !!(s.caps2 & b), caps2: 0, on: (k, f) => { on[k] = f; }, send: (t, f) => sent.push(f.op) };
+  window.pmrViews.connected(s);
+  assert.ok($('sweep-go').disabled && $('sweep-demo').hidden && $('sweep-how').textContent === 'Sweeping from here needs a newer firmware.');
+  s.caps2 = O.Cap2.SWEEP; window.pmrViews.connected(s);
+  assert.ok(!$('sweep-go').disabled && $('sweep-go').textContent === 'Sweep this band' && $('sweep-how').textContent === '');
+  $('sweep-go').on.click();
+  assert.deepEqual(sent, [O.SweepOp.START]); assert.equal($('sweep-go').textContent, 'Stop');
+  const st = { op: 3, run: 1, end: 0, flags: 1, id: 1, done: 0, total: 25, lo_hz: 7001563, hi_hz: 7298437, watts: 5, text: '' };
+  s.sweepSeq = 1; on.sweep(st); s.sweepSeq = 200;
+  on.sweep({ op: 4, id: 1, first: 0, points: [[7001563, 310]] });
+  assert.ok(texts.includes('7.001563 MHz') && texts.includes('7.298437 MHz'), 'both edges of the band');
+  assert.ok($('sweep-save').disabled, 'nothing to save while it runs');
+  on.sweep({ op: 4, id: 1, first: 1, points: Array.from({ length: 24 }, (_, i) => [7013932 + i * 12369, i === 12 ? 120 : 1100]) });
+  on.sweep(Object.assign({}, st, { run: 2, end: 1, done: 25, text: 'Sweep done' }));
+  assert.equal($('sweep-note').textContent, ''); assert.equal($('sweep-go').textContent, 'Sweep this band');
+  assert.match($('sweep-low').textContent, /^1\.20 at 7\.162/); assert.ok(!$('sweep-csv').disabled && !/Made up/.test($('sweep-what').textContent));
+  window.pmrViews.closed();
+  assert.ok($('sweep-go').disabled && /^1\.20/.test($('sweep-low').textContent), 'the chart stays');
+  s.t = { far: {} }; s.caps2 = 0; window.pmrViews.connected(s);
+  assert.match($('sweep-how').textContent, /at the radio or its own computer/);
+  s.t = { radio: { demo: true } }; window.pmrViews.connected(s);
+  assert.ok(!$('sweep-demo').hidden);
 });

@@ -39,6 +39,10 @@ static const char *Pmr171EepromCal_NoWatts(uint32_t hz) { (void)hz; return now.n
 static int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return now.bad; }
 static uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void) { return now.unm; }
 static uint8_t Pmr171EepromCal_WindowStep(uint8_t step) { return step; }
+static const char *held;           /* full-power: why a protection holds the power now, NULL none */
+static uint8_t held_step;          /* and the step it leaves, 0 none */
+static uint8_t Pmr171EepromCal_HeldStep(uint8_t step) { return held_step != 0u && held_step < step ? held_step : step; }
+static const char *Pmr171EepromCal_HeldWord(char *out, size_t n) { if (held == NULL) return NULL; snprintf(out, n, "%s", held); return out; }
 static uint16_t Pmr171EepromCal_StepWatts(uint32_t hz, pwrtab_kind_t k, uint8_t step) { (void)hz; (void)k; return now.no == NULL ? (uint16_t)(step * 5u) : 0u; }
 static const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t k, int chip, uint8_t w, uint8_t s, char *t, size_t n)
 {
@@ -74,21 +78,23 @@ int Pmr171UiKeys_PowerKey(void);
 #include WORDS_FN
 
 /* the main screen's power item, the glue's own lines */
-static char strip[32], line[64];            /* the power; every item from the AGC word on that has room, "|" between */
+static char strip[48], line[96];            /* the power; every item from the AGC word on that has room, "|" between */
 static struct { uint16_t at; } it;
-static uint16_t strip_end;
+static uint16_t strip_end, colour_last;    /* the last item's colour */
 static const char *agc_word, *nr_word;
 static uint16_t Pmr171Font_Width(const char *s, uint8_t f) { (void)f; return (uint16_t)(8u * strlen(s)); }   /* the strip's 8 px a letter */
 #define MV_F_TOPS 0
 static void strip_add(void *i, const char *text, uint16_t colour)       /* the glue's rule: 7 px after each, dropped past the end */
 {
-    (void)i; (void)colour;
+    (void)i;
     const uint16_t w = Pmr171Font_Width(text, 0);
     if (text[0] == 0 || it.at + w > strip_end) return;
     it.at = (uint16_t)(it.at + w + 7u);
+    colour_last = colour;
     snprintf(line + strlen(line), sizeof line - strlen(line), "%s%s", line[0] ? "|" : "", text);
 }
-#define C(x) 0
+enum { C_amb = 1, C_dim, C_fg, C_red };
+#define C(x) C_##x
 #define mv_fmt_pa(h, w, o) mv_fmt_pstep(h, 0, 0, o)
 static struct { int power_level, power; } tsp;
 #define ts tsp
@@ -129,8 +135,26 @@ static int Pmr171EepromCal_WindowOn(void) { return dial_win; }
 static int Pmr171Tuner_Icon(void) { return 0; }
 static bool Pmr171Tuner_AutoArmed(void) { return false; }
 static void strip_right_now(void) { }
-static void Pmr171MainView_Refresh(void) { drawn++; pwr_read = dial_in != 0; pwr_win = dial_win != 0; }
+static uint8_t pwr_step;
+static struct { bool tune; } ts_tune;
+static void Pmr171MainView_Refresh(void) { drawn++; pwr_read = dial_in != 0; pwr_win = dial_win != 0; pwr_step = RadioManagement_PowerStep(); }
+#define ts ts_tune
 #include ICON_FN
+/* tune-wire: a tune moves its step while keyed: drawn again at each new one, once; not with no tune, nor hidden */
+static void a_tunes_step(void)
+{
+    static const struct { uint8_t step; bool tune, hid; int more; } t[] = {
+        { 5, true, false, 1 }, { 5, true, false, 0 }, { 11, true, false, 1 }, { 4, true, true, 0 }, { 4, true, false, 1 }, { 20, false, false, 0 } };
+    hidden = false; pwr_step = 20;
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
+        const int was = drawn;
+        now.step = t[i].step; ts.tune = t[i].tune; hidden = t[i].hid;
+        Pmr171MainView_TunerIcon();
+        CHECK(drawn - was == t[i].more);
+    }
+    hidden = ts.tune = false;
+}
+#undef ts
 static void over_an_edge(void)
 {
     static const struct { int in, win; bool hid; int more; } t[] = {
@@ -146,6 +170,7 @@ static void over_an_edge(void)
 int main(void)
 {
     over_an_edge();
+    a_tunes_step();
     static const struct { const char *what; uint16_t w; uint8_t by; int by_w; const char *no; wattset_show_t show; uint16_t dw, asked;
                           uint8_t unm, bad, step; const char *main, *label, *panel, *set; } want[] = {
         { "watts set", 50, 0, 1, NULL, WATTSET_SHOW_SET, 50, 0, 0, 0, 14, "PA 5W", "Power", "5W", "5W" },
@@ -190,8 +215,20 @@ int main(void)
     now.show = WATTSET_SHOW_SET_NEAR;
     CHECK(strcmp(top_line(135, "AGC-S", NULL), "AGC-S|PA about 5W") == 0 && strcmp(top_line(88, "AGC-S", NULL), "PA about 5W") == 0);
     CHECK(strcmp(top_line(87, "AGC-S", NULL), "PA ~5W") == 0 && strcmp(top_line(95, "AGC-S", NULL), "PA about 5W") == 0);
+    /* full-power: a hold says why, in amber; with no room for the words the power stays, and the colour says it alone */
+    now.show = WATTSET_SHOW_SET; now.asked = 200; now.dw = 90; pmr171_pwr_w = 200; held = "hot 52C";
+    CHECK(strcmp(top_line(191, "AGC-S", NULL), "AGC-S|PA 9W (20) hot 52C") == 0 && colour_last == C_amb);
+    CHECK(strcmp(top_line(190, "AGC-S", NULL), "PA 9W (20) hot 52C") == 0 && colour_last == C_amb);
+    CHECK(strcmp(top_line(144, "AGC-S", NULL), "PA 9W (20) hot 52C") == 0);
+    CHECK(strcmp(top_line(143, "AGC-S", NULL), "AGC-S|PA 9W (20)") == 0 && colour_last == C_amb);
+    held = NULL;
+    CHECK(strcmp(top_line(191, "AGC-S", NULL), "AGC-S|PA 9W (20)") == 0 && colour_last != C_amb);
+    now.asked = 0; now.dw = 50;
     now.show = WATTSET_SHOW_STEP; now.no = "not measured"; pmr171_pwr_w = 0; now.step = 5;      /* a step's words too */
     CHECK(strcmp(top_line(60, "AGC-S", NULL), "PA L 5") == 0);
+    held = "hot"; held_step = 3;                                   /* and a step's hold: the step left, and why */
+    CHECK(strcmp(top_line(999, "AGC-S", NULL), "AGC-S|PA L 3 (5) hot") == 0 && colour_last == C_amb);
+    held = NULL; held_step = 0;
     {   /* vu-join: 2 m and 70 cm: the step and the watts that go out, MIN where the step asks for less than is keyed there */
         const char *lb;
         now.by_watts = 0;

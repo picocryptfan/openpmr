@@ -686,8 +686,88 @@ static void test_exp2_band(void)
     CHECK(rfp_exp2_rx(14074000u, NULL, &(uint16_t){0}, &(uint16_t){0}) == RFP_BAD_VARIANT);
 }
 
+#ifdef FRONT_FN
+/* the glue's part, as built: the front end on after the first receive tune, and by itself when that failed */
+static expander_t pmr171_expanders;
+static uint32_t tick;
+static uint32_t HAL_GetTick(void) { return tick; }
+#define PMR171_FRONT_RETRY_MS 250u
+void Pmr171Expander_FrontOn(void);
+void Pmr171Expander_FrontRetry(uint32_t ms);
+#include FRONT_FN
+static void test_front_again(void)
+{
+    sim_reset(1);
+    CHECK(expander_start_front_off(&pmr171_expanders, &bus) == 0);
+    tick = 5000u;
+    Pmr171Expander_FrontRetry(tick);
+    CHECK(pmr171_expanders.front_off && r16(&devs[0], 2) == 0);          /* not before the first tune: the chips aren't set */
+    devs[2].nack = -1;
+    Pmr171Expander_FrontOn();
+    CHECK(pmr171_expanders.front_off && r16(&devs[2], 2) == 0x2040);     /* the chip gone quiet through the whole tune */
+    devs[2].nack = 0;
+    Pmr171Expander_FrontRetry(5249u);
+    CHECK(pmr171_expanders.front_off);
+    tick = 5250u;
+    Pmr171Expander_FrontRetry(tick);
+    CHECK(!pmr171_expanders.front_off && r16(&devs[0], 2) == 0x4000 && r16(&devs[2], 2) == 0x1840);   /* no tune needed */
+    const long h = hooks;
+    Pmr171Expander_FrontRetry(9000u);
+    CHECK(hooks == h);
+}
+#else
+static void test_front_again(void) { }
+#endif
+
+/* stock-gaps: the radio's start with the front end off, and on once */
+static void test_front(void)
+{
+    expander_t ex;
+    sim_reset(1);
+    CHECK(expander_start_front_off(&ex, &bus) == 0 && ex.started == 0xFF && ex.front_off && glitches == 0);
+    CHECK(r16(&devs[0], 2) == 0x0000 && r16(&devs[2], 2) == 0x2040);   /* the stock's 0, and 0 0 1 on bits 11-13 */
+    for (unsigned n = 0; n < EXPANDER_COUNT; n++)
+        CHECK(r16(&devs[n], 2) == (expander_startup[n].output ^ expander_front[n]) && !(expander_front[n] & expander_startup[n].tx_side));
+    CHECK(expander_set_bit(&ex, 0, 5, 1) == EXP_OK && r16(&devs[0], 2) == 0x0020);   /* the panel's reset leaves it off */
+    devs[2].nack = 1;                                        /* a write lost: the rest is on, the next tune tries again */
+    expander_front_on(&ex);
+    CHECK(ex.front_off && r16(&devs[0], 2) == 0x4020 && r16(&devs[2], 2) == 0x2040);
+    ex.fm_audio = 1;                                         /* broadcast FM holds bit 14: nothing moved */
+    expander_front_on(&ex);
+    CHECK(ex.front_off && r16(&devs[2], 2) == 0x2040);
+    ex.fm_audio = 0;
+    expander_front_on(&ex);
+    CHECK(!ex.front_off && r16(&devs[0], 2) == 0x4020 && r16(&devs[2], 2) == 0x1840);
+    const long h = hooks;
+    expander_front_on(&ex);
+    CHECK(hooks == h);                                       /* once a start */
+    CHECK(expander_start(&ex, &bus) == 0 && !ex.front_off && r16(&devs[0], 2) == 0x4000);   /* the rescue screen: as before */
+    /* a write lost in a chip's start, whichever of the three, is made again: the front end comes on at the first tune */
+    for (int row = 0; row <= 2; row += 2)
+        for (int lost = 1; lost <= 2; lost++) {
+            sim_reset(1);
+            devs[row].nack = lost;
+            CHECK(expander_start_front_off(&ex, &bus) == 0 && ex.started == 0xFF && devs[row].nack == 0);
+            for (unsigned n = 0; n < EXPANDER_COUNT; n++)
+                CHECK(r16(&devs[n], 2) == (expander_startup[n].output ^ expander_front[n]) && r16(&devs[n], 4) == expander_startup[n].polarity
+                      && r16(&devs[n], 6) == expander_startup[n].config);
+            expander_front_on(&ex);
+            CHECK(!ex.front_off && r16(&devs[0], 2) == 0x4000 && r16(&devs[2], 2) == 0x1840);
+        }
+    sim_reset(1);
+    devs[0].nack = 3;                                        /* three in a row: given up, told */
+    CHECK(expander_start_front_off(&ex, &bus) == 1u && ex.started == 0xFE);
+    sim_reset(1);
+    devs[2].nack = -1;                                       /* a row that never started is not waited for */
+    CHECK(expander_start_front_off(&ex, &bus) == 1u << 2);
+    expander_front_on(&ex);
+    CHECK(!ex.front_off && r16(&devs[0], 2) == 0x4000);
+}
+
 int main(void)
 {
+    test_front();
+    test_front_again();
     test_models_catch();
     test_refusal();
     test_eeprom_read();

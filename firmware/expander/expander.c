@@ -46,6 +46,9 @@ const expander_init_t expander_startup[EXPANDER_COUNT] = {
 /* See expander.h: expander 2 bits 3 and 4 follow the band in receive. */
 const uint16_t expander_rx_band[EXPANDER_COUNT] = { [2] = 0x0018 };
 
+/* See expander.h: the front end, off until the first receive tune. */
+const uint16_t expander_front[EXPANDER_COUNT] = { [0] = 0x4000, [2] = 0x3800 };
+
 /* See expander.h: expander 5 bits 9 and 13 select broadcast FM audio, under a hold. */
 const uint16_t expander_fm_audio_bits[EXPANDER_COUNT] = { [5] = 0x2200 };
 
@@ -353,7 +356,19 @@ uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus)
     return expander_start_ms(ex, bus, 0);
 }
 
-uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_ms)(unsigned ms))
+/* A chip's three start writes, the whole of them again when one is lost: a row not started is left alone until power off */
+#define EXP_START_TRIES 3u
+static int start_row(const softi2c_bus_t *bus, const expander_init_t *e, uint16_t output)
+{
+    for (unsigned t = 0; t < EXP_START_TRIES; t++)
+        if (write_reg(bus, e->addr7, EXP_REG_OUTPUT, output) == SOFTI2C_OK &&
+            write_reg(bus, e->addr7, EXP_REG_POLARITY, e->polarity) == SOFTI2C_OK &&
+            write_reg(bus, e->addr7, EXP_REG_CONFIG, e->config) == SOFTI2C_OK)
+            return 1;
+    return 0;
+}
+
+static uint8_t start_all(expander_t *ex, const softi2c_bus_t *bus, int front_off)
 {
     uint8_t failed = 0;
     if (!ex || !bus)
@@ -366,18 +381,38 @@ uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_
     ex->strobes = 0;   /* relay-master-2: no relay wiring row given yet */
     ex->key_strobe = 0;
     ex->check_bad = 0;
+    ex->front_off = front_off ? 1u : 0u;
     for (unsigned n = 0; n < EXPANDER_COUNT; n++) {
         const expander_init_t *e = &expander_startup[n];
-        ex->output[n] = e->output;
-        if (write_reg(bus, e->addr7, EXP_REG_OUTPUT, e->output) == SOFTI2C_OK &&
-            write_reg(bus, e->addr7, EXP_REG_POLARITY, e->polarity) == SOFTI2C_OK &&
-            write_reg(bus, e->addr7, EXP_REG_CONFIG, e->config) == SOFTI2C_OK)
+        ex->output[n] = (uint16_t)(e->output ^ (front_off ? expander_front[n] : 0u));
+        if (start_row(bus, e, ex->output[n]))
             ex->started |= (uint8_t)(1u << n);
         else
             failed |= (uint8_t)(1u << n);
     }
-    (void)wait_ms;   /* fix-26-6: the relay start-up is the model's own, expander_relay_startup */
     return failed;
+}
+
+uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_ms)(unsigned ms))
+{
+    (void)wait_ms;   /* fix-26-6: the relay start-up is the model's own, expander_relay_startup */
+    return start_all(ex, bus, 0);
+}
+
+uint8_t expander_start_front_off(expander_t *ex, const softi2c_bus_t *bus)
+{
+    return start_all(ex, bus, 1);
+}
+
+void expander_front_on(expander_t *ex)
+{
+    int left = 0;
+    if (!ex || !ex->front_off || ex->fm_audio)
+        return;
+    for (unsigned n = 0; n < EXPANDER_COUNT; n++)
+        if (expander_front[n] && expander_set(ex, n, expander_front[n], expander_startup[n].output) == EXP_IO)
+            left = 1;   /* a row that never started stays as it is: no write can help it */
+    ex->front_off = (uint8_t)left;
 }
 
 static expander_status_t put(expander_t *ex, unsigned n, uint16_t mask, uint16_t value, int owner, uint16_t key)

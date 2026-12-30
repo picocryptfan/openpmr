@@ -18,6 +18,7 @@
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_tuner_glue.h"   /* the strip's T */
 #include "pmr171_crypt_glue.h"   /* the lock and the last receive in the strip */
+#include "pmr171_rxsql_glue.h"   /* the squelch shut: "SQL" */
 #include "pmr171_hop_glue.h"     /* the hop mark */
 #include "pmr171_fault.h"        /* the TX hold after a rescue */
 #include "txrefuse.h"
@@ -154,7 +155,7 @@ static uint16_t text_top(uint16_t y0, uint16_t h, uint8_t base, uint8_t f)
     return (uint16_t)(top < (int)y0 ? y0 : top);
 }
 
-#define STRIP_MAX  13u       /* TX, VFO, RIT/XIT, mode, USB/BT CTL, lock, hop, hop note, width, AGC, NR/NB, PA, last receive: one for each strip_add (test_pwrwords' build counts them); at 11 the last two were never drawn */
+#define STRIP_MAX  14u       /* TX, VFO, RIT/XIT, mode, USB/BT CTL, lock, hop, hop note, width, AGC, NR/NB, PA, SQL, last receive: one for each strip_add (test_pwrwords' build counts them); at 11 the last two were never drawn */
 #define STRIP_NONE 0xFFFFu    /* an item not drawn: empty, or past strip_end */
 typedef struct { const char* s[STRIP_MAX]; uint16_t c[STRIP_MAX], x[STRIP_MAX], w[STRIP_MAX]; unsigned n; uint16_t at; } strip_items_t;
 static strip_items_t strip_last;   /* the items as last drawn: only their places and widths are read */
@@ -282,8 +283,10 @@ void Pmr171MainView_VoltsColour(char* out, size_t n, uint16_t* colour)
 /* usb-control: the ports whose client holds control, bit 0 USB, bit 1 Bluetooth, and bit 2 the TX hold after a rescue
  * (boot-rescue), as the strip last showed them */
 static uint8_t ctl_bits;
+static bool sql_shut;   /* the squelch as the strip was drawn */
 static bool pwr_read;   /* watts-about: the dial was inside a measured band when the strip was last drawn */
 static bool pwr_win;    /* ten-window: and on a row of the window guard */
+static uint8_t pwr_step;   /* tune-wire: and the step in use then */
 static uint8_t ctl_now(void)
 {
     return (uint8_t)(((Pmr171Oproto_LinkState(0, NULL) & 2) ? 1u : 0u) | ((Pmr171Oproto_LinkState(1, NULL) & 2) ? 2u : 0u)
@@ -329,6 +332,7 @@ void Pmr171MainView_Refresh(void)
     ctl_bits = ctl_now();
     pwr_read = Pmr171EepromCal_PwrRead() != 0;
     pwr_win = Pmr171EepromCal_WindowOn() != 0;
+    pwr_step = RadioManagement_PowerStep();
     strip_add(&it, ctl_bits & 1u ? "USB CTL" : ctl_bits & 2u ? "BT CTL" : "", C(amb));   /* usb-control: a client holds control */
     char lock[28], crx[40];   /* lock: or the reason a sender was refused with Crypt on */
     Pmr171Crypt_Words(lock, sizeof lock, crx, sizeof crx);
@@ -338,29 +342,48 @@ void Pmr171MainView_Refresh(void)
     Pmr171Hop_Words(hmk, sizeof hmk, ham, sizeof ham);
     strip_add(&it, hmk, C(fg));     /* Hop on: "HOP 10G", the rate and time source (G, A, B or -) */
     strip_add(&it, ham, C(amb));    /* "no sync", or PTT refused while hopping */
+    const unsigned bw_i = it.n;
     strip_add(&it, ts.filters_p ? mv_fmt_width(FilterInfo[ts.filters_p->id].width, w) : "", Pmr171UiKeys_BwOpen() ? C(amb) : C(fg));   /* bw-cycle part 2: amber while BW has it open */
     const bool nr = (ts.dsp.active & DSP_NR_ENABLE) != 0, nb = (ts.dsp.active & DSP_NB_ENABLE) != 0;
     static const char* const agc[] = { "AGC-vL", "AGC-L", "AGC-S", "AGC-M", "AGC-F", "AGC off" };
-    char pw[24];
+    char pw[40];
     const uint8_t unm = Pmr171EepromCal_PwrUnmeasuredStep();   /* fix-66-4 (Q2) */
     char pt[20];
     const bool watts = !unm && Pmr171UiKeys_PwrText(pt, sizeof pt) != NULL;   /* watts-screen: "PA 5W", "PA 15W MAX", "PA ~3W", "PA 5W (10)", "PA 5W, no TX" */
     if (watts) snprintf(pw, sizeof pw, "PA %s", pt);
     const char* pwt = watts ? pw : unm ? mv_fmt_unmeasured(unm, pw)
         : RadioManagement_PowerStepSet()   /* power-steps: the step, never watts */
-        ? mv_fmt_pstep(RadioManagement_PowerIsHigh(), Pmr171EepromCal_WindowStep(RadioManagement_PowerStep()), RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), pw)
+        ? mv_fmt_pstep(RadioManagement_PowerIsHigh(), Pmr171EepromCal_HeldStep(Pmr171EepromCal_WindowStep(RadioManagement_PowerStep())), RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), pw)
         : mv_fmt_pa(ts.power_level == PA_LEVEL_FULL, ts.power, pw);
-    const uint16_t pwc = mv_pstep_red(unm ? unm : watts && Pmr171EepromCal_PwrSetDw(RadioManagement_GetTXDialFrequency()) != 0u ? 0u : RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim);   /* steps-30: red above 25, the watts' unmeasured step too */   /* FULL as the H range, as the CAT's high power */
+    /* full-power: a power held under what is set says why, "PA 9W (20) hot 52C", in amber: the colour alone where the line has no room */
+    char hw[16];
+    const char* const why = unm ? NULL : Pmr171EepromCal_HeldWord(hw, sizeof hw);
+    const uint16_t pwc = why ? C(amb) : mv_pstep_red(unm ? unm : watts && Pmr171EepromCal_PwrSetDw(RadioManagement_GetTXDialFrequency()) != 0u ? 0u : RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim);   /* steps-30: red above 25, the watts' unmeasured step too */   /* FULL as the H range, as the CAT's high power */
     /* watts-about: on a full line the power stays: "about" shortens to "~", then the AGC word gives its place up */
     const char* const agcw = agc_wdsp_conf.mode < 6 ? agc[agc_wdsp_conf.mode] : "";
     const char* const nrw = nr && nb ? "NR+NB" : nr ? "NR" : nb ? "NB" : "";
     const uint16_t pw_at = it.at + (nrw[0] ? Pmr171Font_Width(nrw, MV_F_TOPS) + 7 : 0);
     if (watts && strncmp(pt, "about ", 6) == 0 && pw_at + Pmr171Font_Width(pwt, MV_F_TOPS) > strip_end) { snprintf(pw, sizeof pw, "PA ~%s", pt + 6); }
+    if (why)
+    {
+        const size_t l = strlen(pwt);
+        char full[sizeof pw];
+        snprintf(full, sizeof full, "%s %s", pwt, why);
+        if (pw_at + Pmr171Font_Width(full, MV_F_TOPS) <= strip_end && l + strlen(why) + 1u < sizeof pw) { memcpy(pw, full, sizeof pw); pwt = pw; }
+    }
     const uint16_t pw_end = pw_at + Pmr171Font_Width(pwt, MV_F_TOPS);
     const bool agc_off = pw_end <= strip_end && pw_end + Pmr171Font_Width(agcw, MV_F_TOPS) + 7 > strip_end;   /* never for a power that wouldn't fit without it */
     strip_add(&it, agc_off ? "" : agcw, C(dim));
     strip_add(&it, nrw, C(dim));
     strip_add(&it, pwt, pwc);
+    /* the squelch is shut: "SQL" over the AGC word, in its width, so nothing beside it moves as it opens and shuts. Where the
+     * AGC word gave its place up: after the power, and with no room there either, over the filter's width */
+    sql_shut = Pmr171RxSql_Shut();
+    const unsigned agc_i = it.n - 3u;
+    const bool sql_there = it.x[agc_i] != STRIP_NONE && Pmr171Font_Width("SQL", MV_F_TOPS) <= it.w[agc_i];
+    if (sql_shut && sql_there) { it.s[agc_i] = "SQL"; it.c[agc_i] = C(amb); }
+    strip_add(&it, sql_shut && !sql_there ? "SQL" : "", C(amb));
+    if (sql_shut && !sql_there && it.x[it.n - 1u] == STRIP_NONE && Pmr171Font_Width("SQL", MV_F_TOPS) <= it.w[bw_i]) { it.s[bw_i] = "SQL"; it.c[bw_i] = C(amb); }
     pmr171_diag.rx_set = ts.dmod_mode | (uint32_t)ts.dsp.active << 8 | (uint32_t)agc_wdsp_conf.mode << 16
             | (uint32_t)ts.dsp.nb_setting << 24;
     pmr171_diag.rx_store = (pmr171_diag.rx_store & 0xFFFF0000u)
@@ -372,8 +395,9 @@ void Pmr171MainView_Refresh(void)
     for (unsigned i = 0; i < it.n; i++)
     {
         if (it.x[i] == STRIP_NONE) { continue; }
-        Pmr171Font_Print(it.x[i], y, it.s[i], it.c[i], sb, MV_F_TOPS);
+        const uint16_t pe = Pmr171Font_Print(it.x[i], y, it.s[i], it.c[i], sb, MV_F_TOPS);
         const uint16_t xe = it.x[i] + it.w[i];
+        if (pe < xe) { UiLcdHy28_DrawFullRect(pe, y, fh, xe - pe, sb); }   /* SQL in the AGC word's place */
         const uint16_t gap = xe + 7 > strip_end ? (uint16_t)(strip_end > xe ? strip_end - xe : 0) : 7;
         if (gap) { UiLcdHy28_DrawFullRect(xe, y, fh, gap, sb); }   /* the gap only, never under text */
     }
@@ -409,13 +433,14 @@ void Pmr171MainView_SMeterScale(void)
     {
         Pmr171Font_Print(m->smeter.x, text_top(y, m->smeter.h, 21, MV_F_SCALE), "W", C(red), Black, MV_F_SCALE);
         const uint16_t ty = text_top(y, m->smeter.h, 11, MV_F_SCALE);
+        const uint16_t lo = m->smeter.x + Pmr171Font_Width("W", MV_F_SCALE);   /* the 0 starts after the W, not over it */
         for (unsigned wv = 0; wv <= TX_FULL_W; wv += 5)
         {
             char t[4];
             snprintf(t, sizeof t, "%u", wv);
             const uint16_t xx = x0 + (uint16_t)(mv_txpower_milli(wv * 1000u, TX_FULL_W) * w / 1000u);
             const uint16_t tw = Pmr171Font_Width(t, MV_F_SCALE);
-            Pmr171Font_Print(xx + tw > 320 ? 320 - tw : (xx > tw / 2 ? xx - tw / 2 : xx), ty, t, C(dim), Black, MV_F_SCALE);
+            Pmr171Font_Print(xx + tw > 320 ? 320 - tw : (xx > lo + tw / 2 ? xx - tw / 2 : lo), ty, t, C(dim), Black, MV_F_SCALE);
             UiLcdHy28_DrawFullRect(xx > 319 ? 319 : xx, y + 13, 1, 1, C(faint));
         }
         Pmr171MainView_TxPower(0.0f);
@@ -888,7 +913,7 @@ const char* Pmr171MainView_EncoderValue(uint8_t row, uint8_t column, const char*
 
 void Pmr171MainView_Clock(uint8_t h, uint8_t mi, uint8_t sec)
 {
-    if (!hidden && ctl_now() != ctl_bits) { Pmr171MainView_Refresh(); }   /* usb-control: control taken or given back */
+    if (!hidden && (ctl_now() != ctl_bits || Pmr171RxSql_Shut() != sql_shut)) { Pmr171MainView_Refresh(); }   /* usb-control: control taken or given back; the squelch opened or shut */
     if (h == clk_h && mi == clk_m && sec == clk_s) { return; }
     const bool had = clk_h >= 0;
     clk_h = (int8_t)h; clk_m = (int8_t)mi; clk_s = (int8_t)sec;   /* kept while hidden: the apps screens draw it */
@@ -901,6 +926,7 @@ void Pmr171MainView_TunerIcon(void)
 {
     const int ti = Pmr171Tuner_Icon();
     if (!hidden && ((Pmr171EepromCal_PwrRead() != 0) != pwr_read || (Pmr171EepromCal_WindowOn() != 0) != pwr_win)) { Pmr171MainView_Refresh(); }   /* watts-about: the dial went over a band's edge: "5W" or "about 5W"; ten-window: or a guard's: "5W (10)" */
+    else if (!hidden && ts.tune && RadioManagement_PowerStep() != pwr_step) { Pmr171MainView_Refresh(); }   /* tune-wire: a tune moved its step while keyed: the power it is on now */
     if (ti != tun_drawn || (ti != 0 && Pmr171Tuner_AutoArmed()) != arm_drawn) { strip_right_now(); }   /* the T alone with the volts and clock, drawn over in place */
 }
 

@@ -38,12 +38,15 @@
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_wsprtx_glue.h"
 
+volatile uint8_t pmr171_cat_asleep;
+
 #if defined(PMR171_RX_ONLY) || !defined(PMR171_CAT)   /* no automatic sender in these images */
 _Bool Pmr171PttStop_Press(void) { return 0; }
 _Bool Pmr171PttStop_PressSince(uint32_t up) { (void)up; return 0; }
 void  Pmr171PttStop_OtherKey(void) {}
 _Bool Pmr171PttStop_Taken(void) { return 0; }
 _Bool Pmr171PttStop_Drops(void) { return 0; }
+_Bool Pmr171PttStop_PadWakes(void) { return 0; }
 _Bool Pmr171PttStop_Tail(void) { return 0; }
 const char *Pmr171PttStop_Note(void) { return 0; }
 void  Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }
@@ -76,6 +79,8 @@ static uint32_t off_ms;                  /* the tick that first saw it over, or 
 static volatile uint8_t tail;            /* TAIL_SEND: in hand at the last tick; TAIL_TX: over, its TX still up */
 enum { TAIL_NONE, TAIL_SEND, TAIL_TX };
 #define SENT_KEPT_MS 0x40000000u         /* 12 days: only so that the clock's wrap can't bring it back */
+static volatile uint8_t pad;             /* a paddle's press woke CAT 0x0C's sleep: it keys nothing until both are let go */
+static volatile uint32_t pad_ms;         /* one was last down */
 static volatile uint8_t held;            /* the wired PTT, until the main loop has seen it up for its release time */
 static volatile uint32_t down_ms;        /* it was last seen down */
 static volatile uint32_t open_ms;        /* the pass that first saw it up since */
@@ -140,18 +145,41 @@ static _Bool pressed_as(_Bool stops)
 
 _Bool Pmr171PttStop_Press(void)
 {
-    return pressed_as(sending() || tail != TAIL_NONE || (sent && HAL_GetTick() - sent_ms < PTTSTOP_AFTER_MS));
+    return pressed_as(pmr171_cat_asleep || sending() || tail != TAIL_NONE || (sent && HAL_GetTick() - sent_ms < PTTSTOP_AFTER_MS));
 }
 
 _Bool Pmr171PttStop_PressSince(uint32_t up)      /* the main loop, as the tick is */
 {
-    return pressed_as(sending() || tail != TAIL_NONE
+    return pressed_as(pmr171_cat_asleep || sending() || tail != TAIL_NONE
                      || (sent && ((int32_t)(up - off_ms) <= 0 || (int32_t)(up - sent_ms) < (int32_t)PTTSTOP_AFTER_MS)));
 }
 
 _Bool Pmr171PttStop_Taken(void) { return taken != 0; }
 _Bool Pmr171PttStop_Tail(void) { return tail != TAIL_NONE; }
-_Bool Pmr171PttStop_Drops(void) { return taken != 0 && !link_tx(); }
+
+/* Asleep, only the hand's requests and VOX's are dropped: a send a computer or the app asks for, or a beacon, goes out and
+ * leaves the radio asleep, as a program's PTT does. The sleep is the screen and the speaker, no more. */
+_Bool Pmr171PttStop_Drops(void)
+{
+    if (link_tx())
+        return 0;
+    if (taken)
+        return 1;
+    if (!pad && !pmr171_cat_asleep)
+        return 0;
+    const _Bool own = sending() || Pmr171WsprTx_Sending();
+    return pad ? !(own && ts.txrx_mode == TRX_MODE_TX) : !(own || tail != TAIL_NONE);
+}
+
+/* a paddle's edge: 1 when it wakes the radio, or comes before that press is let go */
+_Bool Pmr171PttStop_PadWakes(void)
+{
+    if (pmr171_cat_asleep)
+        pad = 1;
+    if (pad)
+        pad_ms = HAL_GetTick();
+    return pad != 0;
+}
 const char *Pmr171PttStop_Note(void) { return taken ? "stopped: let go, then press to talk" : 0; }
 
 void Pmr171PttStop_TuneKeyUp(_Bool on) { tune_keyup = on; }
@@ -218,6 +246,12 @@ void Pmr171PttStop_Tick(uint32_t ms)
     if (prog_off && !carrier_due())
         prog_off = 0;
     program_tick(ms);
+    if (Pmr171PttPin_Held(PTTPIN_LINE_DAH) || Pmr171PttPin_Held(PTTPIN_LINE_DIT))
+        (void)Pmr171PttStop_PadWakes();
+    else if (pad && (int32_t)(ms - pad_ms) >= (int32_t)PTTSTOP_UP_MS)
+        pad = 0;
+    if (pmr171_cat_asleep && (taken || pad))
+        pmr171_cat_asleep = 0;
     const _Bool on = sending();
     if (on) {
         sent_ms = ms;

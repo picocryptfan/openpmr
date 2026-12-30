@@ -13,6 +13,7 @@
 #include "pmr171_wsprtx_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_oproto_glue.h"
+#include "pmr171_keyer_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_fwupdate_glue.h"
 #include "pmr171_chan_glue.h"      /* store-v3-2: Pmr171Chan_IsChs2, HELLO_ACK bit 30 */
@@ -43,6 +44,7 @@
 #ifndef PMR171_RX_ONLY
 #include "dac.h"                 /* TX_STATE reads DAC1's two outputs back */
 #include "txrefuse.h"
+#include "uikeys.h"              /* sweep-app: uk_bands */
 #endif
 #include "pmr171_js8_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 #include "oproto.h"
@@ -468,6 +470,21 @@ static uint32_t keyup_hz(uint32_t dial)
     return Pmr171Tune_Clamp(txp_tx_hz(dial, Pmr171UiKeys_XitHz()));
 }
 
+/* full-power: STATE's held, worked out four times a second: STATE is filled at every pass of the main loop */
+static struct { uint32_t at, hz; uint8_t by; int8_t c; } held_was;
+static void fill_held(struct oproto_state *s)
+{
+    const uint32_t now = HAL_GetTick();
+    if (held_was.hz != s->tx_hz || now - held_was.at >= 250u)
+    {
+        held_was.at = now;
+        held_was.hz = s->tx_hz;
+        held_was.by = Pmr171EepromCal_HeldBy(s->tx_hz, &held_was.c);
+    }
+    s->held = held_was.by;
+    s->held_c = held_was.c;
+}
+
 static void fill_state(struct oproto_state *s)
 {
     memset(s, 0, sizeof *s);
@@ -486,6 +503,7 @@ static void fill_state(struct oproto_state *s)
     s->step_fm_top = RadioManagement_PowerStepTopIn(1);
     s->rit_hz = (int16_t)(ts.rit_value * 20);          /* vfo-keep: as RadioManagement adds it on receive */
     s->xit_hz = (int16_t)Pmr171UiKeys_XitHz();         /* vfo-keep: R/X's XIT, added at key-up */
+    fill_held(s);       /* full-power: why the power is under what is set; pushed when it changes */
 }
 
 static void send_state(int seq)
@@ -775,6 +793,26 @@ static void panel_poll(uint32_t now)
     }
 }
 
+/* link-stops: the FT8, JS8 or KEYER clip a port's client started, by a message or by a KEY on the panel's screen, ends with
+ * its session or its control, as its WSPR beacon does: asked here too, as a new session may be in control before their next tick */
+static void link_key_gone(int port);
+void Pmr171Acall_LinkGone(int port);       /* pmr171_acall_glue.c */
+void Pmr171Hell_LinkGone(int port);        /* pmr171_hell_glue.c */
+void Pmr171Olivia_LinkGone(int port);      /* pmr171_olivia_glue.c */
+static void runs_gone(int port)
+{
+    link_key_gone(port);                   /* first: a key of its own still on its way starts nothing more */
+#ifndef PMR171_RX_ONLY
+    Pmr171Ft8_LinkGone(port);
+    Pmr171Js8_LinkGone(port);
+    Pmr171Keyer_LinkGone(port);
+    Pmr171Acall_LinkGone(port);
+    Pmr171CwText_LinkGone(port);           /* the CW beacon, and text it typed in CW, RTTY or PSK */
+    Pmr171Hell_LinkGone(port);
+    Pmr171Olivia_LinkGone(port);
+#endif
+}
+
 /* A key for opctl; the panel says so when the operator took control back. */
 static bool key_in(uint8_t key, uint32_t press_ms, bool hold, uint32_t now)
 {
@@ -791,6 +829,7 @@ static bool key_in(uint8_t key, uint32_t press_ms, bool hold, uint32_t now)
         run(tx);
         if (was == OPA_CONTROL && P->ctl.access == OPA_LISTEN) {
             Pmr171WsprTx_LinkGone(i);
+            runs_gone(i);
             notice = true;
             notice_ms = now;
             notice_port = P;
@@ -938,6 +977,7 @@ static void link_keys_off(void)
     }
     lk_code = KEYS_NONE;
     lk_turn = 0;
+    Pmr171Keys_LinkForget();                /* let go is no press: what the scan has of it goes too */
 }
 
 /* A HELLO on pt: the last session's held KEY_DONE has no one to go to, and goes unsent
@@ -1280,6 +1320,184 @@ static void wspr_poll(void)
 #define wspr_poll() ((void)0)
 #endif
 
+/* ---- sweep-app: the SWR sweep over the link. Pmr171SwrSweep_Start alone begins one, and its own tick keys it, through
+ * every check of a key-up. A start is taken in control only (oproto_needs_control), a stop from any link. ---- */
+#ifndef PMR171_RX_ONLY
+static int8_t  sweep_port = -1;          /* the port that started sweep number sweep_n; -1: the radio's own */
+static uint8_t sweep_n;
+static bool sweep_mine(int port)         /* started by its message, or by its KEY on the radio's screen */
+{
+    return Pmr171SwrSweep_Running() && ((port == sweep_port && Pmr171SwrSweep_Count() == sweep_n) || port == Pmr171SwrSweep_KeyPort());
+}
+
+/* port's sweep ends: it closed, lost control or began a new session. Another's, and the radio's own, runs on */
+static void sweep_gone(int port) { if (sweep_mine(port)) Pmr171SwrSweep_Stop(); }
+
+static uint8_t sweep_watts(const sws_t *s) { return Pmr171Tuner_SweepWatts(s->cfg.lo_hz, Pmr171SwrSweep_Step()); }
+
+/* no: why a start was refused, else NULL */
+static void sweep_state(struct oproto_msg *a, const char *no)
+{
+    const sws_t *s = Pmr171SwrSweep_State();
+    const bool runs = Pmr171SwrSweep_Running() != 0, any = runs || s->stop != SWS_STOP_NONE;
+    const char *t = no ? no : runs || !any ? NULL : Pmr171SwrSweep_EndLine();
+    memset(a, 0, sizeof *a);
+    a->type = OP_SWEEP;
+    a->u.sweep.op = OPROTO_SWEEP_STATE;
+    if (any) {
+        a->u.sweep.run = runs ? OPROTO_SWEEP_RUNS : OPROTO_SWEEP_ENDED;
+        a->u.sweep.end = runs ? 0u : (uint8_t)s->stop;
+        a->u.sweep.flags = (uint8_t)((sweep_port >= 0 && sweep_n == Pmr171SwrSweep_Count() ? OPROTO_SWEEP_F_LINK : 0u)
+                                     | (!runs && sws_flat(s) ? OPROTO_SWEEP_F_FLAT : 0u) | (s->cfg.live ? OPROTO_SWEEP_F_LIVE : 0u));
+        a->u.sweep.id = Pmr171SwrSweep_Count();
+        a->u.sweep.done = s->idx < s->cfg.points ? s->idx : s->cfg.points;
+        a->u.sweep.total = s->cfg.points;
+        a->u.sweep.lo_hz = s->cfg.lo_hz;
+        a->u.sweep.hi_hz = s->cfg.hi_hz;
+        a->u.sweep.watts = sweep_watts(s);
+    }
+    if (no) a->u.sweep.flags |= OPROTO_SWEEP_F_NOT;
+    const size_t len = t ? strlen(t) : 0u;
+    a->u.sweep.len = (uint16_t)(len < OPROTO_SWEEP_TEXT_MAX ? len : OPROTO_SWEEP_TEXT_MAX);
+    a->u.sweep.data = (const uint8_t *)t;
+}
+
+/* points first to first + n - 1, 1 to OPROTO_SWEEP_ROWS of them, their rows in b */
+static void sweep_points(struct oproto_msg *a, uint8_t *b, uint16_t first, uint16_t n)
+{
+    const sws_t *s = Pmr171SwrSweep_State();
+    for (uint16_t i = 0; i < n; i++) {
+        const uint32_t hz = sws_freq(s, (uint16_t)(first + i));
+        const uint16_t v = s->swr[first + i];
+        uint8_t *r = b + i * OPROTO_SWEEP_ROW;
+        r[0] = (uint8_t)hz; r[1] = (uint8_t)(hz >> 8); r[2] = (uint8_t)(hz >> 16); r[3] = (uint8_t)(hz >> 24);
+        r[4] = (uint8_t)v; r[5] = (uint8_t)(v >> 8);
+    }
+    memset(a, 0, sizeof *a);
+    a->type = OP_SWEEP;
+    a->u.sweep.op = OPROTO_SWEEP_POINTS;
+    a->u.sweep.id = Pmr171SwrSweep_Count();
+    a->u.sweep.first = first;
+    a->u.sweep.len = (uint16_t)(n * OPROTO_SWEEP_ROW);
+    a->u.sweep.data = b;
+}
+
+static void sweep_push_here(void)
+{
+    struct oproto_msg a;
+    sweep_state(&a, NULL);
+    (void)reply_send(&a, -1);
+}
+
+/* 0: begun, or this port's runs already (a second start never stops it); else the ERROR's code << 8 | detail, *no the words */
+static int sweep_start(const char **no)
+{
+    const uint32_t hz = df.tune_new;
+    if (Pmr171SwrSweep_Running()) {
+        if (sweep_mine((int)(P - ports))) return 0;
+        *no = "An SWR sweep is running";
+        return OPE_BUSY << 8 | OPROTO_TUNE_BUSY_SWEEP;
+    }
+    const bool lock = Pmr171TxPolicy_CheckTx(hz, DEMOD_CW, NULL) == TXP_REFUSED_TX_LOCK;   /* before all else, as TUNER_CTL's */
+    if (lock || RadioManagement_IsTxDisabled()) {
+        const txr_reason_t why = lock ? TXR_TX_LOCK : TXR_TX_DISABLED;
+        *no = txr_text(why);
+        return OPE_TX_REFUSED << 8 | txr_wire(why);
+    }
+    if (Pmr171TxRefuse_Keyed()) {
+        *no = "The radio is transmitting";
+        return OPE_BUSY << 8 | OPROTO_TUNE_BUSY_SENDING;
+    }
+    if (Pmr171PttStop_Sending() && !Pmr171PttStop_Carrier()) {   /* a send between its overs: the sweep would take its next one */
+        *no = "Stop the sending first";
+        return OPE_BUSY << 8 | OPROTO_TUNE_BUSY_SENDING;
+    }
+    if (Pmr171SwrSweep_RestMs()) {
+        *no = "Just swept: wait a few seconds";
+        return OPE_BUSY << 8 | OPROTO_TUNE_BUSY_REST;
+    }
+    unsigned b = 0;   /* the band the radio is on, never another in its place */
+    while (b < uk_band_count && (hz < uk_bands[b].lo || hz > uk_bands[b].hi)) b++;
+    if (b == uk_band_count) {
+        *no = "No sweep here: tune to a band first";
+        return OPE_TX_REFUSED << 8;
+    }
+    *no = Pmr171SwrSweep_Start(uk_bands[b].lo, uk_bands[b].hi, false);
+    if (!Pmr171SwrSweep_Running()) return OPE_TX_REFUSED << 8;
+    sweep_port = (int8_t)(P - ports);
+    sweep_n = Pmr171SwrSweep_Count();
+    return 0;
+}
+
+static void sweep_msg(const struct oproto_msg *m, uint8_t seq)
+{
+    struct oproto_msg a;
+    if (m->u.sweep.op > OPROTO_SWEEP_ASK) {   /* the radio's own two */
+        send_error(OPE_BAD_VALUE, m->type, seq);
+        return;
+    }
+    if (m->u.sweep.op == OPROTO_SWEEP_STOP) Pmr171SwrSweep_Stop();   /* off in the next pass: the push says so */
+    if (m->u.sweep.op == OPROTO_SWEEP_START) {
+        const char *no = NULL;
+        const int e = sweep_start(&no);
+        if (e) {
+            sweep_state(&a, no);              /* the words, before the refusal */
+            (void)reply_send(&a, -1);
+            send_error_why((uint8_t)(e >> 8), m->type, seq, (uint8_t)e);
+            return;
+        }
+    }
+    sweep_state(&a, NULL);
+    const uint16_t done = a.u.sweep.done;
+    if (reply_send(&a, seq) <= 0 || m->u.sweep.op != OPROTO_SWEEP_ASK) return;
+    uint8_t b[OPROTO_SWEEP_ROWS * OPROTO_SWEEP_ROW];
+    for (uint16_t i = 0; i < done; i = (uint16_t)(i + OPROTO_SWEEP_ROWS)) {
+        const uint16_t left = (uint16_t)(done - i);
+        sweep_points(&a, b, i, left < OPROTO_SWEEP_ROWS ? left : (uint16_t)OPROTO_SWEEP_ROWS);
+        if (reply_send(&a, -1) <= 0) return;
+    }
+}
+
+/* To every session: a sweep's state when it begins, changes its power or ends, and its points as they are read, those of a
+ * sweep that has just ended before its end. What found no room goes at the next poll. */
+static void sweep_poll(void)
+{
+    static uint8_t sweep_was[6];               /* run, end, flags, id, watts, and 1 once told */
+    static uint32_t sweep_told;                /* points of that sweep told, all its passes counted */
+    if (!inited) return;
+    if (sweep_was[5] && sweep_was[0] != OPROTO_SWEEP_RUNS && !Pmr171SwrSweep_Running() && sweep_was[3] == Pmr171SwrSweep_Count())
+        return;                          /* its end was told: three times a pass, for good, so cheap */
+    const sws_t *s = Pmr171SwrSweep_State();
+    struct oproto_msg a;
+    sweep_state(&a, NULL);
+    const uint8_t is[6] = { a.u.sweep.run, a.u.sweep.end, a.u.sweep.flags, a.u.sweep.id, a.u.sweep.watts, 1u };
+    const bool fresh = is[3] != sweep_was[3], news = memcmp(is, sweep_was, sizeof is) != 0;
+    const uint32_t n = s->cfg.points;
+    uint32_t at = is[0] == OPROTO_SWEEP_NONE ? 0u : s->sweeps * n + (s->idx < n ? s->idx : 0u);
+    if (news && (fresh || is[0] != OPROTO_SWEEP_ENDED)) {
+        if (Pmr171Oproto_PushAll(&a) == 0) return;
+        memcpy(sweep_was, is, sizeof sweep_was);
+        if (fresh) sweep_told = 0;
+        return;
+    }
+    if (sweep_told < at) {
+        if (at - sweep_told > n) sweep_told = at - n;
+        const uint32_t first = sweep_told % n, most = n - first < OPROTO_SWEEP_ROWS ? n - first : OPROTO_SWEEP_ROWS;
+        const uint32_t k = at - sweep_told < most ? at - sweep_told : most;
+        uint8_t b[OPROTO_SWEEP_ROWS * OPROTO_SWEEP_ROW];
+        sweep_points(&a, b, (uint16_t)first, (uint16_t)k);
+        if (Pmr171Oproto_PushAll(&a) != 0) sweep_told += k;
+        return;
+    }
+    if (news && Pmr171Oproto_PushAll(&a) != 0) memcpy(sweep_was, is, sizeof sweep_was);
+}
+#else
+#define sweep_push_here() ((void)0)
+#define sweep_poll() ((void)0)
+#define sweep_gone(port) ((void)(port))
+#endif
+/* ---- sweep-app: end ---- */
+
 /* NOISE_STATE (cap bit 24): the noise tools as the DSP box shows them */
 static void noise_state(struct oproto_msg *a)
 {
@@ -1359,6 +1577,7 @@ static void streams_off(void)
     if (dl_hash_port == (uint8_t)(P - ports)) dl_hash.busy = 0;
     (void)Pmr171Tuner_Stop((int)(P - ports));   /* ctl-tune: its tune goes, as its PTT; here, as a HELLO and a CONTROL
                                                  * read in one poll leave tune_owner_check nothing to see */
+    sweep_gone((int)(P - ports));               /* sweep-app: and its SWR sweep */
 #ifdef PMR171_DEV_PEEK
     if (P == &ports[0]) scr_ask.on = false;
 #endif
@@ -1454,6 +1673,17 @@ static void peek_get(const struct oproto_msg *m, uint8_t seq)
     reply_send(&a, seq);
 }
 
+/* RELAY_TRY (docs/protocol.md, 0xDE): the tuner's relays held while receiving */
+static void relay_try(const struct oproto_msg *m, uint8_t seq)
+{
+    uint8_t out[RT_LEN];
+    if (P != &ports[0]) { send_error_why(OPE_LINK_REFUSED, OP_RELAY_TRY, seq, OPROTO_WHY_NOT_USB); return; }
+    const int why = Pmr171Tuner_RelayTry(m->u.peek.data, out);
+    if (why) { send_error_why(OPE_BAD_VALUE, OP_RELAY_TRY, seq, (uint8_t)why); return; }
+    const struct oproto_msg a = { .type = OP_RELAY_TRY, .u.peek = { .len = RT_LEN, .data = out } };
+    reply_send(&a, seq);
+}
+
 /* screen-usb (docs/protocol.md, SCREEN_GET): the panel's own pixels. A message may arrive between two parts of a pass,
  * so the panel is read where a pass begins (Pmr171Oproto_Poll): no draw is open there, one read a pass. */
 static void screen_get(const struct oproto_msg *m, uint8_t seq)
@@ -1527,6 +1757,7 @@ static void vox_stop(const struct oproto_msg *m)
         && !oproto_needs_control(m)) {
         Pmr171Vox_TxOffCmd();
         Pmr171WsprTx_Stop();          /* wspr-send-2: "stop sending", whichever mode's */
+        Pmr171Keyer_LinkStop();       /* link-stops: a KEYER clip, or its loop between two sends */
         if (t != OP_PTT)
             RadioManagement_TailStop();   /* the app's Stop sends these too, after its PTT off: off now */
     }
@@ -1558,8 +1789,16 @@ static bool link_stop(const struct oproto_msg *m)
     if (t == OP_HELLO || t == OP_BYE) return true;
     if (t == OP_CONTROL) return m->u.control.want == 0;
     return (t == OP_PTT || t == OP_FT8_SEND || t == OP_JS8_SEND || t == OP_SSTV_SEND || t == OP_TEXT_SEND || t == OP_SAT_CTL
-            || t == OP_TUNER_CTL || t == OP_SCAN_CTL || t == OP_WSPR_CTL)
+            || t == OP_TUNER_CTL || t == OP_SCAN_CTL || t == OP_WSPR_CTL || (t == OP_SWEEP && m->u.sweep.op == OPROTO_SWEEP_STOP))
         && !oproto_needs_control(m);
+}
+
+static void link_key_gone(int port) { if (key_port == port) link_keys_off(); }
+/* link-stops: a stop from the link whose KEY is still on its way (its debounce, its 100 ms) takes that KEY back: nothing starts
+ * after a Stop. HELLO and BYE have runs_gone */
+static void link_key_stop(const struct oproto_msg *m)
+{
+    if (m->type != OP_HELLO && m->type != OP_BYE && link_stop(m)) link_key_gone((int)(P - ports));
 }
 
 /* a message past the pass's work: refused as busy, never kept (its bytes are the decoder's, gone after this call) */
@@ -1581,6 +1820,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         return;
     }
     P->work++;
+    link_key_stop(m);
     vox_stop(m);
     work_note(m->type);
     const uint32_t now = l->now_ms;
@@ -1592,7 +1832,8 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         Pmr171Sstv_SessionEnd((int)(P - ports));   /* the last session's armed picture goes */
         Pmr171WsprTx_LinkGone((int)(P - ports));   /* and its WSPR beacon */
         Pmr171LinkDiag_Clear();             /* encoder-first: the dial counters start over */
-        link_keys_hello(P, P->ctl.access == OPA_CONTROL);   /* its own held key only */
+        link_keys_hello(P, P->ctl.access == OPA_CONTROL);   /* its own held key only; before runs_gone, which would answer it */
+        runs_gone((int)(P - ports));
         Pmr171Menu_PushReset();
         const uint32_t primask = __get_PRIMASK();
         __disable_irq();
@@ -1615,6 +1856,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         noise_push_here();
         scan_push_here();
         wspr_push_here();
+        sweep_push_here();
         break;
     }
     case OP_BYE:
@@ -1622,13 +1864,18 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
             usbq_bye(&opq, &opq_io);
         Pmr171Sstv_SessionEnd((int)(P - ports));
         Pmr171WsprTx_LinkGone((int)(P - ports));
+        runs_gone((int)(P - ports));
         streams_off();
         ctl_msg(l, seq, m, now);
         break;
     case OP_CONTROL:
         ctl_msg(l, seq, m, now);
-        if (P->ctl.access != OPA_CONTROL)
+        if (P->ctl.access != OPA_CONTROL) {
             Pmr171WsprTx_LinkGone((int)(P - ports));   /* given back, though it may ask again in this pass */
+            runs_gone((int)(P - ports));
+            (void)Pmr171Tuner_Stop((int)(P - ports));  /* its tune and its SWR sweep, as at streams_off */
+            sweep_gone((int)(P - ports));
+        }
         if (P->ctl.access == OPA_CONTROL) {
             ft8_push_state();
             tuner_push_here();
@@ -1636,6 +1883,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
             noise_push_here();
             scan_push_here();
             wspr_push_here();
+            sweep_push_here();
         }
         break;
     case OP_STATE_GET:
@@ -1970,6 +2218,9 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     case OP_SCREEN_GET:
         screen_get(m, seq);
         break;
+    case OP_RELAY_TRY:
+        relay_try(m, seq);
+        break;
 #endif
     case OP_UPDATE_GET:                     /* idle; the hash, when a size is given, over main loop passes */
         if (!m->u.upd_get.has_size) {       /* the notice up after a BEGIN: confirm, so the app waits on it */
@@ -2074,6 +2325,13 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         wspr_ctl(m, seq);
 #endif
         break;
+    case OP_SWEEP:                          /* sweep-app: a start in control only, a stop and an ask from any link */
+#ifdef PMR171_RX_ONLY
+        send_error(OPE_RX_ONLY, m->type, seq);   /* no sweep in this image; its capability bit is off */
+#else
+        sweep_msg(m, seq);
+#endif
+        break;
     case OP_SAT_CTL: {                      /* the link takes a track in control only, a stop from any */
         static struct oproto_msg a;
         Pmr171Sat_Ctl(m->u.sat_ctl.action, m->u.sat_ctl.slot, m->u.sat_ctl.down_hz, m->u.sat_ctl.up_hz,
@@ -2118,6 +2376,7 @@ static uint32_t caps2_now(uint8_t kind)
 #endif
 #ifndef PMR171_RX_ONLY
     c |= OPROTO_CAP2_WSPR;                              /* wspr-send-3 */
+    c |= OPROTO_CAP2_SWEEP;                             /* sweep-app */
     c |= OPROTO_CAP2_HELL;                              /* hell-send */
     if (Pmr171Tuner_Present()) c |= OPROTO_CAP2_TUNE;   /* ctl-tune */
 #endif
@@ -2315,6 +2574,7 @@ static void port_closed(struct op_port *p, uint32_t count)
     p->ft8_on = false;
     Pmr171Sstv_SessionEnd((int)(p - ports));   /* an armed picture goes with its session */
     Pmr171WsprTx_LinkGone((int)(p - ports));
+    runs_gone((int)(p - ports));
     kiss_port_close(&kp[p - ports]);       /* no KISS out until it sends KISS again */
     Pmr171Aprs_KissClosed((int)(p - ports));   /* its queued KISS frame dropped, its KISS send ended */
     if (set_port == p) {
@@ -2331,7 +2591,7 @@ static void tune_owner_check(void)
 {
     for (int i = 0; i < OP_PORTS; i++)
         if (ports[i].ctl.access != OPA_CONTROL)
-            (void)Pmr171Tuner_Stop(i);
+            (void)Pmr171Tuner_Stop(i), sweep_gone(i);   /* sweep-app: its SWR sweep by the same rule */
 }
 static void link_closed(void) { port_closed(&ports[0], op_lines); }
 
@@ -2471,6 +2731,7 @@ void Pmr171Oproto_Poll(int connected)
     tune_owner_check();
     scan_poll();
     wspr_poll();
+    sweep_poll();
     upd_hash_poll();
     if (dl_hash.busy && !hashing) diag_hash_poll();   /* one hash's slice a poll, up to three a pass */
     const uint32_t now = HAL_GetTick();

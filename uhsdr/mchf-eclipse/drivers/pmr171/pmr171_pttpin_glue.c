@@ -141,6 +141,8 @@ static void press(pttpin_line_t line, _Bool held, _Bool old)
         return;
     if (act & PTTPIN_DO_PRESS)
         Pmr171Ptt_Press();                   /* stops any automatic send first */
+    if (line != PTTPIN_LINE_PTT && held && Pmr171PttStop_PadWakes())
+        return;                              /* it woke the radio (CAT 0x0C): no TX request, no element kept for the next over */
     if (act & PTTPIN_DO_TX)
         (line == PTTPIN_LINE_PTT ? RadioManagement_Request_TxOnLine      /* vu-exp2: the paddle keeps */
                                  : RadioManagement_Request_TxOnPaddle)(); /* the last source; the TX checks run at the switch, before anything keys */

@@ -83,6 +83,7 @@ From the connector:
 | `heard` | what (station, ship, aircraft, object, weather, distress, text), by, at, certain, and what is known of: key, name, from, to, text, hz, lat, lon, place, course, speed_kn, test, nmea |
 | `page`, `note` | data; text (one sentence for the person) |
 | `busy` | on, why, interrupt, part. Something runs that shouldn't be cut off. `why` is one sentence for the person, `part` how far it is (0 to 1), if you know. `interrupt` false: cutting it off does harm, as with a radio's firmware half written. While it is on, say it again at least every 5 seconds. |
+| `road` | way ("home", "away" or null), state ("looking", "there", "none"), at, most, again, text (one sentence for the person). How a connector gets to a radio on another computer, when it knows more than one way: see "Two ways to a radio at home". |
 
 - `n` counts the messages of one stream up by one, and it counts the ones you had to drop. A hole in `n` is a gap, and Dashboard shows it as one when it rewinds. It starts at 0 when a `want` starts the stream, and again when a `want` gives it other wishes than before; a stream that stays as it was in the new list goes on counting. A message with the old wishes may still be on its way then. Dashboard takes any number that isn't higher than the last one for a new start, also when message 0 itself was dropped.
 - `at` is the time of the first sample or of the row, not of the sending. `n` is a must in `spectrum`, `sound` and `iq` only, and `at` in these three and in `position`, `time` and `state`. A `heard` without `at` counts as heard now.
@@ -180,6 +181,20 @@ The messages stay the same; only the pipe is longer. How the two computers find 
 - A line can die without a word, and the pipe stays open. So the connector ends by itself when nothing at all has come in for 15 seconds (`--alone 15` in `hamlib/`), with another number than 0. Dashboard sends a `ping` with an `id` every 5 seconds, and drops the line when no answer comes for 15.
 - When somebody else has the radio, it says `radio` with name null and `why`, as at home.
 - Nothing but messages goes to its standard output: no greeting, no words of a shell.
+
+### Two ways to a radio at home
+A device paired with the app at home may have a second way to it: straight from another network. It is in no program yet; the messages are fixed so that Dashboard can be ready. `road` says how it stands:
+
+> < {"type": "road", "way": "home", "state": "looking", "at": 1798484400.2, "most": 1.5, "text": "Looking for the computer at home on this network."}
+> < {"type": "road", "way": "away", "state": "looking", "at": 1798484401.7, "most": 40, "text": "Not found on this network yet. ..."}
+> < {"type": "road", "way": "away", "state": "there", "at": 1798484411.0, "text": "Connected from away, straight to the computer at home."}
+> < {"type": "road", "way": null, "state": "none", "at": 1798484500.0, "again": 0, "text": "The line to the other computer broke."}
+
+- `looking` lasts `most` seconds at the longest. A count down, or a bar, can run on it.
+- `none` with `again`: the next try begins by itself after so many seconds. Without `again` there is none: a `note` and the end follow.
+- `radio` with name null carries the same words in `why`, so a program that skips `road` loses nothing.
+- A device without that way never gets a `road`.
+- `bye`, or the end of standard input, ends a search at once in every state, and nothing goes on calling.
 
 ## Several radios at once
 No radio has a fixed role. People have one or several, and decide what does what. A radio that is there alone takes every task its `can`, `hears` and antenna allow, receiving included.

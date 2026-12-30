@@ -8,8 +8,13 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+void Pmr171Keyer_LinkStop(void);
+static int keyer_stops;
+void Pmr171Keyer_LinkStop(void) { keyer_stops++; }   /* link-stops */
 void Pmr171WsprTx_Stop(void);
 int wspr_stops;
+_Bool Pmr171WsprTx_Sending(void);
+_Bool Pmr171WsprTx_Sending(void) { return 0; }
 void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
 #include "oproto.h"
 #include "opctl.h"
@@ -38,6 +43,8 @@ static void Pmr171Menu_SetCancel(void) { cancels++; menu_left = 0; }
 static int tx_busy(void) { return 0; }
 static uint8_t set_why(int e) { (void)e; return 0; }
 static void Pmr171Vox_TxOffCmd(void) { vox_stops++; }
+static int key_looks;
+static void link_key_stop(const struct oproto_msg *m) { (void)m; key_looks++; }   /* link-stops: its own test is test_linkkeys_glue.c */
 #define RadioManagement_TailStop() ((void)0)
 #define RadioManagement_Request_TxOff() ((void)0)
 static void Pmr171PttStop_ProgramOff(void) { carrier_stops++; }
@@ -151,6 +158,7 @@ static void add_t(uint8_t type, uint8_t seq, uint8_t v)
     if (type == OP_SAT_CTL) m.u.sat_ctl.action = v;
     if (type == OP_TUNER_CTL) m.u.tuner_ctl.action = v ? OPROTO_TUNE_START : OPROTO_TUNE_STOP;
     if (type == OP_SCAN_CTL) m.u.scan_ctl.action = v ? OPROTO_SCAN_START : OPROTO_SCAN_STOP;
+    if (type == OP_SWEEP) m.u.sweep.op = v ? OPROTO_SWEEP_START : OPROTO_SWEEP_STOP;
     if (type == OP_WSPR_CTL) m.u.wspr_ctl.action = v ? OPROTO_WSPR_NEXT : OPROTO_WSPR_STOP;
     add(&m, seq);
 }
@@ -175,7 +183,7 @@ static void start(int port)
     static const struct opctl *const ctl[OP_PORTS] = { &ports[0].ctl, &ports[1].ctl };
     memset(ports, 0, sizeof ports); memset(store, 0, sizeof store);
     memset(&app, 0, sizeof app);
-    set_port = NULL; menu_left = cancels = vox_stops = carrier_stops = ons = offs = puts_n = 0; ptt_req = false; bn = 0;
+    set_port = NULL; menu_left = cancels = keyer_stops = vox_stops = carrier_stops = ons = offs = puts_n = 0; ptt_req = false; bn = 0;
     R = (struct opctl_radio){ .rx_hz = 14074000u, .tx_hz = 14074000u, .policy = allowed, .protect = no_trip };
     for (int i = 0; i < OP_PORTS; i++) {
         oproto_link_init(&ports[i].link, i ? OPL_BT : OPL_USB, 0, 0, 0, &H, &ports[i]);
@@ -232,6 +240,8 @@ int main(void)
                 pass_begin(); pass_begin();
                 CHECK(!ptt_req && !Q->ctl.ptt && !Q->link.ka.keyed && ons <= 1, "PTT on after %d, off %d later: still unkeyed", first, between);
                 CHECK(vox_stops == 1, "PTT off counted once (%d)", vox_stops);
+                CHECK(key_looks > 0, "a stop past the cap takes a KEY back too");
+                CHECK(keyer_stops == 1, "a KEYER clip ended by the PTT off, past the cap too (%d)", keyer_stops);
                 CHECK(carrier_stops == 1, "a tune, the sweep or TUNE ended by the PTT off, not the PTT on (%d)", carrier_stops);
                 const int k = answer(30);
                 CHECK(k >= 0 && ans[k].type == OP_PTT_STATE, "PTT on after %d: answered", first);
@@ -249,7 +259,7 @@ int main(void)
         }
         /* every stop, past the cap: run at once; its start: refused */
         static const uint8_t stop[] = { OP_PTT, OP_FT8_SEND, OP_JS8_SEND, OP_SSTV_SEND, OP_SAT_CTL, OP_TEXT_SEND, OP_CONTROL,
-                                        OP_TUNER_CTL, OP_SCAN_CTL, OP_WSPR_CTL };
+                                        OP_TUNER_CTL, OP_SCAN_CTL, OP_WSPR_CTL, OP_SWEEP };
         for (unsigned i = 0; i < sizeof stop; i++) {
             start(port);
             fill(10); add_t(stop[i], 50, 0); burst();

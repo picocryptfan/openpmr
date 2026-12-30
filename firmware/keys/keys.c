@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "keys.h"
 
-const keys_timing_t keys_default_timing = { 20u, 1500u, 200u };   /* repeats about 5 a second after the hold */
+const keys_timing_t keys_default_timing = { 20u, 1000u, 200u };   /* a long press after 1 s; repeats about 5 a second after the hold */
 
 uint32_t keys_scan_raw(const keys_hooks_t *h, const keys_matrix_key_t *map, unsigned n,
                        const keys_direct_key_t *dmap, unsigned nd)
@@ -40,6 +40,7 @@ void keys_init(keys_state_t *s)
     s->long_sent = 0;
     s->panel = 0;
     s->link_out = 0;
+    s->link = 0;
     s->repeat = 0;
     s->rep_ms = 0;
 }
@@ -101,6 +102,7 @@ keys_event_t keys_step_src(keys_state_t *s, const keys_timing_t *t, uint32_t pan
         s->link_out = 1;            /* the operator's take-back key: the link's keys stay out */
     else if (!link)
         s->link_out = 0;            /* until the link lets go of all of them */
+    s->link = s->link_out ? 0u : link & ~panel;
     const uint32_t was = s->stable;
     const keys_event_t ev = keys_step(s, t, s->link_out ? panel : panel | link, dt_ms);
     s->panel = (s->panel & ~(s->stable & ~was)) | (s->stable & panel);
@@ -117,6 +119,20 @@ keys_event_t keys_panel_only(const keys_state_t *s, keys_event_t ev)
     if (ev.kind != KEYS_EV_NONE && !keys_from_panel(s, ev.code))
         ev.kind = KEYS_EV_NONE, ev.code = KEYS_NONE;
     return ev;
+}
+
+void keys_link_forget(keys_state_t *s, keys_dbl_t *d)
+{
+    const uint32_t gone = (s->stable & ~s->panel) | (s->last_raw & s->link);
+    if (s->active < 32u && ((gone >> s->active) & 1u)) {
+        s->active = KEYS_NONE;
+        s->long_sent = 0;
+    }
+    s->stable &= ~gone;
+    s->last_raw &= ~gone;            /* never a hand's press still in its debounce: with no link in control this runs every pass */
+    s->link = 0;
+    if (d->code != KEYS_NONE && !keys_from_panel(s, d->code))
+        keys_dbl_init(d);
 }
 
 void keys_held_init(keys_held_t *h)

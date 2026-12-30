@@ -23,16 +23,17 @@
   // the ends of a good tune, which clear failed (end_search): 1 matched, 2 recalled, 17 bypass read within the accept
   // limit and no set better (the stock's search), which leaves the T as on, not matched
   const GOOD = new Set([1, 2, 17]);
-  const LABELS = { on: 'Antenna tuner', accept: 'Tuner accepts SWR' };
+  const O = root.Oproto || require('./oproto.js');
+  const KEYS = { on: 'tuner_on', accept: 'tuner_accept' }, LABELS = O.rowLabels(KEYS);
   const T_TEXT = { off: 'Off', on: 'On', tuning: 'Tuning', matched: 'Matched', failed: 'Failed', unknown: '-' };
 
   const endText = e => (e === 0 ? 'none' : ENDS[e] || 'reason ' + e);
   const bandText = b => (b < BANDS.length ? BANDS[b] : 'none');
   const swrText = x => (x ? (x / 100).toFixed(2) : '-');
-  // the line a tune's end gets. End 0 after a tune is the full 3 s of the carrier for an outside tuner (Hold TUNE), which
+  // the line a tune's end gets. End 0 after a tune is the end of the carrier for an outside tuner (Hold TUNE), which
   // the radio doesn't call matched or not: its last SWR is said. 0 none read, 0xFFFF as much reflected as sent
   const doneText = f => (f.end !== 0 ? 'The tune ended: ' + endText(f.end) + '.'
-    : 'The carrier ended after 3 s: ' + (!f.swr_x100 ? 'SWR not read.' : f.swr_x100 > 1000 ? 'SWR over 10.' : 'SWR ' + (f.swr_x100 / 100).toFixed(1) + '.'));
+    : 'The carrier ended: ' + (!f.swr_x100 ? 'SWR not read.' : f.swr_x100 > 1000 ? 'SWR over 10.' : 'SWR ' + (f.swr_x100 / 100).toFixed(1) + '.'));
 
   // The T from TUNER_STATE frames and the on setting, frame by frame: failed holds from a tune's failed end until a
   // match, a band change, the tuner switched off, or a later tune's own end.
@@ -64,15 +65,8 @@
     }
   }
 
-  // { key: menu item } for the LABELS this radio's menu has
-  function find(items) {
-    const out = {};
-    for (const k in LABELS) {
-      const i = items.find(x => x.kind !== 0 && String(x.label).toLowerCase() === LABELS[k].toLowerCase());
-      if (i) out[k] = i;
-    }
-    return out;
-  }
+  // { key: menu item } for the rows of KEYS this radio has
+  const find = items => O.rowsOf(items, KEYS);
   // The tuner on or off by SET_VALUE on "Antenna tuner": the radio answers SETTING as stored, or ERROR when it refuses
   // (while transmitting, as its own menu does). It switches only the tuner: no tune, no key-up.
   function setOn(session, items, on) {

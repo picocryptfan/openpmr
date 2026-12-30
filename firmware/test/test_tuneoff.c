@@ -10,6 +10,9 @@
 #define TUNEOFF
 #define main tuner_glue_main
 #include "test_tuner_glue.c"
+void Pmr171Keyer_LinkStop(void);
+static int keyer_stops;
+void Pmr171Keyer_LinkStop(void) { keyer_stops++; }   /* link-stops: its own test: test_keyer_glue.c */
 #undef main
 #include <stdint.h>
 #include "pttpin.h"
@@ -39,7 +42,7 @@ void Pmr171Ptt_Press(void) { }
 #define Pmr171Ptt_LinkPress() (Pmr171PttStop_Program(), Pmr171Ptt_Press())   /* pmr171_cwtext_glue.c's, with no text */
 #define __get_IPSR() 0u
 static uint8_t limit_4bits(float v) { return v > 15.0f ? 15 : (uint8_t)v; }
-bool is_splitmode(void) { return false; }
+bool is_splitmode(void) { return split != 0; }
 bool RadioManagement_SwitchTxRx_Possible(void) { return true; }
 int Pmr171TxSwitch_VuSweepRefused(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; return 0; }
 int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t m) { (void)lo; (void)hi; (void)m; return 0; }
@@ -77,7 +80,8 @@ int Pmr171Bt_PttActive(void) { return 0; }
 uhsdr_bool CatDriver_CatPttActive(void);
 void CatDriver_DropPtt(void);
 /* pmr171_pttstop_glue.c's senders: none here */
-_Bool Pmr171Ft8_Sending(void) { return 0; }
+static bool ft8_run;   /* an FT8 run in hand, between its slots */
+_Bool Pmr171Ft8_Sending(void) { return ft8_run; }
 _Bool Pmr171Js8_Sending(void) { return 0; }
 _Bool Pmr171Aprs_Sending(void) { return 0; }
 _Bool Pmr171Olivia_Sending(void) { return 0; }
@@ -102,7 +106,6 @@ void Pmr171Sstv_PttStop(void) { }
 _Bool Pmr171PttPin_Raw(pttpin_line_t line) { (void)line; return 0; }
 _Bool Pmr171PttPin_Held(pttpin_line_t line) { (void)line; return 0; }
 /* the sweep's neighbours */
-void Pmr171Meters_PwrRestart(void) { }
 void Pmr171ChanUi_FreqMoved(uint32_t from, uint32_t to) { (void)from; (void)to; }
 static BandInfo band_now;
 const BandInfo *RadioManagement_GetBand(uint32_t f) { band_now.hz = f; return &band_now; }
@@ -127,6 +130,7 @@ void RadioManagement_SwitchTxRx(uint8_t m, bool tune)
 }
 volatile uint32_t pmr171_txr_count;
 volatile uint8_t pmr171_txr_last;
+static bool gate_on, up_quiet;  /* sweep-fix-3: a carrier's key-up asks the tuner's gate, as the fork's does */
 static uint8_t keyup_why;       /* the key-up refused for this, noted as Pmr171TxRefuse_Note keeps it */
 bool RadioManagement_Tune(bool on)
 {
@@ -135,7 +139,9 @@ bool RadioManagement_Tune(bool on)
         pmr171_txr_count++;
         return false;
     }
+    if (on && gate_on && Pmr171Tuner_KeyGate() != PMR171_TUNER_GO) return false;
     if (on) {
+        up_quiet = rly_quiet();
         user_level = ts.power_level;
         ts.power_level = ts.tune_power_level;
         Pmr171PttStop_TuneKeyUp(1);
@@ -181,7 +187,7 @@ static void pass(void)
         const float r = (load_swr - 1.0f) / (load_swr + 1.0f);
         const float f = watts * powf(a_step, (float)level_min - (float)ts.power_level);
         if (ts.power_level < top_level) top_level = ts.power_level;
-        Pmr171SwrSweep_Reading(f, f * r * r);
+        Pmr171SwrSweep_Reading(f, f * r * r, 14.0f * f, f > 0.013f);   /* as the stock's watts and the bench's go */
         Pmr171Tuner_Reading(f, f * r * r);
     }
     Pmr171SwrSweep_Tick(now_ms);
@@ -201,7 +207,9 @@ static void app(uint8_t on)
 {
     const struct oproto_msg m = { .type = OP_PTT, .u.ptt.on = on };
     if (on) { link_ptt = true; run_app(OPCTL_TX_ON); return; }
+    const int k0 = keyer_stops;
     vox_stop(&m);
+    CHECK(keyer_stops == k0 + 1, "the app's PTT off ends a KEYER clip, with no key-up of its own held");
     if (link_ptt) { link_ptt = false; run_app(OPCTL_TX_OFF); }   /* opctl.c: nothing to let go of, nothing asked */
 }
 static void before(int p)       /* RTS up since before the carrier, its key-up refused then: it holds nothing */
@@ -365,16 +373,16 @@ static void sweep_power(void)
 {
     const uint8_t t40 = tun_tune_step(tn.lay, 2, 0, 7100000u);
     const struct { uint8_t own, watt; float up; int held; uint8_t top; bool reads; const char *said; bool low; uint16_t dw; } c[] = {
-        { 25, 50, 1.4f, 0,  11,  true,  "Up to 4 W, SWR trip 10: MENU stops", 0, 0 },   /* 0.01 W times 1.4 a step: 0.25 W at step 11 */
-        { 25, 50, 1.1f, 0,  t40, false, "Up to 4 W, SWR trip 10: MENU stops", 0, 0 },
-        { 5,  50, 1.4f, 0,  11,  true,  "Up to 4 W, SWR trip 10: MENU stops", 0, 0 },   /* a fresh radio's step 5: Low power off, the tuner's lowest */
-        { 6,  50, 1.4f, 0,  6,   false, "To step 6, SWR trip 10: MENU stops", 1, 0 },    /* the operator's own, Low power on */
-        { 1,  50, 1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 1, 0 },
+        { 25, 50, 1.4f, 0,  11,  true,  "About 4 W: MENU stops", 0, 0 },   /* 0.01 W times 1.4 a step: 0.25 W at step 11 */
+        { 25, 50, 1.1f, 0,  t40, false, "About 4 W: MENU stops", 0, 0 },
+        { 5,  50, 1.4f, 0,  11,  true,  "About 4 W: MENU stops", 0, 0 },   /* a fresh radio's step 5: Low power off, the tuner's lowest */
+        { 6,  50, 1.4f, 0,  11,  true,  "About 4 W: MENU stops", 1, 0 },    /* sweep-fix: Low power on, a low step set: its own all the same */
+        { 1,  50, 1.4f, 0,  11,  true,  "About 4 W: MENU stops", 1, 0 },
         { 25, 3,  1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 0, 0 },    /* Watt protection under the tune's 4.0 W */
-        { 25, 50, 1.4f, 25, 5,   false, "To step 5, SWR trip 10: MENU stops", 0, 0 },    /* a hot PA held at step 5 */
+        { 25, 50, 1.4f, 25, 5,   false, "About step 5: MENU stops", 0, 0 },    /* a hot PA held at step 5 */
         { 0,  50, 1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 0, 0 },    /* not in steps */
-        { 25, 50, 1.4f, 0,  7,   false, "To step 7, SWR trip 10: MENU stops", 1, 11 },   /* 1.1 W set, the kept step higher */
-        { 3,  50, 1.4f, 0,  11,  true,  "Up to 4 W, SWR trip 10: MENU stops", 1, 100 }, /* 10 W set, the kept step lower */
+        { 25, 50, 1.4f, 0,  11,  true,  "About 4 W: MENU stops", 1, 11 },   /* sweep-fix: 1.1 W set, Low power on: its own all the same */
+        { 3,  50, 1.4f, 0,  11,  true,  "About 4 W: MENU stops", 1, 100 }, /* 10 W set, the kept step lower */
     };
     for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
         clean();
@@ -403,6 +411,27 @@ static void sweep_power(void)
             CHECK(!Pmr171SwrSweep_Running() && ts.txrx_mode == TRX_MODE_RX && ts.power_level == user && ts.tune_power_level == 7, "PTT off on the way up: ended, levels back");
         }
     }
+    /* sweep-low: a table step that gives too little, and the meters' climb past it, one key-up, the user's levels back; a live sweep
+     * and a low Watt protection keep to less */
+    for (unsigned i = 0; i < 4u; i++) {
+        clean();
+        for (unsigned k = 0; k < 31u; k++) sweep_table[k] = (uint16_t)(k * 4u);     /* the tables know every step */
+        level_min = 29; step_kept = 25; pmr171_watt_w = i == 2u ? 4 : 50; held_level = i == 3u ? 14 : 0;
+        pmr171_low_power = 1; pmr171_pwr_w = 0; watts_on = 0; watts_max = 0;
+        ts.tune_power_level = 7; ts.power_level = 5;
+        watts = 0.0016f; a_step = 1.4f; load_swr = 1.5f; top_level = 29; sets = sets_rx = 0;      /* 0.065 at step 12, 0.25 at 16 */
+        (void)Pmr171SwrSweep_Start(7000000u, 7200000u, i == 1u);
+        unsigned n = 0;
+        while (Pmr171SwrSweep_Running() && n++ < 3000u) pass();
+        const sws_t *w = Pmr171SwrSweep_State();
+        static const unsigned top[4] = { 17u, 12u, 15u, 16u };
+        char t[96];
+        snprintf(t, sizeof t, "low sweep %u: step %u at most, best %u, stop %d", i, PMR171_POWER_STEPS - top_level, w->best_swr, (int)w->stop);
+        CHECK(PMR171_POWER_STEPS - top_level == top[i] && (i == 1u ? w->stop == SWS_STOP_NO_READ : w->stop == SWS_STOP_DONE) && (i != 0u || w->best_swr == 150u), t);
+        CHECK(ts.tune_power_level == 7 && ts.power_level == 5 && ts.txrx_mode == TRX_MODE_RX && ups == 1u, "one key-up; the user's levels back");
+    }
+    memset(sweep_table, 0, sizeof sweep_table);
+    pmr171_watt_w = 50; held_level = 0;
     /* the watts by band, on the radio they were measured on only; live too */
     static const struct { uint32_t lo, hi; uint8_t range; const char *said; } b[] = {
         { 1800000u, 2000000u, 0, "Up to 5 W, SWR trip 10: MENU stops" },   { 3500000u, 3800000u, 0, "Up to 5 W, SWR trip 10: MENU stops" },
@@ -423,28 +452,34 @@ static void sweep_power(void)
     pmr171_low_power = 0; pmr171_pwr_w = 0; watts_on = 0; watts_max = 0;
 }
 
-/* sweep-power-2 (review P2-1): over the lowest step SWR over 10 ends the sweep, its points kept; at it, never */
+/* sweep-power-2 (review P2-1): over the lowest step SWR over 10 ends a live sweep, its points kept; at it, never. sweep-fix-2: nor one
+ * of one pass, which reads the whole band and has the trip back once it ends */
 static void sweep_swr(void)
 {
-    for (int up = 0; up < 3; up++) {   /* 2: at step 2, the first over the lowest */
+    for (int k = 0; k < 6; k++) {
+        const int up = k % 3, live = k < 3;   /* up 2: at step 2, the first over the lowest */
         clean();
         level_min = 29; step_kept = 25; ts.power_level = 0; ts.tune_power_level = 7;
         watts = up == 2 ? 0.2f : up ? 0.01f : 1.0f; a_step = 1.4f; load_swr = 1.5f; top_level = 29;
-        (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        (void)Pmr171SwrSweep_Start(7000000u, 7200000u, live);
         const sws_t *w = Pmr171SwrSweep_State();
-        UNTIL(w->idx == 30, 3000u);
-        CHECK(!!Pmr171SwrSweep_Raised() == !!up, "over the lowest step or not");
+        UNTIL(w->idx == 12, 3000u);
+        CHECK(!!Pmr171SwrSweep_Raised() == (up && live) && Pmr171SwrSweep_Scan(), "over the lowest step and live, or not");
         CHECK(up != 2 || Pmr171SwrSweep_Step() == 2, "at step 2");
         (void)Pmr171SwrSweep_TakeChanged();
         load_swr = 99.0f;
         unsigned n = 0;
-        while (Pmr171SwrSweep_Running() && n++ < 3000u) pass();
+        while (Pmr171SwrSweep_Running() && (n++ < 3000u) && !(live && !up && w->sweeps > 1u)) pass();
+        if (live && !up) (void)Pmr171SwrSweep_Start(7000000u, 7200000u, true);   /* never ends by itself: MENU */
+        while (Pmr171SwrSweep_Running() && n++ < 3010u) pass();
         char t[96], s[40];
-        snprintf(t, sizeof t, "SWR 99 from point 30, step %u: stop %d after %u passes", PMR171_POWER_STEPS - top_level, (int)w->stop, n);
-        CHECK(w->stop == (up ? SWS_STOP_SWR : SWS_STOP_DONE) && w->best_swr == 150u, t);
-        if (up) {
+        snprintf(t, sizeof t, "SWR 99 from point 12, step %u: stop %d after %u passes", PMR171_POWER_STEPS - top_level, (int)w->stop, n);
+        CHECK(w->stop == (!live ? SWS_STOP_DONE : up ? SWS_STOP_SWR : SWS_STOP_KEY) && (w->best_swr == 150u || (live && !up)), t);
+        if (!live) CHECK(w->swr[11] == 150u && w->swr[13] >= SWS_OVER10 && w->swr[24] >= SWS_OVER10 && !strcmp(Pmr171SwrSweep_EndText(), "Sweep done"), "the whole band read, over 10 from point 12 on");
+        CHECK(!Pmr171SwrSweep_Scan(), "the trip is back");
+        if (up && live) {
             CHECK(n <= 27u && Pmr171SwrSweep_TakeChanged(), "within 26 results, the screen told");
-            CHECK(w->swr[29] == 150u && w->swr[58] == SWS_UNREAD, "the points before it kept");
+            CHECK(w->swr[11] == 150u && w->swr[24] == SWS_UNREAD, "the points before it kept");
             sws_swr_end(w, s, sizeof s);
             CHECK(!strncmp(s, "SWR over 10 at 7.1", 18) && !strcmp(s + 20, ": sweep ended"), s);
         }
@@ -479,14 +514,18 @@ static void sweep_ends(void)
         refuse_every = how == LOCKED;
         keyup_why = how == KEYUP ? TXR_HOP : TXR_NONE;
         const char *said = Pmr171SwrSweep_Start(7000000u, 7200000u, how != WHOLE);
-        CHECK(!strcmp(said, "Up to 4 W, SWR trip 10: MENU stops") && !Pmr171SwrSweep_EndText(), said);
+        CHECK(!strcmp(said, how != WHOLE ? "Up to 4 W, SWR trip 10: MENU stops" : "About 4 W: MENU stops") && !Pmr171SwrSweep_EndText(), said);
         const sws_t *w = Pmr171SwrSweep_State();
         if (how == NOTHING) watts = 0.0f;
         if (how != LOCKED && how != KEYUP) UNTIL(w->idx == 5, 300u);
         CHECK(!Pmr171SwrSweep_EndText() == !!sws_running(w), "no end while it runs");
         if (how == LOCKED_LATER) refuse_every = true;
         if (how == HOT) latched = TXPR_HIGH_TEMP;
-        if (how == DROPPED) ts.tune = RadioManagement_Tune(false);
+        if (how == DROPPED) {
+            CHECK(Pmr171SwrSweep_Scan(), "keyed: no SWR trip at the lowest step");
+            ts.tune = RadioManagement_Tune(false);
+            CHECK(!Pmr171SwrSweep_Scan(), "the trip is back with the carrier gone, before the sweep's next tick");
+        }
         if (how == MIC) mic = true;
         if (how == MENU) (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
         unsigned n = 0;
@@ -522,7 +561,7 @@ static void sweep_10_6(void)
             const uint8_t top = Pmr171Tuner_SweepStep(b[i].lo, b[i].hi);
             const char *said = Pmr171SwrSweep_Start(b[i].lo, b[i].hi, false);
             CHECK(top == (given ? 8u : 1u) && Pmr171SwrSweep_Running()
-                  && !strcmp(said, given ? "To step 8, SWR trip 10: MENU stops" : "Sweeping, lowest power: MENU stops"), said);
+                  && !strcmp(said, given ? "About step 8: MENU stops" : "Sweeping, lowest power: MENU stops"), said);
             const sws_t *w = Pmr171SwrSweep_State();
             UNTIL(w->idx == 5, 3000u);
             if (off_row) spur_row = 0;
@@ -543,7 +582,7 @@ static void sweep_10_6(void)
     CHECK(Pmr171Tuner_SweepStep(7000000u, 10150000u) == 1u, "30 m has no tune step: the whole range would hold step 1");
     refuse_over = 7200000u;
     const char *said = Pmr171SwrSweep_Start(7000000u, 10150000u, false);
-    CHECK(!strcmp(said, "Up to 4 W, SWR trip 10: MENU stops"), said);
+    CHECK(!strcmp(said, "About 4 W: MENU stops"), said);
     refuse_over = 0;
     level_min = 0; step_kept = 0; watts = a_step = 1.0f; load_swr = 3.0f;
 }
@@ -619,6 +658,185 @@ static void pressed_again(void)
     CHECK(ups == 0 && !carrier_now(), "TUNE before the tune has ended: a stop");
 }
 
+/* sweep-fix-3: the built-in tuner's relays are at the bypass while a sweep is keyed, never moved in TX, and back where they
+ * were after every end; the match, its slot, the memory and the setting are as before. coils: where the pulses put them */
+static uint32_t match_pat;
+static void match_in(void)
+{
+    clean();
+    level_min = 29; step_kept = 25; ts.power_level = 0; ts.tune_power_level = 7; watts = 1.0f; a_step = 1.4f; load_swr = 1.5f;
+    (void)Pmr171Tuner_ClearMemory(-1);
+    (void)tun_mem_store(&tn, 7100000u, 1, 0x15, 0x2A, 120u);
+    pmr171_tuner_on = 1; recall_req = 1;
+    for (int i = 0; i < 80; i++) pass();
+    match_pat = tn.relays;
+    CHECK(tn.state == TUN_MATCHED && Pmr171Tuner_Icon() == TUN_ICON_MATCHED && coils == match_pat && match_pat != tn.lay->bypass
+          && __builtin_popcount(match_pat ^ tn.lay->bypass) >= 6, "a match in line, some relays from the bypass");
+    pulses_keyed = 0; gate_on = true; keyups = ups = 0;
+}
+static void as_before(const char *what, bool matched)
+{
+    char t[120];
+    uint8_t st = 0, b, e; uint16_t w, r;
+    for (int i = 0; i < 80; i++) pass();
+    (void)Pmr171Tuner_State(&st, &b, &w, &r, &e);
+    snprintf(t, sizeof t, "%s: relays %05x, want %05x, state %u, icon %d, %u pulses in TX", what, (unsigned)coils,
+             (unsigned)(matched ? match_pat : tn.lay->bypass), tn.state, Pmr171Tuner_Icon(), pulses_keyed);
+    CHECK(ts.txrx_mode == TRX_MODE_RX && !Pmr171SwrSweep_Running() && pulses_keyed == 0u && rly_quiet() && swp == SWP_IN, t);
+    CHECK(coils == (matched ? match_pat : tn.lay->bypass) && (tn.state == TUN_MATCHED) == matched && st == tn.state
+          && (Pmr171Tuner_Icon() == TUN_ICON_MATCHED) == matched && !!Pmr171Tuner_TrimApplies(1) == matched, t);
+}
+static void sweep_tuner(void)
+{
+    enum { DONE, MENU, MIC, HOT, SUPPLY, DROPPED, LOCKED, LONG, LIVE_SWR, OFF, OFF_EARLY, MENU_EARLY, MIC_EARLY, LOCKED_EARLY, REFUSED, N };
+    static const char *const name[N] = { "done", "MENU", "PTT", "a hot PA", "low supply", "TX dropped", "TX lock", "6 s", "the live sweep's trip",
+        "power-off", "power-off, relays moving", "MENU, relays moving", "PTT, relays moving", "TX lock from the start", "a refused key-up" };
+    static const sws_stop_t stop[N] = { SWS_STOP_DONE, SWS_STOP_KEY, SWS_STOP_PTT, SWS_STOP_PROTECT, SWS_STOP_PROTECT, SWS_STOP_UNKEYED,
+        SWS_STOP_POLICY, SWS_STOP_LONG, SWS_STOP_SWR, SWS_STOP_KEY, SWS_STOP_KEY, SWS_STOP_KEY, SWS_STOP_PTT, SWS_STOP_POLICY, SWS_STOP_UNKEYED };
+    const sws_t *const w = Pmr171SwrSweep_State();
+    for (int how = 0; how < N; how++) {
+        const bool early = how >= OFF_EARLY;
+        match_in();
+        if (how == LIVE_SWR) watts = 0.2f;
+        refuse_every = how == LOCKED_EARLY;
+        keyup_why = how == REFUSED ? TXR_HOP : TXR_NONE;
+        const int8_t slot = tn.slot;
+        static tun_match_t mem[TUN_MEM_N];
+        memcpy(mem, tn.mem, sizeof mem);
+        (void)Pmr171SwrSweep_Start(7000000u, 7200000u, how == LIVE_SWR);
+        if (early && how < LOCKED_EARLY) {
+            for (int i = 0; i < 6; i++) pass();
+            CHECK(Pmr171SwrSweep_Running() && ups == 0 && coils != match_pat && coils != tn.lay->bypass, "half way out: unkeyed");
+            CHECK(Pmr171Tuner_Icon() == TUN_ICON_ON && !strcmp(Pmr171Tuner_StatusText(), "Out for the SWR sweep"), "shown as not matched");
+            CHECK(Pmr171Tuner_KeyGate() == PMR171_TUNER_WAIT, "another key-up waits for the relays");
+        } else if (!early) {
+            UNTIL(ts.tune, 200u);
+            CHECK(coils == tn.lay->bypass && up_quiet && ups == 1, "keyed: the tuner out of line, its relays settled");
+            uint8_t st = 0, b, e; uint16_t x, r;
+            CHECK(Pmr171Tuner_State(&st, &b, &x, &r, &e) && st == TUN_BYPASSED && !Pmr171Tuner_TrimApplies(1)
+                  && Pmr171Tuner_Icon() == TUN_ICON_KEYED, "keyed: told as bypassed, the meter without the match's trim");
+            UNTIL(w->idx == 5, 600u);
+            if (how == LONG) ((sws_t *)w)->cfg.pass_ms = 1u;
+        }
+        if (how == MENU || how == MENU_EARLY) (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        if (how == MIC || how == MIC_EARLY) mic = true;
+        if (how == HOT) latched = TXPR_HIGH_TEMP;
+        if (how == SUPPLY) latched = TXPR_LOW_VOLTAGE;
+        if (how == LOCKED) refuse_every = true;
+        if (how == DROPPED) ts.tune = RadioManagement_Tune(false);
+        if (how == LIVE_SWR) load_swr = 99.0f;
+        if (how == OFF || how == OFF_EARLY) {
+            Pmr171Tuner_PowerOff();
+            CHECK(ts.txrx_mode == TRX_MODE_RX && pmr171_tuner_on == 1 && !memcmp(mem, tn.mem, sizeof mem), "power-off: unkeyed, the tuner's setting and matches as they were");
+            CHECK(Pmr171Tuner_KeyGate() == PMR171_TUNER_WAIT, "the sweep over, its relays still out: a key-up waits for the match");
+        }
+        unsigned n = 0;
+        while (Pmr171SwrSweep_Running() && n++ < 3000u) {
+            CHECK(!ts.tune || coils == tn.lay->bypass, "at the bypass for as long as it is keyed");
+            pass();
+        }
+        refuse_every = false; keyup_why = TXR_NONE;
+        CHECK(w->stop == stop[how], sws_stop_text(w->stop));
+        for (int i = 0; i < 5; i++) pass();
+        mic = false;
+        as_before(name[how], true);
+        CHECK(tn.slot == slot && pmr171_tuner_on == 1 && !memcmp(mem, tn.mem, sizeof mem) && ups == (early ? 0u : 1u), "the match, its slot and the memory as before");
+    }
+    /* the sweep's wait stands from its start, before the tuner's tick has run; no relay moves under a TX that came up half way */
+    match_in(); (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+    CHECK(coils == match_pat && rly_quiet() && Pmr171Tuner_SweepWait(), "the match still in line: the key-up waits");
+    for (int i = 0; i < 6; i++) pass();
+    mic = true; ts.txrx_mode = TRX_MODE_TX;
+    { const uint32_t was = coils;
+      for (int i = 0; i < 30; i++) pass();
+      CHECK(coils == was && was != match_pat && was != tn.lay->bypass && pulses_keyed == 0u && w->stop == SWS_STOP_PTT, "a TX half way out: no relay moves in it"); }
+    mic = false; ts.txrx_mode = TRX_MODE_RX;
+    as_before("a TX half way out", true);
+    /* the tuner off or with no match: nothing moves, nothing waits */
+    match_in(); (void)Pmr171Tuner_Key(0); for (int i = 0; i < 80; i++) pass();
+    { const uint32_t p = rly.pulses;
+      (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+      for (int i = 0; i < 3; i++) pass();
+      CHECK(ts.tune, "the tuner off: keyed at once");
+      UNTIL(!Pmr171SwrSweep_Running(), 3000u);
+      as_before("the tuner off", false);
+      CHECK(rly.pulses == p, "the tuner off: no relay moves"); }
+    /* started again at once, the relays still on their way back: the match is still what goes back */
+    match_in(); (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+    UNTIL(ts.tune, 200u);
+    (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+    UNTIL(!Pmr171SwrSweep_Running(), 5u);
+    for (int i = 0; i < 6; i++) pass();
+    CHECK(coils != match_pat && coils != tn.lay->bypass, "half way back");
+    (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+    UNTIL(ts.tune, 200u);
+    CHECK(coils == tn.lay->bypass, "the second sweep: out of line again");
+    UNTIL(!Pmr171SwrSweep_Running(), 3000u);
+    as_before("two sweeps in a row", true);
+    /* turned off, or its match cleared, during the sweep: that is what holds after it */
+    for (int k = 0; k < 2; k++) {
+        match_in(); (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        if (!k) UNTIL(w->idx == 5, 600u);
+        if (k) CHECK(Pmr171Tuner_ClearMemory(-1), "cleared before the key-up"); else (void)Pmr171Tuner_Key(0);
+        UNTIL(!Pmr171SwrSweep_Running(), 3000u);
+        as_before(k ? "its match cleared in the sweep" : "turned off in the sweep", false);
+    }
+    /* and with a second sweep started in the very pass the first one ended */
+    for (int k = 0; k < 2; k++) {
+        match_in(); (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        for (int i = 0; i < 6; i++) pass();
+        if (k) CHECK(Pmr171Tuner_ClearMemory(-1), "cleared"); else (void)Pmr171Tuner_Key(0);
+        (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        UNTIL(!Pmr171SwrSweep_Running(), 5u);
+        (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        CHECK(Pmr171SwrSweep_Running(), "the second one runs");
+        UNTIL(!Pmr171SwrSweep_Running(), 3000u);
+        as_before(k ? "its match cleared, two sweeps" : "turned off, two sweeps", false);
+    }
+    /* auto tune: a transmission through the bypass of a sweep it ended starts no tune; the next one, the match in, does */
+    match_in();
+    pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;
+    for (int i = 0; i < 5; i++) pass();
+    (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+    UNTIL(!Pmr171Tuner_SweepWait() && swp == SWP_OUT, 200u);
+    load_swr = 5.0f; tn.auto_band = TUN_NO_BAND; mic = true; ts.txrx_mode = TRX_MODE_TX;
+    for (int i = 0; i < 40; i++) pass();
+    CHECK(!Pmr171SwrSweep_Running() && w->stop == SWS_STOP_PTT && swp == SWP_OUT && !auto_pend && !Pmr171Tuner_Busy(), "no auto tune from a sweep's bypass");
+    mic = false; ts.txrx_mode = TRX_MODE_RX;
+    as_before("another transmission", true);
+    tn.auto_band = TUN_NO_BAND; mic = true; ts.txrx_mode = TRX_MODE_TX;
+    UNTIL(auto_pend, 40u);
+    ts.txrx_mode = TRX_MODE_RX; mic = false; auto_pend = 0;
+    /* a relay that won't move: on the way back, the tuner is told as out, and stays so over a band change; on the way out, no sweep
+     * through what is left of the match */
+    for (int k = 0; k < 3; k++) {
+        match_in(); (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
+        if (k < 2) { UNTIL(ts.tune, 200u); UNTIL(!Pmr171SwrSweep_Running(), 3000u); }
+        else pass();
+        pulse_fail = k ? 1000u : TUN_RLY_TRIES;
+        int n = 0;
+        for (; n < 300 && (k == 2 ? Pmr171SwrSweep_Running() : 1); n++) pass();
+        CHECK(k < 2 || n < 100, "relays given up: refused by the key-up check at once, not after the longest wait");
+        for (int i = 0; i < 60; i++) pass();
+        char t[96];
+        snprintf(t, sizeof t, "a failed relay, %d: icon %d, %s", k, Pmr171Tuner_Icon(), Pmr171Tuner_StatusText());
+        CHECK(!Pmr171SwrSweep_Running() && Pmr171Tuner_Icon() == TUN_ICON_ON && tn.state == TUN_BYPASSED && swp == SWP_IN && !Pmr171Tuner_TrimApplies(1), t);
+        CHECK(!strcmp(Pmr171Tuner_StatusText(), k ? "Relay fault: off" : "Relay fault: bypass") && ups == (k < 2 ? 1u : 0u) && pulses_keyed == 0u, t);
+        CHECK(k || coils == tn.lay->bypass, "at the bypass");
+        df.tune_new = 14200000u; for (int i = 0; i < 5; i++) pass();
+        df.tune_new = 7100000u; for (int i = 0; i < 5; i++) pass();
+        CHECK(tn.state == TUN_BYPASSED && Pmr171Tuner_Icon() == TUN_ICON_ON, "back on the band: still not told as matched");
+        pulse_fail = 0; rly.failed = TUN_RLY_OK; rly.tries = 0; rly_failed_said = TUN_RLY_OK; rly_forget();
+    }
+    gate_on = false;
+    clean();
+    level_min = 0; step_kept = 0; watts = a_step = 1.0f; load_swr = 3.0f;
+}
+
+static int sw_key = -1;                  /* link-stops: the port whose KEY a screen has now, -1 a hand */
+int Pmr171UiKeys_KeyLink(void) { return sw_key >= 0; }
+int Pmr171Oproto_KeyPort(void) { return sw_key >= 0 ? sw_key : 0; }   /* the last KEY's port stands after it */
+#include "sweeplink.h"   /* sweep-app: message SWEEP */
 int main(void)
 {
     stops();
@@ -629,6 +847,8 @@ int main(void)
     sweep_10_6();
     sweep_over_tune();
     sweep_power_off();
+    sweep_tuner();
+    sweep_link();
     routine();
     mid_tick();
     printf("PTT off over a carrier: %d checks, %d failed\n", checks, failed);

@@ -24,6 +24,8 @@ extern uint8_t pmr171_tot_timer;
 extern uint8_t pmr171_watt_w;
 /* EEPROM_PMR171_PA_TEMP_LIMIT: PA TEMP LIMIT, degC, TXPR_TEMP_MIN-MAX, default TXPR_TEMP_DEFAULT (pa-temp-limit) */
 extern uint8_t pmr171_pa_temp_limit;
+/* EEPROM_PMR171_PA_THROTTLE: PA THROTTLE FROM, TXPR_THROTTLE_MIN-MAX degC, TXPR_THROTTLE_OFF off (full-power) */
+extern uint8_t pmr171_pa_throttle;
 /* acall-trip: every trip while keyed counted, and its txpr_reason_t, so a run on the TEXT sender (A-CALL) ends on
  * any of them; pmr171_txr_count counts refusals and only the watt trip (every trip is pushed to the links:
  * Pmr171TxRefuse_Trip, trip-push) */
@@ -59,7 +61,7 @@ uint32_t    Pmr171TxProtect_DriveMs(void);   /* tune-outside: HAL_GetTick() when
  * user's own timer back, counted from the key-up. Every other protection, the duty budget's caps too, acts as always.
  * Call it with 0 when the send is dropped before it keys: that takes the ask back (and returns 0). */
 int         Pmr171TxProtect_SendLimit(uint32_t ms);
-uint8_t     Pmr171TxProtect_DutyAhead(uint32_t ms);   /* wspr-send-2: txpr_duty_ahead */
+uint8_t     Pmr171TxProtect_DutyAhead(uint32_t hz, uint32_t ms);   /* wspr-send-2: txpr_duty_ahead, as a step on hz */
 
 /* The fault handlers' TX-off: PaOff's steps, no tick needed. */
 void Pmr171TxProtect_FaultOff(void);

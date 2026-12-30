@@ -689,22 +689,6 @@ uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range)
     return step < 1u ? 1u : step > top ? top : step;
 }
 
-typedef struct { uint8_t model, variant, band_index; float scale; } drive_cap_t;
-static const drive_cap_t drive_caps[] = {
-    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_BI_80M, EEPROMCAL_CAP_80M },   /* cap-80m: about 20 W at step 25 in the strongest mode */
-};
-
-float eepromcal_drive_cap(uint8_t model, uint8_t variant, uint8_t band_index)
-{
-    float c = 1.0f;
-    for (size_t i = 0; i < sizeof drive_caps / sizeof drive_caps[0]; i++)
-        if (drive_caps[i].model == model && drive_caps[i].band_index == band_index
-                && (drive_caps[i].variant == EEPROMCAL_ANY_VARIANT || drive_caps[i].variant == variant)
-                && drive_caps[i].scale >= 0.0f && drive_caps[i].scale < c)   /* a NaN or negative entry: no cap */
-            c = drive_caps[i].scale;
-    return c;
-}
-
 /* steps-30-fix (L2): the steps by model and variant, first match wins. The PMR-171's A 2 rule (row / 100 x 0.55
  * x step / 25, capped at 0.55) goes on to 30; A 0 and 1 take the same rule (#313) and A 3 and up B's columns, which end
  * at the stock's 25. The Q900 (model 0): not known, so at the stock top. The TBR-119: its model id is not known
@@ -779,7 +763,7 @@ int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
         const uint8_t k = (uint8_t)(s * eepromcal_hfp_sdiv(range) / EEPROMCAL_POWER_STEPS);   /* the stock's S, never above the step's */
         v = (float)t->b[band_index][k > 0u ? k - 1u : 0u] / 100.0f * EEPROMCAL_HFP_CAP;
     }
-    *f = (v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v) * eepromcal_drive_cap(model, variant, band_index);   /* cap-80m */
+    *f = v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v;
     return 1;
 }
 
@@ -823,6 +807,27 @@ eepromcal_status_t eepromcal_tx_if(const uint8_t *img, size_t len, uint32_t *raw
         return EEPROMCAL_OUT_OF_RANGE;
     }
     *hz = v;
+    return EEPROMCAL_OK;
+}
+
+eepromcal_status_t eepromcal_iq_trim(const uint8_t *img, size_t len, int16_t *t)
+{
+    if (img == NULL || t == NULL)
+    {
+        return EEPROMCAL_BADARG;
+    }
+    *t = 0;
+    if (len < EEPROMCAL_IMAGE_LEN)
+    {
+        return EEPROMCAL_SHORT;
+    }
+    const uint16_t raw = txcal_id(img, EEPROMCAL_IQ_TRIM_ID);
+    const int16_t v = (int16_t)raw;
+    if (raw == 0xFFFFu || v < -EEPROMCAL_IQ_TRIM_MAX || v > EEPROMCAL_IQ_TRIM_MAX)
+    {
+        return EEPROMCAL_OUT_OF_RANGE;
+    }
+    *t = v == -EEPROMCAL_IQ_TRIM_MAX || v == EEPROMCAL_IQ_TRIM_MAX ? 0 : v;   /* the stock takes the low byte, signed: 128 is its -128 */
     return EEPROMCAL_OK;
 }
 
@@ -894,4 +899,19 @@ int eepromcal_vup_factor(uint8_t model, uint8_t variant, uint8_t band_index, uin
         return 1;
     }
     return 0;
+}
+
+eepromcal_status_t eepromcal_volt_dbm(const uint8_t *img, size_t len, uint16_t *volt, int16_t *dbm)
+{
+    if (!img || !volt || !dbm)
+        return EEPROMCAL_BADARG;
+    if (len < 2u * 379u + 2u)
+        return EEPROMCAL_SHORT;
+    const uint16_t v = (uint16_t)(img[2u * 178u] << 8 | img[2u * 178u + 1u]);
+    const int16_t d = (int16_t)(uint16_t)(img[2u * 379u] << 8 | img[2u * 379u + 1u]);
+    if (v > 200u || d < -100 || d > 100)
+        return EEPROMCAL_OUT_OF_RANGE;
+    *volt = v;
+    *dbm = d;
+    return EEPROMCAL_OK;
 }

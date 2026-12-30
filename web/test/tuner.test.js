@@ -125,7 +125,7 @@ test('menuRead asks again from MENU_END next until a page brings nothing: Antenn
   assert.equal(got.length, 283);
   assert.deepEqual(firsts, [0, 40, 80, 120, 160, 200, 240, 280, 283]);
   assert.equal(U.find(got).on.item, 1176);
-  assert.equal(await O.menuItem(s, 'antenna tuner'), 1176);   // the shared, cached read pages too
+  assert.equal(await O.rowItem(s, 'tuner_on'), 1176);   // the shared, cached read pages too
   const stuck = { request: () => Promise.resolve({ items: [menu[0]], end: { next: 0 } }) };   // no progress: stops
   assert.equal((await O.menuRead(stuck)).length, 1);
   await assert.rejects(O.menuRead({ request: () => Promise.reject(new Error('gone')) }), /gone/);

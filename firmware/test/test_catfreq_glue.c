@@ -8,11 +8,12 @@
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
+#define TRX_MODE_RX 0
 #define TRX_MODE_TX 1
 #define FLAGS1_CAT_IN_SANDBOX 0x0100
 typedef struct { uint8_t band_mode; } BandInfo;
 static BandInfo band_now;
-static struct { uint32_t flags1; uint8_t txrx_mode, dmod_mode; const BandInfo *band; } ts = { .band = &band_now };
+static struct { uint32_t flags1; uint8_t txrx_mode, dmod_mode, ptt_req; const BandInfo *band; } ts = { .band = &band_now };
 static int carrier;                 /* a tune or the sweep, between two of its key-ups */
 static int Pmr171PttStop_OnAir(void) { return ts.txrx_mode == TRX_MODE_TX || carrier; }
 static struct { uint32_t tune_new; } df;
@@ -54,8 +55,18 @@ static int Pmr171Cat_ModeTaken(const struct cat_rsel *w) { (void)w; return taken
 static int Pmr171Cat_ModeApply(const struct cat_rsel *w, int named) { (void)named; ts.dmod_mode = w->mode; applies++; return 1; }
 static void UiDriver_UpdateDisplayAfterParamChange(void) {}
 #define BAND_MODE_160 16
+#define BAND_MODE_4 10   /* stock-gaps: 0x1D 14 to 16 */
+#define BAND_MODE_2200 14
+#define BAND_MODE_630 15
 static int get_active_vfo(void) { return 0; }
-static void UiDriver_SelectBandMemory(int v, uint8_t b) { (void)v; (void)b; bands++; df.tune_new = 21074000u; }
+static uint8_t last_band;
+/* stock-gaps: 0x0C's sleep */
+static volatile uint8_t pmr171_cat_asleep;
+static int letting_go, sending, wspr;
+static int RadioManagement_LettingGo(void) { return letting_go; }
+static int Pmr171PttStop_Sending(void) { return sending; }
+static int Pmr171WsprTx_Sending(void) { return wspr; }
+static void UiDriver_SelectBandMemory(int v, uint8_t b) { (void)v; last_band = b; bands++; df.tune_new = 21074000u; }
 
 #include CATFREQ
 
@@ -101,8 +112,44 @@ static void test_mode_then_freq(void)
     CHECK(tune_calls == 1 && keeps == 0);
 }
 
+/* CAT 0x33's own line in glue_cw_ctl: the stock's sound source is Settings' USB row */
+enum { CWP_C33, PMR171_USB_SDR_AUDIO = 0, PMR171_USB_SDR_IQ };
+static uint8_t pmr171_usb_sdr;
+static void set_33(int32_t f)
+{
+    switch ((int)CWP_C33) {
+#include CATFREQ_33
+    }
+}
+
+static void test_sleep_and_bands(void)
+{
+    set_33(2); CHECK(pmr171_usb_sdr == PMR171_USB_SDR_IQ);
+    set_33(1); CHECK(pmr171_usb_sdr == PMR171_USB_SDR_AUDIO);
+    static const uint8_t to[17] = { 16, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 10, 14, 15 };   /* UHSDR's ids, by the stock's slot */
+    for (uint8_t b = 0; b < 17; b++) {
+        glue_set_band(b);
+        CHECK(last_band == to[b]);
+    }
+    glue_sleep(1);
+    CHECK(pmr171_cat_asleep == 1);
+    glue_sleep(1);
+    CHECK(pmr171_cat_asleep == 1);                          /* asked twice: asleep still */
+    glue_sleep(0);
+    CHECK(pmr171_cat_asleep == 0);
+    /* refused while anything sends, waits to, or has asked for TX; taken as an over ends */
+    ts.txrx_mode = TRX_MODE_TX; glue_sleep(1); CHECK(pmr171_cat_asleep == 0);
+    letting_go = 1; glue_sleep(1); CHECK(pmr171_cat_asleep == 1); glue_sleep(0);
+    letting_go = 0; ts.txrx_mode = TRX_MODE_RX;
+    sending = 1; glue_sleep(1); CHECK(pmr171_cat_asleep == 0); sending = 0;
+    wspr = 1; glue_sleep(1); CHECK(pmr171_cat_asleep == 0); wspr = 0;
+    ts.ptt_req = 1; glue_sleep(1); CHECK(pmr171_cat_asleep == 0); ts.ptt_req = 0;
+    stops = bands = 0;
+}
+
 int main(void)
 {
+    test_sleep_and_bands();
     df.tune_new = 3573000u;                                 /* 80 m, sandbox off (the default), RX */
     glue_set_freq(14360000u, 0);
     CHECK(tune_calls == 1 && tuned_hz == 14360000u);        /* through the band move */
@@ -144,7 +191,7 @@ int main(void)
     glue_set_band(9);
     CHECK(stops == 3 && bands == 1 && moved_from == 14100000u && moved_to == 21074000u && asked_hz == PMR171_REMOTE_BAND);
     glue_set_freq(0, 7000000u);                             /* the other VFO only: the scan goes on */
-    glue_set_band(14);                                      /* no such band */
+    glue_set_band(17);                                      /* no such band */
     CHECK(stops == 3);
     ts.txrx_mode = TRX_MODE_TX;
     glue_set_freq(7075000u, 0); glue_set_mode(1, 1); glue_set_band(3);

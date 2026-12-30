@@ -17,7 +17,7 @@ There are two ways to use it. Most programs can go through the desktop app, whic
 | `T 1` (PTT on) | 0x07, 0x0B | Keys the radio, then reads that it is in TX. If the radio refused, the program gets "rejected" (`RPRT -9`). |
 | `S` (split) | 0x1C | Split on or off. The radio transmits on the VFO it is not receiving on. |
 
-Patched against Hamlib master at `814b01163` (21 Dec 2026). Master already has the status frame length fix (`7b71d0d27`) that 4.7.2 lacks; without it, frequency reads fail on firmware 3.7.6 and on OpenPMR.
+Patched against Hamlib master at `814b01163` (21 Dec 2026). Sent to Hamlib on 30 Dec 2026 as [pull request 2473](https://github.com/Hamlib/Hamlib/pull/2473), waiting for its review. Master already has the status frame length fix (`7b71d0d27`) that 4.7.2 lacks; without it, frequency reads fail on firmware 3.7.6 and on OpenPMR.
 
 ## Limits
 

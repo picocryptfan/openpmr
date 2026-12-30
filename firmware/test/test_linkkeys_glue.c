@@ -49,13 +49,20 @@ static void send_error(uint8_t code, uint8_t type, uint8_t seq) { rec((int)(P - 
 static int key_code(uint8_t k) { return k >= OPKEY_MODE && k <= OPKEY_RIGHT ? k - OPKEY_MODE : -1; }
 #define oproto_link_send t_link_send
 static int stop_calls[OP_PORTS], stop_n;   /* ctl-tune: tune_owner_check's calls */
-static int Pmr171Tuner_Stop(int src) { if (src >= 0 && src < OP_PORTS) stop_calls[src]++; stop_n++; return 0; }
+/* sweep-app: whatever ends a port's tune ends its SWR sweep too, right after it */
+static int tune_ends;
+static void sweep_gone(int port) { CHECK(port >= 0 && port < 2, "a port's sweep"); tune_ends--; }
+static int Pmr171Tuner_Stop(int src) { if (src >= 0) tune_ends++; if (src >= 0 && src < OP_PORTS) stop_calls[src]++; stop_n++; return 0; }
 static bool inited = true, tune_asked[OP_PORTS];   /* b11-fix: whose TUNE press it is, and that its refusal has no ERROR */
 static uint8_t tune_seq[OP_PORTS];
 static int8_t key_port;
 static void send_error_why(uint8_t code, uint8_t type, uint8_t seq, uint8_t why) { (void)why; send_error(code, type, seq); }
 int Pmr171Oproto_KeyTunes(void);
 void Pmr171Oproto_TuneRefused(int port, int why);
+static int forgets;
+void Pmr171Keys_LinkForget(void) { forgets++; s_scan = 0; s_queued = false; }
+static void link_keys_off(void);
+static void link_key_gone(int port) { if (key_port == port) link_keys_off(); }
 #include GLUE_FNS
 
 static void reset(void)
@@ -74,6 +81,35 @@ static void key(int port, uint8_t k, uint8_t act, int8_t steps, uint8_t seq, uin
 }
 static bool busy(int i, int seq) { return i < nsent && sent[i].type == OP_ERROR && sent[i].code == 7 && sent[i].about == OP_KEY && sent[i].seq == seq; }
 static bool done(int i, int seq) { return i < nsent && sent[i].type == OP_KEY_DONE && sent[i].seq == seq; }
+
+/* link-stops: each stop from the KEY's own link takes the KEY back, another link's or no stop at all doesn't */
+static void test_stop_takes_back(void)
+{
+    static const struct { uint8_t type, on; bool stops; } c[] = {
+        { OP_PTT, 0, true }, { OP_PTT, 1, false }, { OP_CONTROL, 0, true }, { OP_CONTROL, 1, false }, { OP_PING, 0, false }, { OP_HELLO, 0, false }, { OP_BYE, 0, false } };
+    for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) for (int from = 0; from < 2; from++) {
+        reset();
+        key(1, OPKEY_BAND, OPKA_PRESS, 0, 21, 0);
+        s_scan = PMR171_LINK_BUSY;
+        struct oproto_msg m;
+        memset(&m, 0, sizeof m);
+        m.type = c[i].type;
+        if (m.type == OP_PTT) m.u.ptt.on = c[i].on;
+        if (m.type == OP_CONTROL) m.u.control.want = c[i].on;
+        P = &ports[from];
+        const int f0 = forgets;
+        link_key_stop(&m);
+        const bool gone = c[i].stops && from == 1;
+        CHECK((lk_code == KEYS_NONE) == gone && forgets == f0 + gone, "a stop takes its own link's KEY back, nothing else does");
+        CHECK(nsent == gone && (!gone || (sent[0].type == OP_ERROR && sent[0].code == 7 && sent[0].seq == 21 && sent[0].port == 1)), "and says it did nothing: ERROR 7");
+    }
+    reset();                                /* a KEY that has acted: its KEY_DONE */
+    key(1, OPKEY_BAND, OPKA_PRESS, 0, 22, 0);
+    lk_code = KEYS_NONE;
+    struct oproto_msg m = { .type = OP_PTT };
+    link_key_stop(&m);
+    CHECK(nsent == 1 && done(0, 22), "one that acted is still done");
+}
 
 int main(void)
 {
@@ -195,6 +231,8 @@ int main(void)
     s_scan = 0;
     link_keys_poll(40u, true);
     CHECK(nsent == 3 && done(2, 14), "release of the held key: once the scan is past it");
+    test_stop_takes_back();
+    CHECK(tune_ends == 0, "every end of a port's tune ended its sweep too");
     printf("%s: %s\n", __FILE__, fails ? "FAILED" : "ok");
     return fails != 0;
 }

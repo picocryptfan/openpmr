@@ -361,13 +361,13 @@ def test_nothing_that_keys_goes_through(shared, capfd):
     lock = S.TX_LOCK
     keys = [(T.PTT, b"\1"), (T.PTT, b"\1\0"), (T.TEXT_SEND, b"\1\1CQ"), (T.TEXT_SEND, b"\1\3TEST"), (T.FT8_SEND, b"\1\0\0\4"),
             (T.JS8_SEND, b"\3\0\4"), (T.JS8_SEND, b"\4\xFF\0"), (0x98, b"\0\1" + bytes(20)), (0xB1, b"\1\0"), (0xD7, b"\1"),
-            (0xDA, b"\2\1\1\2\0\0\0"), (T.KEY, b"\1\0\0"), (T.SET_VALUE, struct.pack("<Hi", lock, 0)),
+            (0xDA, b"\2\1\1\2\0\0\0"), (0xDD, b"\1"), (T.KEY, b"\1\0\0"), (T.SET_VALUE, struct.pack("<Hi", lock, 0)),
             (T.SET_VALUE, struct.pack("<Hi", U_VOX, 1)), (T.SET_STEP, struct.pack("<Hb", lock, -1)), (0xD2, b"\0"), (0xB8, bytes(36)),
             (0x70, bytes(20)), (0xFE, b"")]
     for t, p in keys:                                                                # past usbctl's own guard, as another program may
         port.write(rx.frame(t, 9, p))
     stops = [(T.PTT, b"\0"), (T.TEXT_SEND, b"\1\2"), (T.TEXT_SEND, b"\4\2"), (T.FT8_SEND, b"\0\0\0\0"), (T.JS8_SEND, b"\0\0\0"), (T.JS8_SEND, b"\4\0\0"),
-             (0xB1, b"\0\0"), (0xD7, b"\0"), (0xD8, b"\0\0\0"), (0xDA, bytes(7))]
+             (0xB1, b"\0\0"), (0xD7, b"\0"), (0xD8, b"\0\0\0"), (0xDA, bytes(7)), (0xDD, b"\0")]
     more = [(T.SET_VALUE, struct.pack("<Hi", lock, 1)), (T.SET_VALUE, struct.pack("<Hi", U_VOX, 0)), (T.SET_VALUE, struct.pack("<Hi", 0x1000 + 49, 5)), (T.FT8_CTL, b"\1"),
             (T.SUBSCRIBE, b"\4\1\0\0"), (T.STATE_SET, b"\1" + bytes(4))]
     for t, p in stops + more:

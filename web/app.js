@@ -73,7 +73,7 @@
   const rxMay = key => !!session && (session.has(O.Cap.SETTINGS) || (!!session.t.far && (key === 'vol' || key === 'sql')));
   const rxHold = {}, rxLater = {};   // fix-78: the control being dragged, and the push that came meanwhile
   function rxShow(f) {
-    const s0 = S.rxShown(f), s = S.rxHeld(rxHold, s0), e = s && rxEl[s.key];
+    const s0 = S.rxShown(f, state && state.mode), s = S.rxHeld(rxHold, s0), e = s && rxEl[s.key];
     if (s0 && !s) rxLater[s0.key] = f;
     if (!e || !e.input) return;
     e.input.min = s.min; e.input.max = s.max; e.input.value = s.value;
@@ -88,8 +88,10 @@
   }
   function rxRead(key) {
     if (!rxMay(key)) return;
-    const c = S.rxCtl(key);
-    session.request(O.T.SET_GET, { item: c.item }, [O.T.SETTING]).then(rxShow).catch(() => {});
+    const c = S.rxCtl(key, state && state.mode);
+    session.request(O.T.SET_GET, { item: c.item }, [O.T.SETTING]).then(rxShow).catch(() => {
+      if (key === 'sql') rxEl.sql.out.textContent = '-';   // an older radio has none outside FM
+    });
   }
   for (const c of S.RX_ALL) if (rxEl[c.key].input) {
     rxEl[c.key].input.oninput = () => { rxHold[c.key] = true; };
@@ -103,7 +105,7 @@
   for (const c of S.RX_ALL) if (rxEl[c.key].input) rxEl[c.key].input.onchange = e => {
     rxHold[c.key] = false; rxLater[c.key] = null;
     if (!control()) { rxRead(c.key); return; }
-    const p = S.rxSet(c.key, +e.target.value);
+    const p = S.rxSet(c.key, +e.target.value, state && state.mode);
     session.request(p.type, p.fields, [O.T.SETTING]).then(rxShow).catch(err => { say(c.name + ': ' + (err.message || err)); rxRead(c.key); });
   };
   // freedv-out: a radio without FreeDV isn't offered it
@@ -111,6 +113,7 @@
   function readRow() {   // the row again whenever STATE's mode moves: the radio may not push it
     if (!session) return;   // a blur as the link drops can land here with no session
     if (rxFor !== session) { rxFor = session; preWas = null; document.getElementById('rx-pre-lab').hidden = true; for (const c of S.RX_ALL) rxRead(c.key); { const at = session; S.goneRead(at, gone => { if (at === session) goneShow(gone); }); } }
+    else if (S.sqlMoved(rowAt, state.mode)) rxRead('sql');
     rowAt = state.mode;
     if (!session.has(O.Cap.SETTINGS)) { modeRow = null; return; }
     session.request(O.T.SET_GET, { item: O.MODE_ROW }, [O.T.SETTING]).then(rowSaid).catch(() => rowSaid(null));
@@ -207,6 +210,12 @@
           + 'which ends the other program\'s transmission too, except in CW.');
       })
       .on('close', ({ why }) => closed(why));
+    transport.quiet = !!opts.quiet;
+    transport.onLooks = t => {   // a radio at home that isn't on this network: up to a minute, and Disconnect ends it
+      ui.connect.hidden = ui.demo.hidden = true;
+      ui.disconnect.hidden = false;
+      if (!opts.quiet) say(t + ' Disconnect stops it.');
+    };
     hush = !!opts.quiet; // a quiet try that fails closes its session without "Disconnected."
     if (!opts.quiet) say('Connecting to the ' + transport.label + '...');
     try {
@@ -295,7 +304,10 @@
   // app-replug: after a dropped link, the page reconnects by itself (R.rejoin) until the radio is back or the user
   // presses Disconnect, Connect or Demo; auto is that wait ({ stopped }) while it runs
   let auto = null;
-  const stopAuto = () => { if (auto) auto.stopped = true; };
+  const stopAuto = () => {
+    if (auto) auto.stopped = true;
+    if (session && session.t.far) session.t.halt();   // a try that runs is waited for (userTakes): over at once
+  };
   let hush = false;
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   let quietOver = false; // it said that there is no point in trying again (a radio at home)
@@ -1159,9 +1171,10 @@
     save('channels-chirp.csv', r.text, 'text/csv'); chErrors(r.lost);
     chSay(r.lost.length ? 'Exported for CHIRP. Its CSV can’t hold everything: what was left out is listed below.' : 'Exported for CHIRP.');
   });
-  ch.backup.addEventListener('click', () => {
-    save('channels-backup.json', window.pmrViews ? window.pmrViews.withSettings(C.backup(chStored, chRadio)) : C.backup(chStored, chRadio), 'application/json'); // settings beside the channels, once read
-    chSay('Saved a backup of the channels the radio holds' + (C.changed(chStored, chWork).length ? '; edits not yet written are not in it.' : '.'));
+  ch.backup.addEventListener('click', async () => {
+    const file = C.backup(chStored, chRadio), w = window.pmrViews ? await window.pmrViews.withSettings(file) : { file, note: '' };
+    save('channels-backup.json', w.file, 'application/json'); // settings beside the channels, once read
+    chSay('Saved a backup of the channels the radio holds' + (C.changed(chStored, chWork).length ? '; edits not yet written are not in it.' : '.') + w.note);
   });
   // for the repeater list import and the world's lists (repeaters-ui.js, world-ui.js): the table, the radio's limits, the confirm step and the write
   window.pmrChannels = { work: () => chWork, info: () => chInfo, pending: () => C.changed(chStored, chWork).length, showPlan, write: chWrite, say: chSay, errors: chErrors };
@@ -1218,8 +1231,8 @@
   // that was already on its way to the radio. all: the radio dropped its text, so there is something to say in any case.
   function cwHalt(all) {
     if (!session || !(cwSender.holds(performance.now()) || (all && cwSender.sending(performance.now())))) return;
-    const n = cwSender.clear();
-    if (session.connected && session.has(O.Cap.TEXT_SEND)) session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' });
+    const bare = cwSender.bare, n = cwSender.clear();   // the radio says it holds nothing: a clear would take an element from the paddle that made the stop
+    if (!bare && session.connected && session.has(O.Cap.TEXT_SEND)) cwSender.cleared(session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }), performance.now());
     cwShowQueue();
     cwSay('The sending was stopped' + (n ? ': ' + n + (n === 1 ? ' word was' : ' words were') + ' not sent.' : '.'));
   }
@@ -1261,7 +1274,8 @@
   txHub.source('cw', () => {   // the one stop: clears the queue, and the radio's too
     if (!session || !session.connected) { cwStop(); return false; }
     const n = cwSender.clear(), cancel = session.has(O.Cap.TEXT_STATE);   // no control needed
-    const sent = !cancel || session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }) >= 0; // the radio drops what it holds too
+    const seq = cancel ? session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }) : -1, sent = !cancel || seq >= 0; // the radio drops what it holds too
+    cwSender.cleared(seq, performance.now());
     cwShowQueue();
     cwSay(!sent ? 'The radio did not take the clear: stop it at the radio.' : cancel ? 'Cleared, and the radio stopped sending.'
       : n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');

@@ -39,5 +39,6 @@ fn every_library_outside_rust_is_known() {
     let outside: Vec<&str> = all.iter().filter(|n| n.ends_with("-sys")).map(|n| n.as_str()).collect();
     assert_eq!(outside, OUTSIDE);
 }
-/// Linux: libudev (systemd's), and Opus, which its crate builds from its own C. The rest are parts of macOS and Windows.
-const OUTSIDE: [&str; 5] = ["core-foundation-sys", "io-kit-sys", "libudev-sys", "opusic-sys", "windows-sys"];
+/// Linux: libudev (systemd's), and Opus, which its crate builds from its own C. js-sys is a part of web browsers:
+/// only a build for one takes it (getrandom's, for the lookup library), never ours. The rest are parts of macOS and Windows.
+const OUTSIDE: [&str; 6] = ["core-foundation-sys", "io-kit-sys", "js-sys", "libudev-sys", "opusic-sys", "windows-sys"];

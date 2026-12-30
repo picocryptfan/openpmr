@@ -6,6 +6,8 @@
 #include <string.h>
 void Pmr171WsprTx_Stop(void);
 int wspr_stops;
+_Bool Pmr171WsprTx_Sending(void);
+_Bool Pmr171WsprTx_Sending(void) { return 0; }
 void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
 #include "uhsdr_board.h"
 #include "oproto.h"
@@ -89,7 +91,15 @@ static void irq_lands(void)
 }
 static int menu_port = -1;                   /* the link port whose setting change is running, -1 the radio's own menu */
 int Pmr171Oproto_MenuPort(void) { return menu_port; }
+static int bc_key = -1;                  /* link-stops: the port whose KEY a screen has now, -1 a hand */
+int Pmr171UiKeys_KeyLink(void) { return bc_key >= 0; }
+int Pmr171Oproto_KeyPort(void) { return bc_key >= 0 ? bc_key : 1; }   /* the last KEY's port stands after it */
+static char bc_note[64];
+void Pmr171UiKeys_Note(const char *s) { snprintf(bc_note, sizeof bc_note, "%s", s); }
 static uint32_t f_lo = 0, f_hi = 0xFFFFFFFFu;  /* a TX range for the policy stub */
+static int lock_on;
+int Pmr171TxPolicy_LockOn(void) { return lock_on; }
+volatile uint32_t pmr171_txpr_trip_count;
 int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)m; return f < f_lo || f > f_hi ? 1 : policy; }
 static uint32_t ku_hz;   /* fix-333-14: split's TX VFO; 0 the dial */
 uint32_t Pmr171UiKeys_KeyUpHz(void) { return ku_hz ? ku_hz : df.tune_new; }
@@ -221,6 +231,7 @@ static void dt_stop(int cause)
     const uint32_t off = tx_off;
     switch (cause) {
     case 0: ctl = 0; break;
+    case 8: Pmr171CwText_LinkGone(1); CHECK(dt_on); Pmr171CwText_LinkGone(0); break;   /* link-stops: another port's end, then its own */
     case 1: ts.digital_mode = DigitalMode_BPSK; break;
     case 2: case 3: ts.txrx_mode = TRX_MODE_RX; break;
     case 4: op_line = 1; break;
@@ -305,7 +316,7 @@ static void dt_tests(void)
     off = tx_off;
     CHECK(dsend(0, 2, OPROTO_TS_CLEAR, "") == 0);
     CHECK(!ts.ptt_req && tx_off == off + 1);
-    for (int c = 0; c < 8; c++) dt_stop(c);
+    for (int c = 0; c < 9; c++) dt_stop(c);
     CHECK(db_unsafe == 0);                  /* every write to the buffer with interrupts off */
 }
 
@@ -1058,6 +1069,38 @@ int main(void)
     Pmr171CwBeacon_Stop();
     CHECK(!Pmr171CwBeacon_Running());
     (void)run_ms(20);
+    /* link-stops: turned on by an app's KEY on the radio's screen, by its setting's message, or by a hand, and its session ending
+     * with a new one in control at once, or its control lost; before its key-up, on the air, and right after a pass's end */
+    for (int who = 0; who < 3; who++) for (int e = 0; e < 3; e++) for (int at = 0; at < 3; at++) {
+        ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; bc_note[0] = 0;
+        if (who == 0) bc_key = 1;
+        if (who == 1) menu_port = 1;
+        CHECK(Pmr171CwBeacon_Start() == NULL);
+        bc_key = menu_port = -1;
+        if (at) {
+            (void)Pmr171CwText_Poll(now_ms, &a);
+            ts.txrx_mode = TRX_MODE_TX;
+            (void)run_ms(3000);
+            if (at == 2) for (int i = 0; i < 400000 && cwt_sending(&snd); i++) { now_ms++; (void)Pmr171CwText_Tick(); }
+            CHECK(Pmr171CwBeacon_Running() && cwt_sending(&snd) == (at == 1));
+        }
+        const uint32_t t0 = tx_on;
+        if (e == 0) Pmr171CwText_LinkGone(1);
+        if (e == 1) Pmr171CwText_LinkGone(0);
+        if (e == 2) ctl = 0;
+        (void)Pmr171CwText_Poll(now_ms, &a);
+        const bool ends = who != 2 && e != 1;
+        CHECK(Pmr171CwBeacon_Running() == !ends && cwt_sending(&snd) == !ends);
+        CHECK(strcmp(bc_note, ends ? "CW beacon off: its app is gone" : "") == 0);
+        if (ends) {
+            ts.txrx_mode = TRX_MODE_RX;
+            CHECK(run_ms(3000) == 0 && tx_on == t0 && !Pmr171CwBeacon_Running());
+        }
+        ctl = 1;
+        Pmr171CwBeacon_Stop();
+        ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+        (void)run_ms(20);
+    }
     /* finding 4: the EXTI's press lands at the first moment interrupts are on: in the beacon's start
      * after its text is queued, in a send's poll before its TX request; neither carries on */
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
@@ -1139,8 +1182,71 @@ static bool st_macro_held(void)
     RadioManagement_Request_TxOn();
     return true;
 }
+/* stop-empties-2: TEXT_STATE's count of stops. Each stop, with text there and with none (a page between two words): the count is
+ * up in the very next pass, and told then to the port the text came from */
+static void sc_ptt(void) { Pmr171Ptt_Press(); }
+static void sc_pttstop(void) { Pmr171CwText_PttStop(); }
+static void sc_clear(void) { CHECK(Pmr171CwText_Send(1, 1, OPROTO_TS_CLEAR, NULL, 0) == 0); }
+static void sc_cat(void) { Pmr171CwText_CatStop(); }
+static void sc_catptt(void) { Pmr171Ptt_LinkPress(); }
+static void sc_trip(void) { pmr171_txpr_trip_count++; }
+static void sc_lock(void) { lock_on = 1; }
+static void sc_txoff(void) { ts.txrx_mode = TRX_MODE_RX; (void)Pmr171CwText_Tick(); }
+static void sc_mode(void) { ts.dmod_mode = DEMOD_USB; }
+static void sc_control(void) { ctl = 0; }
+static void sc_gone(void) { Pmr171CwText_LinkGone(0); }
+static void sc_crypt(void) { crypt = 1; }
+static void test_stop_count(void)
+{
+    static const struct { const char *name; void (*stop)(void); int idle; } l[] = {
+        { "PTT or paddle", sc_ptt, 1 }, { "PTT as a stop", sc_pttstop, 1 }, { "a clear", sc_clear, 1 }, { "CAT's TX off", sc_cat, 1 },
+        { "CAT's PTT", sc_catptt, 1 }, { "a trip, the TX timer", sc_trip, 1 }, { "TX lock", sc_lock, 1 }, { "TX dropped", sc_txoff, 0 },
+        { "the mode", sc_mode, 0 }, { "control taken", sc_control, 0 }, { "the link gone", sc_gone, 0 }, { "Crypt on", sc_crypt, 0 } };
+    struct oproto_msg a, b;
+    for (unsigned i = 0; i < sizeof l / sizeof *l; i++) for (int idle = 0; idle <= l[i].idle; idle++) {
+        const int f0 = fails;
+        CHECK(ct_mode(DEMOD_CW, 0));
+        run_ms(1000);
+        CHECK(Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, (const uint8_t *)(idle ? "E" : "TEST TEST"), idle ? 1 : 9) == 0);
+        run_ms(20);
+        if (ts.ptt_req) { ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX; }
+        run_ms(idle ? 1500 : 700);
+        CHECK(cwt_sending(&snd) == !idle);
+        if (!idle) { int n = 0; while (n++ < 100 && Pmr171CwText_Poll(now_ms, &a) < 0) now_ms += 10; }   /* the last push just now: 500 ms to the next */
+        Pmr171CwText_State(1, &a);
+        CHECK(a.u.text_state.has_stops && a.u.text_state.stops == ct_told);
+        l[i].stop();
+        now_ms += 1;
+        CHECK(Pmr171CwText_Poll(now_ms, &b) == 0 && b.type == OP_TEXT_STATE && b.u.text_state.target == 1 && b.u.text_state.has_stops
+              && b.u.text_state.stops != a.u.text_state.stops && (i == 3 || i == 5 || i == 6 || b.u.text_state.queued == 0));
+        lock_on = 0; ctl = 1; crypt = 0; ts.dmod_mode = DEMOD_CW;
+        if (i == 3 || i == 5 || i == 6) Pmr171Ptt_Press();   /* the TX that goes with the off, a trip or the lock ends the text */
+        ts.txrx_mode = TRX_MODE_RX;
+        run_ms(2000);
+        if (fails != f0) printf("  the count of stops: %s, %s\n", l[i].name, idle ? "nothing there" : "text going");
+    }
+    /* a text's own end is no stop, nor is another port's session going, nor lock going off */
+    Pmr171CwText_State(1, &a);
+    CHECK(Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, (const uint8_t *)"TEST E", 6) == 0);
+    run_ms(20); ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX;
+    Pmr171CwText_LinkGone(1);
+    run_ms(6000);
+    ts.txrx_mode = TRX_MODE_RX; run_ms(1000);
+    Pmr171CwText_State(1, &b);
+    CHECK(!cwt_sending(&snd) && b.u.text_state.stops == a.u.text_state.stops);
+    /* a hand that keys on: one push at once, then two a second at most, and the last count is told */
+    CHECK(Pmr171CwText_Send(0, 1, 0, (const uint8_t *)"E", 1) == 0);
+    int pushes = 0;
+    for (int ms = 0; ms < 3000; ms += 10) { now_ms += 10; if (ms % 60 == 0) Pmr171Ptt_Press(); if (Pmr171CwText_Poll(now_ms, &b) == 0) { CHECK(ms || !pushes); pushes++; } }
+    CHECK(pushes >= 5 && pushes <= 8);
+    run_ms(600); Pmr171CwText_State(1, &b);
+    CHECK(ct_told == b.u.text_state.stops);
+    /* the other targets give no count */
+    Pmr171CwText_State(2, &b); CHECK(!b.u.text_state.has_stops);
+}
 static void test_key_ups(void)
 {
+    test_stop_count();
     ky_steps("typed CW", st_cw, ct_pass);
     ky_steps("typed CW, spaces first", st_spaces, ct_pass);
     ky_steps("the CW beacon", st_beacon, ct_pass);

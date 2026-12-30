@@ -359,6 +359,7 @@
         case T.NOISE_STATE: this.noise = f; this.emit('noise', f); break;
         case T.SCAN_STATE: this.scan = f; this.emit('scan', f); break;   // ctl-scan
         case T.WSPR_STATE: this.wspr = f; this.emit('wspr', f); break;   // wspr-send-3
+        case T.SWEEP: if (f.op === O.SweepOp.STATE) this.sweep = f; this.sweepSeq = fr.seq; this.emit('sweep', f); break;   // sweep-app
         case T.SAT_STATE: this.sat = f; this.emit('sat', f); break;
         case T.TEXT: this.emit('text', f); break;
         case T.AUDIO: this.emit('audio', f); break;
@@ -585,11 +586,12 @@
     async open() {
       const b = this.bridge, data = new b.Channel(), events = new b.Channel();
       data.onmessage = m => { if (!this.closing && this.onData) this.onData(m instanceof ArrayBuffer ? new Uint8Array(m) : Uint8Array.from(m)); };
-      events.onmessage = e => { if (e && e.kind === 'lost') { this.why = e.why; this.lost(e.again === false ? 'home: ' + e.why : 'lost'); } };
+      events.onmessage = e => { if (e && e.kind === 'looks' && !this.closing) { if (this.onLooks) this.onLooks(e.why); }
+        if (e && e.kind === 'lost') { this.why = e.why; this.lost(e.again === false ? 'home: ' + e.why : 'lost'); } };
       this.closing = this.gone = false; this.sent = Promise.resolve();
       // The app says why a line can't be opened and whether trying again makes sense: over, for the page's own tries
-      const no = e => { throw Object.assign(new Error((e && (e.why || e.message)) || String(e)), { over: !!e && e.again === false }); };
-      this.id = this.far ? await b.invoke('home_open', { name: this.port.home, data, events }).catch(no) : await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
+      const no = e => { throw Object.assign(new Error((e && (e.why || e.message)) || String(e)), { over: !!e && e.again === false, closed: this.closing }); };
+      this.id = this.far ? await b.invoke('home_open', { name: this.port.home, byHand: !this.quiet, data, events }).catch(no) : await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
     }
     lost(why) {
       if (this.closing) return;
@@ -604,9 +606,12 @@
         .catch(() => { this.gone = true; this.lost(); });
       return this.sent;
     }
+    // A radio at home that is still being looked for: no more of that.
+    halt() { if (this.far && this.id === undefined) this.bridge.invoke('home_stop', {}).catch(() => {}); }
     async close() {
       const first = !this.closing;
       this.closing = true;
+      if (first) this.halt();
       if (first && this.id !== undefined && !this.gone) { // what was written before the close goes first; a stuck call holds it up 500 ms at most
         let cap; await Promise.race([this.sent, new Promise(r => { cap = setTimeout(r, 500); })]); clearTimeout(cap); this.gone = true;
       }

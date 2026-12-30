@@ -17,7 +17,11 @@ void sws_cfg_default(sws_cfg_t *c, uint32_t lo_hz, uint32_t hi_hz)
     c->settle_ms = SWS_SETTLE_DEFAULT_MS;
     c->dwell_ms = SWS_DWELL_DEFAULT_MS;
     c->live = 0;
-    c->rise_max = 0;
+    c->rise_max = c->rise_most = 0;
+    c->more_w = SWS_MORE_W;
+    c->over_w = SWS_OVER_W;
+    c->rest_w = 0.0f;
+    c->pass_ms = SWS_PASS_MS;
 }
 
 static uint32_t point_hz(const sws_cfg_t *c, uint16_t i)
@@ -128,9 +132,15 @@ uint32_t sws_freq(const sws_t *s, uint16_t i)
     return point_hz(&s->cfg, i);
 }
 
-uint16_t sws_swr_x100(float fwd_w, float rev_w)
+float sws_least_w(float rest_w)
 {
-    if (!(fwd_w >= SWS_MIN_CALC_W)) return SWS_UNREAD;   /* NaN too */
+    const float w = SWS_REST_X * rest_w;
+    return !(w > 0.0f) || w > SWS_MIN_CALC_W ? SWS_MIN_CALC_W : w < SWS_LEAST_W ? SWS_LEAST_W : w;   /* NaN: the most */
+}
+
+uint16_t sws_swr_x100(float fwd_w, float rev_w, float least_w)
+{
+    if (!(fwd_w >= least_w)) return fwd_w < least_w && rev_w >= least_w ? SWS_SWR_INF : SWS_UNREAD;   /* NaN: unread */
     if (!(rev_w > 0.0f)) rev_w = 0.0f;
     const float rho = sqrtf(rev_w / fwd_w);
     if (rho >= 1.0f) return SWS_SWR_INF;
@@ -152,6 +162,28 @@ static void best_update(sws_t *s)
             s->best_idx = i;
         }
     }
+}
+
+_Bool sws_flat(const sws_t *s)
+{
+    const sws_cfg_t *c = &s->cfg;
+    const unsigned n = c->points / 5u;
+    if (sws_running(s) || s->sweeps == 0u || c->live || n == 0u || !(c->rest_w > 0.0f) || !(s->fwd_min >= SWS_REST_X * c->rest_w)
+        || (uint64_t)(c->hi_hz - c->lo_hz) * SWS_FLAT_WIDTH < c->lo_hz)
+        return 0;
+    uint32_t lo = 0, hi = 0;
+    for (unsigned g = 0; g < 5u; g++)
+    {
+        uint32_t sum = 0;
+        for (unsigned i = g * n; i < (g + 1u) * n; i++)
+        {
+            if (s->swr[i] < SWS_FLAT_SWR || s->swr[i] == SWS_SWR_INF) return 0;   /* unread is 0 */
+            sum += s->swr[i];
+        }
+        if (g == 0u || sum < lo) lo = sum;
+        if (sum > hi) hi = sum;
+    }
+    return (uint64_t)(hi - lo) * 100u <= (uint64_t)lo * SWS_FLAT_PCT;
 }
 
 sws_err_t sws_start(sws_t *s, const sws_cfg_t *c, const sws_port_t *port)
@@ -188,6 +220,29 @@ void sws_halt(sws_t *s)
     if (sws_running(s)) stop(s, SWS_STOP_KEY, &o);
 }
 
+static void dwell_clear(sws_t *s)
+{
+    s->fwd_sum = s->rev_sum = s->most_w = 0.0f;
+    s->n_read = 0;
+}
+
+/* This point again at the step s->rise is now: settled and averaged afresh. */
+static void again(sws_t *s, sws_out_t *o)
+{
+    o->rise = s->rise;
+    o->changed = 1;
+    dwell_clear(s);
+    s->phase = PH_SETTLE;
+    s->phase_ms = 0;
+}
+
+/* sweep-low: one step more at the first point: by the table up to rise_max, then by the meters alone, up to rise_most */
+static _Bool may_rise(const sws_t *s)
+{
+    if (s->fell) return 0;
+    return s->rise < s->cfg.rise_max || (s->rise < s->cfg.rise_most && s->seen && s->most_w < s->cfg.more_w);   /* NaN: no */
+}
+
 /* Ask the policy for point idx; tune it when allowed.  0: stopped. */
 static int tune(sws_t *s, sws_out_t *o)
 {
@@ -201,8 +256,7 @@ static int tune(sws_t *s, sws_out_t *o)
     }
     o->freq_hz = hz;
     s->phase_ms = 0;
-    s->fwd_sum = s->rev_sum = 0.0f;
-    s->n_read = 0;
+    dwell_clear(s);
     s->off_ticks = 0;
     s->dwell_ticks = 0;
     return 1;
@@ -260,6 +314,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     {
         const uint32_t short_s = txpr_tot_short_s(in->tot_s);   /* tx-timer-long: never over 60 s */
         if (s->keyed_ms >= (short_s ? short_s : SWS_KEY_CAP_S) * 1000u) { stop(s, SWS_STOP_TOT, o); return; }
+        if (!s->cfg.live && s->keyed_ms >= s->cfg.pass_ms) { stop(s, SWS_STOP_LONG, o); return; }
         if (!in->keyed) { stop(s, SWS_STOP_UNKEYED, o); return; }
         if (!in->power_is_lowest) { stop(s, SWS_STOP_POWER, o); return; }
     }
@@ -295,8 +350,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     case PH_DWELL:
         if (!on_point(s, in))   /* moved off: drop the dwell, settle and restart again once back */
         {
-            s->fwd_sum = s->rev_sum = 0.0f;
-            s->n_read = 0;
+            dwell_clear(s);
             s->phase = PH_LAND;
             (void)wait_land(s, o);
             return;
@@ -305,6 +359,8 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
         {
             s->fwd_sum += in->fwd_w;
             s->rev_sum += in->rev_w;
+            s->most_w = s->most_w >= in->most_w ? s->most_w : in->most_w;
+            s->seen = in->seen;
             s->n_read++;
         }
         s->phase_ms += in->dt_ms;
@@ -316,20 +372,29 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
             return;
         }
         /* sweep-power: too little forward power for an SWR: this point again a step up, settled and averaged afresh. A
-         * reading that failed (NaN) isn't a low one */
-        const float fwd = s->fwd_sum / s->n_read;
-        if (fwd < SWS_MIN_CALC_W && s->rise < s->cfg.rise_max && !in->no_rise)
+         * reading that failed (NaN) isn't a low one. sweep-fix: at the first point only, then the power stays */
+        const float fwd = s->fwd_sum / s->n_read, rev = s->rev_sum / s->n_read;
+        /* sweep-low: too much forward or reflected, at any point: this point again a step down, which stays; far too much
+         * (a load that came good after the climb): half the steps past the table's at once, not one in 90 ms */
+        if (s->rise != 0u && s->most_w > s->cfg.over_w)
         {
-            o->rise = ++s->rise;
-            o->changed = 1;
-            s->fwd_sum = s->rev_sum = 0.0f;
-            s->n_read = 0;
-            s->phase = PH_SETTLE;
-            s->phase_ms = 0;
+            if (s->most_w > SWS_FAR_X * s->cfg.over_w && s->rise > s->cfg.rise_max)
+                s->rise = (uint8_t)((s->rise + s->cfg.rise_max) / 2u);
+            else
+                s->rise--;
+            s->fell = 1;
+            again(s, o);
+            return;
+        }
+        if (s->idx == 0u && s->sweeps == 0u && fwd < SWS_MIN_CALC_W && !(rev >= SWS_MIN_CALC_W) && may_rise(s) && !in->no_rise)
+        {
+            s->rise++;
+            again(s, o);
             return;
         }
         if (s->phase_ms < s->cfg.dwell_ms) return;
-        s->swr[s->idx] = sws_swr_x100(s->fwd_sum / s->n_read, s->rev_sum / s->n_read);
+        s->swr[s->idx] = sws_swr_x100(fwd, rev, sws_least_w(s->cfg.rest_w));
+        if (s->idx == 0u || !(fwd >= s->fwd_min)) s->fwd_min = fwd;
         o->changed = 1;
         if (++s->idx >= s->cfg.points)
         {
@@ -378,6 +443,7 @@ const char *sws_stop_text(sws_stop_t r)
         "", "Sweep done", "Stopped", "Stopped by PTT", "Protection",
         "TX refused", "TOT", "Power changed", "TX dropped",
         "Retune failed", "No meter reading", "SWR over 10", "Split turned on",
+        "Took too long",
     };
     return (unsigned)r < SWS_STOP_COUNT ? t[r] : "?";
 }

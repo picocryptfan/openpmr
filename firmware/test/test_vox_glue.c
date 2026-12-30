@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 #ifndef PMR171_RX_ONLY
+static void Pmr171Keyer_LinkStop(void) { }   /* its own tests: test_keyer_glue.c, test_pttend.c */
 static void Pmr171WsprTx_Stop(void) { }   /* its own tests: test_pttstop_glue.c, test_pttend.c */
 #endif
 volatile unsigned char pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
@@ -33,6 +34,7 @@ static struct op_port port, *P = &port, *set_port;
 static void work_note(uint8_t type) { (void)type; }
 static int put_off;
 static void link_busy(struct oproto_link *l, uint8_t seq, const struct oproto_msg *m) { (void)l; (void)seq; (void)m; put_off++; }
+static void link_key_stop(const struct oproto_msg *m) { (void)m; }   /* link-stops: test_linkkeys_glue.c */
 #include OPON_SRC
 #include "settings.h"
 #endif

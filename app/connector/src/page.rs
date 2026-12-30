@@ -56,9 +56,9 @@ fn near_rule(ty: u8, p: &[u8]) -> bool {
         _ => !KEYS.contains(&ty) && !UPDATES.contains(&ty),
     }
 }
-/// Starts something that goes on sending by itself.
+/// Starts something that goes on sending by itself (2 of SWEEP only asks for the curve).
 fn begins(ty: u8, p: &[u8]) -> bool {
-    matches!(ty, t::FT8_SEND | t::JS8_SEND | t::SSTV_SEND | t::WSPR_CTL | t::TEXT_SEND | t::TUNER_CTL) && !is_stop(ty, p)
+    matches!(ty, t::FT8_SEND | t::JS8_SEND | t::SSTV_SEND | t::WSPR_CTL | t::TEXT_SEND | t::TUNER_CTL | t::SWEEP) && !is_stop(ty, p) && (ty, p) != (t::SWEEP, &[2])
 }
 /// A change that can move the radio, so that Dashboard takes the move for the page's: STATE_SET, KEY, CHAN_SET (the channel in
 /// use), FT8_CTL, JS8_CTL, VFO_CTL, SCAN_CTL, SAT_CTL and the rows (Mode among them).

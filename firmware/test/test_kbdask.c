@@ -28,7 +28,7 @@ static void __disable_irq(void) {}
 /* ---- pmr171_usbkbd_glue.c, whole but its includes and its TX part ---- */
 enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_CW };
-static struct { uint8_t txrx_mode, dmod_mode; bool ptt_req; } ts;
+static struct { uint8_t menu_mode; uint8_t txrx_mode, dmod_mode; bool ptt_req; } ts;
 typedef struct { uint8_t lshift, lalt, ralt, keys[6]; } HID_KEYBD_Info_TypeDef;
 enum { HID_UNKNOWN, HID_KEYBOARD };
 static HID_KEYBD_Info_TypeDef kb;
@@ -352,6 +352,41 @@ static void covered(void)
     }
 }
 
+/* link-stops: the app's turn of the knob is the app's on a screen too, and what the app has queued can be taken back */
+static int32_t link_turn, km_link_steps;
+static int32_t lt_take(void) { const int32_t t = link_turn; link_turn = 0; return t; }
+static bool take_turn(int32_t d) { push(UK_TURN, 0, (int)d); return true; }
+static struct { uint32_t lt_turns, lt_steps, drop_update, drop_cancel, drop_chan, drop_take, take_why, to_dial; } lkd;
+#define pmr171_linkdiag lkd
+#define Pmr171Oproto_LinkTurn lt_take
+#define Pmr171UiKeys_TakeTurn take_turn
+#define Pmr171ChanUi_Turn(s) ((void)(s))
+#define Pmr171UiKeys_Covers() 0
+#include KA_FORGET
+static void taken_back(void)
+{
+    start(); zero();
+    link_turn = 2; turn_pass(0); queue_poll();
+    CHECK(got_n == 1 && got_link == 1, "the app's turn: %d given, %d as an app's", got_n, got_link);
+    zero(); turn_pass(1); queue_poll();
+    CHECK(got_n == 1 && got_link == 0, "a hand's turn after it: %d given, %d as an app's", got_n, got_link);
+    zero(); push(UK_MENU, 0, 0); link_turn = 1; turn_pass(0);
+    Pmr171UiKeys_FromLink(true); push(UK_ENC, 0, 0); Pmr171UiKeys_FromLink(false); push(UK_LR, 0, 1);
+    Pmr171Keys_LinkForget();
+    queue_poll();
+    CHECK(got_n == 2 && got_link == 0 && got_k == UK_LR, "taken back: a hand's two are given, %d, %d as an app's", got_n, got_link);
+    /* no link in control: link_keys_poll forgets every pass, and the radio's own key still gives its press */
+    start(); zero(); front = 1ul << KEY_BAND;
+    for (int i = 0; i < 20; i++) { if (i == 12) front = 0; pass(10); Pmr171Keys_LinkForget(); }
+    CHECK(got_n == 1 && got_link == 0, "a hand's key with no link in control: %d given", got_n);
+    /* the knob's key as the app holds it, taken back in the scan */
+    km_state.stable = km_state.last_raw = 1ul << KEY_BAND; km_state.panel = 0; km_state.active = KEY_BAND;
+    km_link_scan = PMR171_LINK_BUSY;
+    Pmr171Keys_LinkForget();
+    CHECK(km_state.active == KEYS_NONE && km_state.stable == 0u && km_link_scan == 0u, "and none is left in the scan");
+    start();
+}
+
 /* 6a of review-tx-mends: a screen can tell an app's key from the radio's own (a WSPR beacon an app's key starts ends with the app) */
 static void apps_key(void)
 {
@@ -369,6 +404,7 @@ int main(void)
     keys_init(&km_state); keys_held_init(&km_held);
     now_ms = km_last_tick = 1000;
     questions();
+    taken_back();
     board();
     notice();
     whose();

@@ -156,7 +156,7 @@ impl Con {
             let steps = tx.clone();
             let end = Writer {
                 job, image, fresh, dir: &dir, flags: &flags, known: known::KNOWN, times: Default::default(), open: Box::new(open),
-                say: Box::new(move |s| drop(steps.send(Ev::Step(s)))),
+                say: Box::new(move |s| drop(steps.send(Ev::Firm(s)))),
             }.run();
             drop(held);
             let _ = tx.send(Ev::Wrote(end));

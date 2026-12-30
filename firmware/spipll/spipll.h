@@ -54,4 +54,12 @@ uint32_t spipll_r1(unsigned g, unsigned path_code);
  * with gain setting g. Outside every range: SPIPLL_REFUSED and out->n = 0. */
 spipll_result_t spipll_tune(const spipll_plan_t *p, uint32_t hz, unsigned g, spipll_words_t *out);
 
+/* The same with the LO by hz higher: the range, and with it the path, stays that of hz. */
+spipll_result_t spipll_tune_by(const spipll_plan_t *p, uint32_t hz, int32_t by, unsigned g, spipll_words_t *out);
+
+/* A frequency correction in 0.1 ppm, held to +-SPIPLL_USER_MAX, as Hz at hz. 20 ppm is far past any crystal that still
+ * works, and at 450 MHz it is 9 kHz: never another channel's worth. */
+#define SPIPLL_USER_MAX 200
+int32_t spipll_user_hz(uint32_t hz, int32_t tenths);
+
 #endif

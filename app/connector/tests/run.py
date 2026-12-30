@@ -270,6 +270,8 @@ def line_works(a):
         c.ask(type="want", list=["meter", {"stream": "spectrum", "points": 200, "per_second": 10}, "heard", "supply"])
         for kind in ("meter", "spectrum", "heard", "supply"):
             r.ok(bool(c.wait(lambda m, k=kind: m["type"] == k)), f"{kind} comes over the line")
+        first = [m["hz"] for _, m in list(c.got) if m["type"] == "state"][:3]
+        r.ok(bool(first) and all(first), f"no state before the radio has said where it is: {first}")
         t0 = time.monotonic()
         time.sleep(4)
         rows = sum(1 for at, m in list(c.got) if m["type"] == "spectrum" and at > t0)
@@ -340,7 +342,10 @@ def line_breaks(a):
         took = time.monotonic() - t0
         r.ok(bool(gone) and 12 < took < 19, f"stalled: the far end knows after {took:.1f} s: {gone and gone['why']}")
         r.ok(c.wait(lambda m: m.get("id") == late)["type"] == "refused", "the tune on its way was refused")
-        r.ok(c.state()["hz"] == 0 and c.state()["sending"] is False, "the state has hz 0")
+        with c.cond:
+            got = [m for _, m in c.got]
+        got = [m for m in got[got.index(gone):] if m["type"] == "state"] if gone else ["no word of it"]
+        r.ok(not got and c.state()["sending"] is False, f"no state without a radio, as it sent nothing: {got}")
         r.ok("no radio" in c.ask(type="tune", hz=7_030_000)["why"].lower(), "a tune without a line is refused")
         r.road.stalled = False
         r.road.cut()
@@ -387,7 +392,10 @@ class Pings:
 
 
 def after_a_break(r, c, t0, what, why, seconds=25):
-    """What Dashboard is told when a radio that sends goes away: the first word is no radio and why, then a state that doesn't send."""
+    """What Dashboard is told when a radio that sends goes away: the first word is no radio and why, then one state, with where it
+    was, that doesn't send."""
+    with c.cond:
+        was = next((m for at, m in reversed(c.got) if m["type"] == "state" and m["sending"]), {})
     gone = c.radio(False, seconds, t0)
     c.wait(lambda m: m["type"] == "state" and not m["sending"], 2, t0)
     time.sleep(0.5)
@@ -396,7 +404,17 @@ def after_a_break(r, c, t0, what, why, seconds=25):
     first = next((i for i, m in enumerate(got) if m["type"] == "radio"), len(got))
     r.ok(bool(gone) and got[first] is gone and gone["name"] is None and gone["why"] in why, f"{what}: no radio, and why: {gone and gone['why']}")
     states = [m for m in got[first:] if m["type"] == "state"]
-    r.ok(bool(states) and states[0]["sending"] is False and not any(m["sending"] for m in states), f"{what}: the first state after it says sending false, and none says true")
+    r.ok([(m["hz"], m["mode"], m["sending"], m.get("ended")) for m in states] == [(was.get("hz"), was.get("mode"), False, "radio")], f"{what}: one state after it, where it was, sending false, ended radio: {states}")
+
+
+def after_a_quiet_break(r, c, t0, what, seconds=25):
+    """The same for a radio that sends nothing: no state at all, the radio message says it."""
+    gone = c.radio(False, seconds, t0)
+    time.sleep(0.5)
+    with c.cond:
+        got = [m for at, m in c.got if at >= t0 and m["type"] == "state"]
+    r.ok(bool(gone) and gone["name"] is None and bool(gone["why"]) and not got, f"{what}: no radio and why, and no state: {got}")
+    return gone
 
 
 # Dashboard ends a connector that leaves a ping without an answer for 10 s, or for 2 s while its last state says sending
@@ -456,7 +474,7 @@ def line_ends(a):
             c = r.paired()
             t0 = time.monotonic()
             r.home.do(order)
-            gone = c.radio(False, 5, t0)
+            gone = after_a_quiet_break(r, c, t0, order, 5)
             r.ok(bool(gone) and word in gone["why"], f"the far end hears: {gone and gone['why']}")
             r.ok(bool(c.wait(lambda m: m["type"] == "note" and word in m["text"], 2)) and c.p.wait(5) == 0, "a note, and it ends with 0: no new session by itself")
             if order != "off":
@@ -470,7 +488,7 @@ def home_closes(a):
         c = r.paired()
         t0 = time.monotonic()
         r.home.do("close")
-        gone = c.radio(False, 5, t0)
+        gone = after_a_quiet_break(r, c, t0, "closed at home", 5)
         r.ok(bool(gone) and "closed" in gone["why"], f"the far end hears: {gone and gone['why']}")
         time.sleep(4)
         r.ok(c.p.poll() is None, "it goes on by itself")
@@ -483,6 +501,11 @@ def home_closes(a):
         gone = c.radio(False, 20, t0)
         time.sleep(1)
         r.ok(bool(gone) and c.p.poll() is None, f"gone without a word: {gone and gone['why']} It tries on.")
+
+
+def looks_away(a):
+    """With the line from away switched on, a home that isn't at its address is looked for from away, and that is the first word."""
+    return subprocess.run([a.connector, "--internet"], capture_output=True, text=True).stdout.strip() != "[]"
 
 
 def codes(a):
@@ -508,10 +531,10 @@ def codes(a):
         t0 = time.monotonic()
         gone = c.radio(False)
         time.sleep(4)
-        r.ok("doesn't let other devices in" in gone["why"] and c.p.poll() is None, "refused at the door: said, and tried again")
+        r.ok(("Looking for the computer at home from away" if looks_away(a) else "doesn't let other devices in") in gone["why"] and c.p.poll() is None, "refused at the door: said, and tried again")
         c.end()
         c = r.talk("", address="no-such-computer.invalid")
-        r.ok("was found" in c.radio(False)["why"] and c.p.poll() is None, "a name nobody knows: said, and tried again")
+        r.ok(("Looking for the computer at home from away" if looks_away(a) else "was found") in c.radio(False)["why"] and c.p.poll() is None, "a name nobody knows: said, and tried again")
         r.ok(c.end() == 0 and port and t0, "bye in between ends it")
 
 

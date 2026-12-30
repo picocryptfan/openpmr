@@ -79,7 +79,12 @@ typedef struct {
     uint16_t key_strobe;             /* relay-follow: that row's key_strobe; 0 until a row is given */
     uint8_t check_bad;               /* relay-follow-2: expander_relay_check's mismatches in a row (up to 255);
                                       * 0 from expander_start and after a check that matched */
+    uint8_t front_off;               /* 1 from expander_start_front_off until expander_front_on */
 } expander_t;
+
+/* The front end's bits: expander 0 bit 14 and expander 2 bits 11-13. The stock starts with all four at the other
+ * level (low; 0 0 1) and sets their receive level once, after its first tune. */
+extern const uint16_t expander_front[EXPANDER_COUNT];
 
 /* Broadcast FM audio (docs/reports/radio-trace.md § 2): expander 5 bits 9 and 13,
  * TX-side, select the FM chip as the audio source. They may move off their receive
@@ -96,6 +101,11 @@ uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus);
 /* The same; wait_ms is kept for the callers and unused since fix-26-6: the tuner relay start-up is
  * expander_relay_startup, once the board's model and variant are known. */
 uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_ms)(unsigned ms));
+/* The radio's start: as expander_start, with the front end's bits off. */
+uint8_t expander_start_front_off(expander_t *ex, const softi2c_bus_t *bus);
+/* The front end on, once: after the first receive tune. A failed write leaves front_off set, so the next tune tries
+ * again; nothing while broadcast FM holds the audio route. */
+void expander_front_on(expander_t *ex);
 /* fix-26-5 (#26 review, M3): the tuner relay groups' wiring, by model and board variant (variant 0: any), as the
  * tuner's layouts[]: each group's 4 code bits on row 6 (shift), its strobe on row 5 (low to latch), its select on
  * row 6; sel_drop: the select goes low after the strobe falls and the strobe is left low (the stock's group 1,

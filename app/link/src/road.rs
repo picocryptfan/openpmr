@@ -3,8 +3,9 @@
 //! (connector.rs) are clients of the hub on either, so they don't care which it is. The hub's PING every 2 s keeps a
 //! line alive, and its answer shows that the other end is there. What a device may do is decided at home, never here.
 use crate::hub::{guests, t, Hub, Level, HEADER, PING_EVERY, STREAM_AUDIO};
+use crate::far;
 use crate::near;
-use crate::remote::{hex, lan, sha256, write_private, Own, Remote, IDLE, PORT};
+use crate::remote::{Answer, hex, lan, sha256, write_private, Own, Remote, IDLE, NO_AWAY, PORT};
 use crate::sound::{Player, MARK};
 use serde::{Deserialize, Serialize};
 use std::io::{ErrorKind, Read, Write};
@@ -17,7 +18,7 @@ use std::time::{Duration, Instant};
 
 const HOMES: &str = "remote-homes.json";
 /// How long a computer may take to answer at one address.
-const KNOCK: Duration = Duration::from_secs(4);
+pub(crate) const KNOCK: Duration = Duration::from_secs(4);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -37,6 +38,12 @@ pub struct Road {
     /// What plays the radio's sound from the line; none on a cable, where the radio's frames come by themselves.
     #[allow(dead_code)] // the connector's
     pub sound: Option<Arc<Player>>,
+    /// It is the direct line from away (reach.rs).
+    #[allow(dead_code)] // the connector's
+    pub away: bool,
+    /// The line's own thread is through, its last frames and its last word with it.
+    #[allow(dead_code)] // the connector's
+    pub done: Arc<AtomicBool>,
 }
 
 fn thread(name: &str, f: impl FnOnce() + Send + 'static) -> Result<(), String> {
@@ -92,7 +99,7 @@ pub fn cable(path: &str, baud: u32, dtr: bool, rts: bool) -> Result<Road, String
     let end = Arc::new(Mutex::new(None));
     read_port(&hub, reader, &stop, &end)?;
     ticks(&hub, &stop)?;
-    Ok(Road { hub, end, sound: None })
+    Ok(Road { hub, end, sound: None, away: false, done: Arc::new(AtomicBool::new(true)) })
 }
 
 fn read_port(hub: &Arc<Hub>, reader: impl Read + Send + 'static, stop: &Arc<AtomicBool>, end: &Arc<Mutex<Option<Fault>>>) -> Result<(), String> {
@@ -130,38 +137,67 @@ fn places(address: &str) -> Result<Vec<SocketAddr>, Fault> {
     }
 }
 
-/// TCP to the first place that answers. The home app takes connections from private networks only, so nothing is sent
-/// to an address outside them.
-fn knock(address: &str) -> Result<TcpStream, Fault> {
+/// The home app takes connections from private networks only, so nothing is sent to an address outside them.
+fn private(address: &str) -> Result<Vec<SocketAddr>, Fault> {
     let near: Vec<SocketAddr> = places(address)?.into_iter().filter(|a| lan(a.ip())).collect();
     if near.is_empty() {
-        return Err(never("That address is on the open internet. Use the home network's own, or that of a private network between your devices."));
+        return Err(never(OPEN));
     }
+    Ok(near)
+}
+fn silent(e: std::io::Error) -> Fault {
+    later(match e.kind() {
+        ErrorKind::ConnectionRefused => "The computer at home is there, but its OpenPMR app doesn't let other devices in. Is the app open, and its switch on?",
+        ErrorKind::TimedOut => "The computer at home did not answer in time. Is it on, and is this computer on the same network?",
+        _ => "The computer at home can't be reached. Is this computer on the same network?",
+    })
+}
+/// TCP to the first place that answers.
+fn knock(address: &str) -> Result<TcpStream, Fault> {
     let mut last = later("The computer at home did not answer.");
-    for a in near {
+    for a in private(address)? {
         match TcpStream::connect_timeout(&a, KNOCK) {
             Ok(t) => return Ok(t),
-            Err(e) if e.kind() == ErrorKind::ConnectionRefused => {
-                last = later("The computer at home is there, but its OpenPMR app doesn't let other devices in. Is the app open, and its switch on?");
-            }
-            Err(e) if e.kind() == ErrorKind::TimedOut => last = later("The computer at home did not answer in time. Is it on, and is this computer on the same network?"),
-            Err(_) => last = later("The computer at home can't be reached. Is this computer on the same network?"),
+            Err(e) => last = silent(e),
         }
     }
     Err(last)
 }
+/// The first computer at `address` that shows `pin`: another one that answers there is passed by. The fault is one that
+/// another try may mend, if any of them is.
+pub(crate) fn at_home(address: &str, pin: &str, own: &Own, dial: &dyn Fn(&SocketAddr) -> std::io::Result<TcpStream>) -> Result<Remote, Fault> {
+    first_of(private(address)?, pin, own, dial)
+}
+pub(crate) fn first_of(l: Vec<SocketAddr>, pin: &str, own: &Own, dial: &dyn Fn(&SocketAddr) -> std::io::Result<TcpStream>) -> Result<Remote, Fault> {
+    let mut why: Option<Fault> = None;
+    for a in l {
+        match dial(&a).map_err(silent).and_then(|t| Remote::over(t, Some(pin), own).map_err(after_knock)) {
+            Ok(r) => return Ok(r),
+            Err(f) if f.again || why.is_none() => why = Some(f),
+            Err(_) => {}
+        }
+    }
+    Err(why.unwrap_or_else(|| later("The computer at home did not answer.")))
+}
 
 /// An error in TLS or after it, in words.
-fn after_knock(e: String) -> Fault {
+pub(crate) fn after_knock(e: String) -> Fault {
     if e.contains("pin mismatch") {
-        never("Another computer answers at that address than the one this device was paired with. Pair again if it is yours.")
+        never(ANOTHER)
     } else if e.contains("fatal alert") {
-        never(UNKNOWN)
+        never(if e.starts_with(crate::remote::SHOWN) { UNKNOWN } else { STRANGER })
     } else {
         later("The line broke while connecting.")
     }
 }
-const UNKNOWN: &str = "The computer at home doesn't know this device, or has removed it. Pair it at home, with a new code.";
+const ANOTHER: &str = "Another computer answers at that address than the one this device was paired with. Pair again if it is yours.";
+/// It broke off before it had shown who it is.
+const STRANGER: &str = "The computer that answers at that address refuses the connection and doesn't show that it is yours. Is the address right?";
+const OPEN: &str = "That address is on the open internet. Use the home network's own, or that of a private network between your devices.";
+/// Whether it only says who is at home's address here. On another network that is somebody else, or a name leads elsewhere.
+pub(crate) fn elsewhere(f: &Fault) -> bool { [ANOTHER, STRANGER, OPEN].contains(&f.why.as_str()) }
+/// Said by the computer with the right pin alone.
+pub(crate) const UNKNOWN: &str = "The computer at home doesn't know this device, or has removed it. Pair it at home, with a new code.";
 
 /// The home end's last word (`remote::Answer::why`).
 pub fn last_word(why: &str) -> Fault {
@@ -170,6 +206,7 @@ pub fn last_word(why: &str) -> Fault {
         "removed" => never(UNKNOWN),
         "off" => never("Sharing the radio was turned off at the computer at home."),
         "closing" => later("The app on the computer at home was closed."),
+        "tick" => later("This device may now connect from away as well. The line begins again by itself."),
         "again" => never("This device connected a second time, and the newer connection has the line."),
         "not saved" => never("The computer at home could not save the pairing. Is its disk full?"),
         "no radio" => later("The computer at home has no radio connected."),
@@ -183,8 +220,9 @@ pub const BROKE: &str = "The line to the other computer broke.";
 const STALLED: &str = "The computer at home stopped answering.";
 
 /// Pairs this device by the code on the home computer's screen, on the home network only: the computer's pin, and what this
-/// device may do.
-pub fn pair(address: &str, code: &str, me: &str, own: &Own) -> Result<(String, Level), Fault> {
+/// device may do. `dir`: where the secret for the line from away is kept, if the home hands one. The last: that one of the
+/// two ends could not keep it, in words; without it the pairing stands, and only the line from away isn't there.
+pub fn pair(address: &str, code: &str, me: &str, own: &Own, dir: &Path) -> Result<(String, Level, Option<&'static str>), Fault> {
     let digits: String = code.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
     if digits.len() != 8 || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return Err(never("The code has 8 digits. The app on the computer at home shows it."));
@@ -195,10 +233,16 @@ pub fn pair(address: &str, code: &str, me: &str, own: &Own) -> Result<(String, L
         return Err(never(near::APART));
     }
     let mut r = Remote::over(tcp, None, own).map_err(|e| if e.contains("fatal alert") { never(wrong) } else { after_knock(e) })?;
-    match r.pair(&digits, me) {
+    let mut kept = true;
+    let mut keep = |pin: &str, a: &Answer| {
+        kept = far::allowed().map_or(true, |ok| far::book::keep(&ok, dir, pin, a.far.clone()).is_ok() || a.far.is_none());
+        kept
+    };
+    match r.pair_and(&digits, me, &mut keep) {
         Ok((pin, a)) => {
             r.close();
-            Ok((pin, a.level.unwrap_or(Level::Listen)))
+            let note = if !kept { Some(NOT_KEPT_HERE) } else { (a.why == NO_AWAY && far::allowed().is_some()).then_some(NOT_KEPT_AT_HOME) };
+            Ok((pin, a.level.unwrap_or(Level::Listen), note))
         }
         // The home end closes without a reason after a wrong code, so that nobody can learn from it.
         Err(e) if e == "wait" || e == "not saved" => Err(Fault { again: false, ..last_word(&e) }),
@@ -206,15 +250,24 @@ pub fn pair(address: &str, code: &str, me: &str, own: &Own) -> Result<(String, L
     }
 }
 
+pub const NOT_KEPT_HERE: &str = "Paired, for the home network only: this device could not save what it needs to connect from away. Is its disk full? Make room, then pair it again at home.";
+pub const NOT_KEPT_AT_HOME: &str = "Paired, for the home network only: the computer at home could not save what this device needs to connect from away. Is its disk full? Make room there, then pair again at home.";
+
 /// A line to the computer at home, which must show `pin`, with a hub at this end.
 pub fn line(address: &str, pin: &str, own: &Own) -> Result<Road, Fault> { line_idle(address, pin, own, IDLE) }
 
 pub fn line_idle(address: &str, pin: &str, own: &Own, idle: Duration) -> Result<Road, Fault> {
-    let mut r = Remote::over(knock(address)?, Some(pin), own).map_err(after_knock)?;
+    let mut r = at_home(address, pin, own, &|a| TcpStream::connect_timeout(a, KNOCK))?;
     let a = r.hello().map_err(after_knock)?;
     if !a.ok {
         return Err(last_word(&a.why));
     }
+    carried(r, None, idle)
+}
+
+/// The hub on a line past its hello. `away`: the direct line under it, let go after the link inside has said its last word.
+pub(crate) fn carried(mut r: Remote, away: Option<far::device::Line>, idle: Duration) -> Result<Road, Fault> {
+    let (is_away, done) = (away.is_some(), Arc::new(AtomicBool::new(false)));
     let (tx, rx) = channel::<Vec<u8>>();
     let hub = Hub::new(Box::new(move |b: &[u8]| tx.send(b.to_vec()).is_ok()), Arc::new(Instant::now), Box::new(guests));
     hub.set_far();
@@ -223,7 +276,7 @@ pub fn line_idle(address: &str, pin: &str, own: &Own, idle: Duration) -> Result<
     hub.set_closer(Box::new(move || s.store(true, Ordering::Relaxed)));
     let end = Arc::new(Mutex::new(None));
     let player = Player::start(&hub).map_err(later)?;
-    let (h, s, e, p) = (hub.clone(), stop.clone(), end.clone(), player.clone());
+    let (h, s, e, p, d) = (hub.clone(), stop.clone(), end.clone(), player.clone(), done.clone());
     thread("line", move || {
         let why = carry(&mut r, &rx, &h, &p, &s, idle);
         p.close();
@@ -233,10 +286,14 @@ pub fn line_idle(address: &str, pin: &str, own: &Own, idle: Duration) -> Result<
             h.lost(f.why);
         }
         r.close();
+        if let Some(l) = away {
+            l.over();
+        }
+        d.store(true, Ordering::Relaxed);
     })
     .map_err(later)?;
     ticks(&hub, &stop).map_err(later)?;
-    Ok(Road { hub, end, sound: Some(player) })
+    Ok(Road { hub, end, sound: Some(player), away: is_away, done })
 }
 
 /// Frames both ways until the hub closes (None) or the line does. The hub writes one whole frame a time, and each goes
@@ -326,6 +383,16 @@ pub fn forget_home(dir: &Path, name: &str) -> Result<(), String> {
     save_homes(dir, &l)
 }
 fn save_homes(dir: &Path, l: &[Home]) -> Result<(), String> {
+    if far::allowed().is_some() {
+        // a home that is forgotten takes its secret with it
+        let r = far::book::Book::load(dir, far::book::HOMES).and_then(|mut b| {
+            let had = b.pairs().len();
+            b.only(|k| l.iter().any(|h| h.pin == k)).map(|_| b.pairs().len() < had)
+        });
+        if r.map_err(|e| e.to_string())? {
+            far::tries::clear(dir); // it says when that home was called
+        }
+    }
     serde_json::to_vec_pretty(l).map_err(|e| e.to_string()).and_then(|b| write_private(&dir.join(HOMES), &b).map_err(|e| format!("{HOMES}: {e}")))
 }
 

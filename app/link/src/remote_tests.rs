@@ -444,7 +444,7 @@ fn the_key_and_records_survive_a_restart_for_their_owner_only() {
 #[test]
 fn every_type_is_refused_but_the_list() {
     assert!(!REMOTE_MAY_SEND, "sending from a paired device is the owner's word to give (docs/reports/remote-link.md)");
-    const LISTENS: &[&str] = &["HELLO", "BYE", "PING", "PONG", "STATE_GET", "MEM_GET", "CHAN_INFO_GET", "CHAN_READ", "SUBSCRIBE", "SET_GET", "CONTROL", "PTT"]; // PTT off alone: the test after this one
+    const LISTENS: &[&str] = &["HELLO", "BYE", "PING", "PONG", "STATE_GET", "MEM_GET", "CHAN_INFO_GET", "CHAN_READ", "SUBSCRIBE", "SET_GET", "CONTROL", "PTT", "SWEEP"]; // PTT off alone, the SWR sweep's stop and its curve alone: the tests after this one
     const TUNES: &[&str] = &["STATE_SET", "SET_VALUE"];
     let js = include_str!("../../../web/oproto.js");
     let body = js.split("const T = {").nth(1).and_then(|s| s.split("};").next()).expect("oproto.js T");
@@ -493,26 +493,26 @@ fn of_ptt_only_off_goes_through() {
         for n in (0..=1032).filter(|n| *n != 1) {
             assert!(remote_rule(REMOTE_MAY_SEND, level, t::PTT, &vec![0; n]).is_some(), "{level:?} {n} bytes");
         }
-        for (ty, p) in crate::hub::stops().iter().skip(1) {
+        // the SWR sweep's stop alone passes too: an_swr_sweep_is_never_started_from_afar_its_stop_and_curve_pass
+        for (ty, p) in crate::hub::stops().iter().skip(1).filter(|s| s.0 != t::SWEEP) {
             assert!(remote_rule(REMOTE_MAY_SEND, level, *ty, p).is_some(), "{level:?} {ty:#04x}");
         }
     }
     assert_eq!(remote_rule(true, Level::Listen, t::PTT, &[1]), Some((ERR_LINK_REFUSED, why::LISTENER)));
 }
 
-/// The two rows are Volume and FM squelch in the settings table, and no other row is taken, by value, step or text.
+/// The rows are Volume and the two squelches in the settings table, and no other row is taken, by value, step or text.
 #[test]
 fn only_the_volume_and_the_squelch_are_set() {
     let table = include_str!("../../../web/settings-table.js");
     let mut rows = 0;
     for l in table.lines().map(str::trim).filter(|l| l.starts_with('[')) {
-        let f: Vec<&str> = l[1..].splitn(6, ',').collect();
-        let (Some(Ok(id)), Some(name)) = (f.first().map(|x| x.parse::<u16>()), f.get(4)) else { continue };
+        let (Some(Ok(id)), Some(name)) = (l[1..].split(',').next().map(str::parse::<u16>), l.split('"').nth(1)) else { continue };
         rows += 1;
         let ours = REMOTE_ROWS.iter().find(|r| r.0 == id);
         if let Some((_, max)) = ours {
-            assert!(["\"Volume\"", "\"FM squelch\""].contains(name), "{id}: {name}");
-            assert!(l.contains(&format!("{name},0,{max},")), "{l}");
+            assert!(["Volume", "FM squelch", "Squelch, not FM"].contains(&name), "{id}: {name}");
+            assert!(l.contains(&format!("\"{name}\",0,{max},")), "{l}");
         }
         for ty in [t::SET_VALUE, t::SET_STEP, 0x89] {
             let ok = remote_rule(false, Level::Tune, ty, &row(id, 1)).is_none();
@@ -556,6 +556,7 @@ fn what_sends_or_sets_is_refused_one_by_one_and_never_reaches_the_radio() {
         ("sound to send", 0x70, vec![0; 100]), ("FT8 CQ", 0x96, vec![1, 0, 0xDC, 5]), ("FT8 mode", 0x91, vec![1]), ("FT8 station", 0x95, vec![]),
         ("a packet", 0x98, vec![0; 20]), ("JS8", 0x9E, vec![1, 0xDC, 5]), ("JS8 automatic replies", 0x9E, vec![4, 1, 0]), ("JS8 mode", 0x9D, vec![1, 0, 0]),
         ("a picture", 0xB1, vec![1, 0]), ("a picture's row", 0xB2, vec![0; 20]), ("WSPR beacons", 0xDA, vec![1, 0, 4, 10, 0, 0xDC, 5]),
+        ("an SWR sweep", 0xDD, vec![1]), ("an SWR sweep and more", 0xDD, vec![1, 0]), ("a sweep's stop and more", 0xDD, vec![0, 1]), ("a sweep's points", 0xDD, vec![4, 0, 0, 0]), ("no sweep byte", 0xDD, vec![]),
         ("a tune", 0xD7, vec![1]), ("a scan", 0xD8, vec![1, 0, 1]), ("satellite tracking", 0xAD, vec![1; 27]), ("the VFO keys", 0xA3, vec![0, 0, 0]),
         ("a memory", 0x62, vec![0; 16]), ("a channel", 0x6C, vec![0; 16]), ("a log entry", 0x6B, vec![65; 8]), ("a setting's step", 0x85, vec![0x3A, 0x10, 1]),
         ("a setting's text", 0x89, vec![0x3A, 0x10, 1, 65]), ("the menu", 0x80, vec![0, 0, 9, 0]), ("a crypt key", 0xA1, vec![0; 40]), ("the crypt keys", 0xA0, vec![]),
@@ -580,6 +581,18 @@ fn what_sends_or_sets_is_refused_one_by_one_and_never_reaches_the_radio() {
     assert_eq!(d.tune(14_074_000), Some(14_074_000));
     d.tx(t::SET_VALUE, &row(4154, 7));
     assert_eq!(d.r.until(t::SETTING, W).unwrap().payload[..3], [0x3A, 0x10, 1]);
+}
+
+/// The SWR sweep keys the radio: no device from afar starts one, whatever its level and with sending from afar on too. Its stop
+/// and its curve pass.
+#[test]
+fn an_swr_sweep_is_never_started_from_afar_its_stop_and_curve_pass() {
+    for level in [Level::Listen, Level::Tune] {
+        for send in [false, true] {
+            assert_eq!(remote_rule(send, level, t::SWEEP, &[1]), Some((ERR_LINK_REFUSED, why::NOT_FOR_REMOTES)));
+            assert_eq!((remote_rule(send, level, t::SWEEP, &[0]), remote_rule(send, level, t::SWEEP, &[2])), (None, None));
+        }
+    }
 }
 
 /// The stock CAT's frames, and any bytes that aren't one whole frame of ours, end the line; the hub never sees them.
@@ -1634,3 +1647,5 @@ fn a_removed_device_and_the_pages_press_unkey_at_once() {
 mod hold;
 #[path = "remote_near_tests.rs"]
 pub mod near;
+#[path = "remote_far_tests.rs"]
+mod away;

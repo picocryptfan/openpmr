@@ -85,6 +85,7 @@ typedef struct {
     uint8_t active, long_sent;
     uint32_t panel;        /* keys_step_src: keys whose latest press had the panel's own key down */
     uint8_t link_out;      /* keys_step_src: the link's keys left out since the take-back key */
+    uint32_t link;         /* keys_step_src: the last scan's keys that were the link's alone */
     uint32_t repeat;       /* the codes that repeat while held, set by the caller (keys_init: none) */
     uint16_t rep_ms;       /* time since the long or the last repeat */
 } keys_state_t;
@@ -138,6 +139,9 @@ uint32_t keys_swd_step(keys_swd_t *k, uint32_t word, int *clear, const keys_timi
 #define KEYS_DOUBLE_MS 300u
 typedef struct { uint8_t code; uint16_t wait_ms; } keys_dbl_t;
 void keys_dbl_init(keys_dbl_t *d);
+/* The link's keys on their way are taken back: down, let go with their event still to come, or in the double press's
+ * wait. No event comes of them; one the link still holds begins as a new press. The panel's aren't touched. */
+void keys_link_forget(keys_state_t *s, keys_dbl_t *d);
 keys_event_t keys_double(keys_dbl_t *d, const keys_state_t *s, keys_event_t ev, uint32_t codes,
                          uint16_t window_ms, uint16_t dt_ms);
 

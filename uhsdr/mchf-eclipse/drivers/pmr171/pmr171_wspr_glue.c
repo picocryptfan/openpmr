@@ -595,7 +595,7 @@ void Pmr171WsprTx_Tick(uint32_t now, int64_t off)
             no_ms = now;
             no_c = not_now(&m);
             hold = Pmr171TxProtect_KeyUpAnswer() == (int)TXPR_PA_DUTY
-                   || Pmr171EepromCal_SendCut(tx_hz(), row_dw[row], Pmr171TxProtect_DutyAhead(WSPRT_LIMIT_MS));
+                   || Pmr171EepromCal_SendCut(tx_hz(), row_dw[row], Pmr171TxProtect_DutyAhead(tx_hz(), WSPRT_LIMIT_MS));
             due_note(now, (int64_t)now + off, !no_c && !hold);
         }
         no = no_c;

@@ -31,6 +31,7 @@
 #include "pmr171_menu_glue.h"
 #include "uikeys.h"
 #include "alertline.h"
+#include "uitime.h"   /* tune-wire: a tune's end words */
 #include "txprotect.h"   /* txpr_one_line */
 #include "settings.h"
 #include "txpolicy.h"
@@ -39,6 +40,7 @@
 #include "rxpanel.h"
 #include "pmr171_nb.h"
 #include "pmr171_chanui_glue.h"
+#include "cw_decoder.h"
 #include "keys.h"
 #include <stdio.h>
 #include <string.h>
@@ -100,6 +102,19 @@ void Pmr171UiKeys_FromLink(bool link)
 bool Pmr171UiKeys_Queued(void)
 {
     return qt != qh;
+}
+
+/* link-stops: the app's keys and turns still queued go, a hand's stay in order */
+void Pmr171UiKeys_LinkForget(void)
+{
+    uint8_t n = qt;
+    for (uint8_t i = qt; i != qh; i = (uint8_t)((i + 1u) & 7u))
+        if (!q[i].link)
+        {
+            q[n] = q[i];
+            n = (uint8_t)((n + 1u) & 7u);
+        }
+    qh = n;
 }
 
 static void limits(void)
@@ -268,6 +283,23 @@ static void tune_to(uint64_t hz)
     Pmr171ChanUi_FreqMoved(df.tune_new, (uint32_t)hz);   /* chan-txoff (review-251b R1): a typed frequency, only a real move */
     df.tune_new = (uint32_t)hz;
     UiDriver_FrequencyUpdateLOandDisplay(true);
+}
+
+/* 7 held (the stock's, and UHSDR's snap): the spectrum code averages 10 passes of the strongest signal in the passband
+ * (UiSpectrum_CalculateSnap) and tunes there. As the stock: AM, SAM, CW while a dot or dash is heard, and PSK31 */
+static const char *snap_start(void)
+{
+    if (ts.txrx_mode != TRX_MODE_RX)
+        return "Not while sending";
+    if (!(ts.dmod_mode == DEMOD_AM || ts.dmod_mode == DEMOD_SAM || ts.dmod_mode == DEMOD_CW
+          || (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_BPSK)))
+        return "7 held tunes in AM, CW and PSK31";
+    if (!cw_decoder_config.snap_enable)
+        return "CW tune helper is off in Settings";
+    sc.n = 0;
+    sc.since = ts.sysclock;
+    sc.snap = true;
+    return "Tuning onto the carrier";
 }
 
 uint8_t Pmr171UiKeys_BandMode(uint32_t hz)
@@ -597,9 +629,17 @@ static int16_t pwr_shown(void)
 }
 
 static int16_t pwr_seen;    /* pwr_shown at the last load */
+static int16_t held_seen;   /* full-power: and what held it, with the PA's degrees */
+static int16_t held_shown(void)
+{
+    int8_t c;
+    const uint8_t by = Pmr171EepromCal_HeldBy(RadioManagement_GetTXDialFrequency(), &c);
+    return (int16_t)(by << 8 | (uint8_t)c);
+}
 static int16_t pwr_load(unsigned i)
 {
     pwr_seen = pwr_shown();
+    held_seen = held_shown();
     return uk_pwr_watts() ? pwr_seen : (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
 }
 
@@ -687,7 +727,13 @@ static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
     char t[36];
     const char* label = p->row[i].label;
     if (p->row[i].src == UK_SRC_PWR)
+    {
         label = pwr_text(&p->row[i], st.val[st.panel][i], t, sizeof t - 2);
+        char hw[16];
+        const char* const held = Pmr171EepromCal_HeldWord(hw, sizeof hw);     /* full-power: "9W (20), hot 52C" */
+        const size_t l = strlen(t);
+        if (held != NULL) snprintf(t + l, sizeof t - 2 - l, ", %s", held);
+    }
     else if (p->row[i].src == UK_SRC_MENU)
         Pmr171Menu_ModeText(p->row[i].ctl, t, sizeof t - 2);   /* UHSDR's own words (SV, the tone in Hz) */
     else if (p->row[i].src == UK_SRC_SET && st_find(uk_set_key(p->row[i].ctl)) >= 0)   /* menus-fix: the Settings row's own words ("off", 1.5) */
@@ -791,11 +837,16 @@ static int32_t set_get(unsigned ctl)
     return row >= 0 ? Pmr171UiApps_RowGet((unsigned)row) : 0;
 }
 
-/* dead-keys: R/X's RIT into UHSDR (heard at once, as CAT's); XIT is read at the next key-up */
+/* dead-keys: R/X's RIT into UHSDR, from the key, the panel, CAT and the app; XIT is read at the next key-up.
+ * rit-heard: heard at once. The dial stands still, so the receiver is asked for here (as scan_retune does) and the main
+ * loop (STATE_UPDATE_FREQUENCY) moves it; it moved only with the next turn of the dial. In TX nothing is asked: the
+ * return to receive tunes with RIT in. */
 static void rx_apply(void)
 {
     ts.rit_value = uk_rx_rit_steps(&st.rx);
     ts.dial_moved = 1;
+    if (ts.txrx_mode == TRX_MODE_RX)
+        ts.tune_freq_req = RadioManagement_Dial2TuneFrequency(df.tune_new, TRX_MODE_RX);
 }
 
 static void panel_load(void)
@@ -998,8 +1049,8 @@ static void pwr_poll(void)
     {
         if (p->row[i].src != UK_SRC_PWR)
             continue;
-        const int16_t was = pwr_seen, v = pwr_load((unsigned)i);
-        if (v != st.val[st.panel][i] || was != pwr_seen)
+        const int16_t was = pwr_seen, by = held_seen, v = pwr_load((unsigned)i);
+        if (v != st.val[st.panel][i] || was != pwr_seen || by != held_seen)
         {
             st.val[st.panel][i] = v;
             draw_panel(i);
@@ -1169,13 +1220,17 @@ void Pmr171UiKeys_Alert(const char *txt)
     }
     alert_poll();
 }
-void Pmr171UiKeys_AlertKey(void) { uk_alert_key(&al, HAL_GetTick()); }
+static bool note_key, note_mode;   /* tune-wire: a key since the main loop last asked; a tune's end words are on a mode's screen */
+void Pmr171UiKeys_AlertKey(void) { uk_alert_key(&al, HAL_GetTick()); note_key = true; note_mode = false; }
+bool Pmr171UiKeys_NoteKey(void) { const bool k = note_key; note_key = false; return k; }
 int Pmr171UiKeys_MainAlert(const char **txt)
 {
     *txt = al_raw;
     return uk_alert_main(&al, main_seen());
 }
-int Pmr171UiKeys_TripUp(void) { return al.main; }
+static bool words_up;   /* tune-wire: a tune's end words are over the main screen's spectrum */
+void Pmr171UiKeys_WordsUp(bool on) { words_up = on; }
+int Pmr171UiKeys_TripUp(void) { return al.main || words_up; }
 int Pmr171UiKeys_TripOn(void) { return al.on; }
 void Pmr171UiKeys_SpectrumStarted(void) { uk_alert_wiped(&al); }
 
@@ -1198,17 +1253,24 @@ bool Pmr171UiKeys_PageNote(const char *txt)
     snprintf(note_line, sizeof note_line, "%s", txt);
     for (char *p = note_line; *p; p++) if (*p == '\n') *p = ' ';   /* a page's line is one */
     note_ms = now ? now : 1u;
-    note_held = false;
+    note_held = note_mode = false;
     if (on_main) note_held = true;
     else if (Pmr171UiApps_Up()) note_held = !Pmr171UiApps_Note(note_line);
     else if (Pmr171ChanUi_ListUp()) Pmr171ChanUi_Note(note_line);
-    else if (st.panel == UK_P_NONE && Pmr171UiModes_Up()) Pmr171UiModes_Note(note_line);
+    else if (st.panel == UK_P_NONE && Pmr171UiModes_Up()) { Pmr171UiModes_Note(note_line); note_mode = Pmr171Tuner_EndWords(txt) != 0; }
     else note_held = true;
     return true;
 }
 const char *Pmr171UiKeys_HeldNote(void)
 {
     const uint32_t age = HAL_GetTick() - note_ms;
+    if (note_mode && !Pmr171UiModes_Up())   /* tune-wire: the radio's own tune keys in CW, so its end words went to the CW screen, which
+                                             * closes as the user's mode comes back: they go on the main screen instead */
+    {
+        note_mode = false;
+        note_held = age < UITIME_WORDS_MS;
+        if (!note_held) { note_ms = 0; }
+    }
     if (note_held && age >= NOTE_KEPT_MS && (int32_t)age > 0)   /* below 0: given at tick 0, kept as 1 */
     {
         note_held = false;
@@ -1365,6 +1427,7 @@ static void apply(unsigned key, uint8_t kind, int arg, uint8_t row, uint8_t slot
     case UK_A_VFO_MEM:     UiDriver_Pmr171Action(P171_UA_VFOMEM); break;
     case UK_A_DISPLAY:     UiDriver_Pmr171Action(P171_UA_DISPLAY); break;
     case UK_A_METER:       Pmr171MainView_NextMeter(); break;
+    case UK_A_SNAP:        st.msg = snap_start(); break;
     case UK_A_POWER_OFF:   break;   /* keys-fix: the power glue switches off at 3 s; nothing before */
     case UK_A_TUNER:       st.msg = Pmr171Tuner_Key(0); break;   /* TUNE: the tuner on or off, or stops a tune */
     case UK_A_TUNE_TX:     /* long TUNE: a tune (the stock's), or stops one; tune-outside: or the outside tuner's carrier */
@@ -1579,6 +1642,9 @@ void Pmr171UiKeys_Char(char c)
 }
 
 /* dead-keys: R/X's XIT for the key-up (RadioManagement_SwitchTxRx), 0 unless XIT is picked */
+int32_t Pmr171UiKeys_UnmuteVol(void) { return uk_unmute_vol(&st); }
+void Pmr171UiKeys_SetUnmuteVol(int32_t vol) { if (vol > 0) st.vol_last = (int16_t)vol; }
+
 int32_t Pmr171UiKeys_XitHz(void)
 {
     return ready ? uk_rx_xit_hz(&st.rx) : 0;

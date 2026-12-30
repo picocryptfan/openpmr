@@ -140,6 +140,9 @@ int Pmr171ModeKey_Set(unsigned m);
 #define PMR171_REMOTE_MODE 0u
 #define PMR171_REMOTE_BAND 0xFFFFFFFFu
 #define BAND_MODE_160 16
+#define BAND_MODE_4 10   /* stock-gaps: 0x1D 14 to 16 */
+#define BAND_MODE_2200 14
+#define BAND_MODE_630 15
 #define FLAGS1_CAT_IN_SANDBOX 0x01u
 #define TX_AUDIO_DIGIQ 3
 #define PMR171_CAT 1

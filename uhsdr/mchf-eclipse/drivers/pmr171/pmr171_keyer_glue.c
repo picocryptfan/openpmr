@@ -64,6 +64,8 @@ int env_latch(void);
 int env_music_end(void);
 uint8_t env_tot_s(void);
 uint32_t env_freq(void);
+int env_key_port(void);
+int env_in_control(int port);
 #else
 static uint32_t env_keys(void) { return Pmr171Keys_Physical(); }   /* the panel keys, not the link's */
 static int env_ptt(void) { return Board_PttDahLinePressed() ? 1 : 0; }   /* the mic PTT */
@@ -90,6 +92,9 @@ static int env_latch(void) { return Pmr171TxProtect_Latch(); }
 static int env_music_end(void) { return Pmr171Music_End(MU_END_TX); }
 static uint8_t env_tot_s(void) { return pmr171_tot_timer; }
 static uint32_t env_freq(void) { return df.tune_new; }   /* the dial; the panel's and CAT's moves both land here */
+int Pmr171UiKeys_KeyLink(void);        /* pmr171_uikeys_glue.c */
+static int env_key_port(void) { return Pmr171UiKeys_KeyLink() ? Pmr171Oproto_KeyPort() : -1; }   /* the link whose KEY a screen has now; -1 a hand */
+static int env_in_control(int port) { return Pmr171Oproto_InControl(port); }
 #endif
 
 enum { G_IDLE = 0, G_KEY, G_ON, G_OFF };
@@ -106,6 +111,7 @@ static struct keyer_up U;
 _Static_assert(PMR171_KEYER_BYTES % 4u == 0u, "the clip area is cleared a word at a time");
 static uint8_t clips[PMR171_KEYER_BYTES] KEYER_CLIPS;
 static uint8_t inited, ph, cur, other_stop;
+static int by_port = -1;                /* link-stops: the link whose KEY started the send or loop; -1 a hand at the radio */
 static uint32_t held;                   /* the panel keys down at the send, until each is let go */
 static volatile uint8_t aud;            /* 0 the mic, 1 silence, 2 the clip */
 static volatile uint8_t ptt_press;      /* Pmr171Keyer_PttPress, maybe from an interrupt: the next tick stops */
@@ -223,13 +229,17 @@ int Pmr171Keyer_Send(unsigned slot, unsigned loop)
     if (slot < KEYER_SLOTS && src[slot] == PMR171_KEYER_SRC_RX) return PMR171_KEYER_ELISTEN;   /* never on the air */
     keyer_max_set(&K, tot_ms());
     refused = PMR171_KEYER_R_NONE;
+    const int from = env_key_port();
+    if (from >= 0 && !env_in_control(from)) return KEYER_EREFUSED;   /* its link went before its KEY acted: no key-up at all */
     held = env_keys();                  /* the key that started it may still be down */
     ptt_press = 0;
     cur = (uint8_t)slot;
     f_rx = env_freq();
     f_tx = 0u;
     m_send = ts.dmod_mode;
-    return keyer_send(&K, slot, loop);
+    const int rc = keyer_send(&K, slot, loop);
+    if (rc == KEYER_OK) by_port = from;   /* one refused leaves the note of a loop that runs */
+    return rc;
 }
 
 static void stop(enum keyer_why why, uint8_t r)
@@ -241,6 +251,16 @@ static void stop(enum keyer_why why, uint8_t r)
 
 void Pmr171Keyer_Stop(void) { if (inited) stop(KEYER_WHY_KEY, 0); }
 void Pmr171Keyer_PttPress(void) { ptt_press = 1; }
+/* link-stops: main loop. A key-up another source has taken in this pass, before the tick saw it, stays that source's */
+static void link_stop(void)
+{
+    const int s = inited ? (int)keyer_state(&K) : (int)KEYER_IDLE;
+    if (s != (int)KEYER_PLAYING && s != (int)KEYER_GAP) return;
+    if (env_other()) other_stop = 1;
+    stop(KEYER_WHY_LINK, 0);
+}
+void Pmr171Keyer_LinkStop(void) { link_stop(); }
+void Pmr171Keyer_LinkGone(int port) { if (port >= 0 && by_port == port) link_stop(); }
 _Bool Pmr171Keyer_Sending(void)
 {
     const int s = inited ? (int)keyer_state(&K) : (int)KEYER_IDLE;
@@ -372,6 +392,7 @@ void Pmr171Keyer_Tick(void)
             stop(KEYER_WHY_PTT, 0);
         } else if (env_ptt()) stop(KEYER_WHY_PTT, 0);
         else if (env_other()) stop(KEYER_WHY_OTHER, 0);
+        else if (by_port >= 0 && !env_in_control(by_port)) stop(KEYER_WHY_LINK, 0);
         else if (!mode_ok()) stop(KEYER_WHY_REFUSED, PMR171_KEYER_R_MODE);
         else if (moved(now)) stop(KEYER_WHY_REFUSED, PMR171_KEYER_R_MOVED);
     }
@@ -469,6 +490,8 @@ int Pmr171Keyer_Send(unsigned slot, unsigned loop)
     return KEYER_EREFUSED;
 }
 void Pmr171Keyer_Stop(void) {}
+void Pmr171Keyer_LinkStop(void) {}
+void Pmr171Keyer_LinkGone(int port) { (void)port; }
 void Pmr171Keyer_PttPress(void) {}
 void Pmr171Keyer_Tick(void) {}
 int Pmr171Keyer_Holding(void) { return 0; }

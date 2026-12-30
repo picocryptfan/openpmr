@@ -6,7 +6,11 @@
  * am-bench: AM in watts on a power table the user filled in is more here than in batch 11, on purpose: the whole figure's
  * drive, not a quarter's. Counted apart, with its own bound: never over what the row asks for, AM's peak at the drive
  * batch 11 gives a CW carrier for the same figure (both peak at the drive itself: pwrtab.c's ratios), under the same cap. Every other figure stays as strict.
+ * full-power: an older build that held 80 m to 0.7262 of its step's drive (EEPROMCAL_CAP_80M, in its own header) gave less
+ * there on purpose. What this build gives more is measured from that build's drive without its cap, and is that to the
+ * rounding. Never more there is asked of its drive as it was.
  * watts-fix: test.13 and test.14 the same way, by their own code (pwr_old.sh), and each one's own stored powers here. */
+#include <math.h>
 #define main b11_main
 #include B11_TEST
 #undef main
@@ -63,7 +67,7 @@ int main(int argc, char **argv)
     unsigned k, range, hz, mode, store, level, b, e2, own, low, cap, n[4] = { 0, 0, 0, 0 }, was = 0;
     unsigned step_more = 0, rest_more = 0, chan_more = 0, chan_step = 0, on = 0, none = 0, differ = 0, step_up = 0, step_there = 0, here = 0, shown = 0, am = 0, am_row = 0, am_over = 0, am_all = 0, guard = 0;
     const bool same = strcmp(OLD_NAME, "b11") == 0;     /* batch 11 is the build to match: AM took the step set there (am-level), more than test.14 */
-    unsigned guard_lo = 99, guard_hi = 0;
+    unsigned guard_lo = 99, guard_hi = 0, freed = 0;
     float f, guard_most = 0;
     tn.lay = tun_layout(EEPROMCAL_MODEL_PMR171, 2);
     pmr171_board.model = pmr171_rfpath_model = EEPROMCAL_MODEL_PMR171;
@@ -83,21 +87,31 @@ int main(int argc, char **argv)
         UiReadSettingEEPROM_UInt16(row.id, row.val, row.def, row.min, row.max, false);
         held = cap ? (int)(PMR171_POWER_STEPS - cap) : 0; stepped = cap != 0u;
         const float d = drive((uint8_t)level);
+        float up = d;                                   /* what this build may give at most */
+#ifdef EEPROMCAL_CAP_80M
+        const bool m80 = hz >= 3500000u && hz < 5351500u;     /* the band's slot in the ALL plan */
+        if (m80) up = d / EEPROMCAL_CAP_80M;
+        if (m80 && fabsf(f - up) <= 1e-6f * up) up = f;
+        freed += m80 && f > d;
+#endif
         const bool row_w = k == 2u && own && pmr171_pwr_w != 0u && ts.dmod_mode == DEMOD_AM;    /* am-bench's */
         if (row_w) {
             ts.dmod_mode = DEMOD_CW;
-            const float ask = drive((uint8_t)level);
+            float ask = drive((uint8_t)level);
+#ifdef EEPROMCAL_CAP_80M
+            if (m80) ask = ask / EEPROMCAL_CAP_80M * 1.000001f;
+#endif
             ts.dmod_mode = DEMOD_AM;
             am_all++;
-            am_row += f > d;
+            am_row += f > up;
             am_over += f > ask;
         }
         held = stepped = 0;
         if (k == 2u) {                                  /* what this older build gave for what it stored */
             CHECK(pmr171_pwr_w == store);
             if (row_w) continue;
-            if (f > d && (same || ts.dmod_mode != DEMOD_AM) && shown++ < 4u) printf("  range %u %u Hz mode %u, %u dW, step %u, table %u, Low power %u: here %.4f, there %.4f\n", range, hz, mode, store, 30u - level, own, low, (double)f, (double)d);
-            if (f > d) (same || ts.dmod_mode != DEMOD_AM) ? here++ : am++;
+            if (f > up && (same || ts.dmod_mode != DEMOD_AM) && shown++ < 4u) printf("  range %u %u Hz mode %u, %u dW, step %u, table %u, Low power %u: here %.4f, there %.4f\n", range, hz, mode, store, 30u - level, own, low, (double)f, (double)d);
+            if (f > up) (same || ts.dmod_mode != DEMOD_AM) ? here++ : am++;
             continue;
         }
         on += pmr171_pwr_w != 0u;                       /* the figure read as a step: its mark is out of the row's range */
@@ -113,8 +127,8 @@ int main(int argc, char **argv)
         if (guarded && low && !cap && 30u - level < guard_lo) guard_lo = 30u - level;     /* as a save leaves them: Low power on */
         if (guarded && low && !cap && 30u - level > guard_hi) guard_hi = 30u - level;
         step_there += k == 1u && d > f && !guarded;     /* count-freeze: a step set here, on a radio put back: no more there */
-        differ += k == 1u && d != f && !guarded;
-        if (k == 1u && f > d) (same || ts.dmod_mode != DEMOD_AM) ? step_up++ : am++;   /* a step: more here than there */
+        differ += k == 1u && up != f && !guarded;
+        if (k == 1u && f > up) (same || ts.dmod_mode != DEMOD_AM) ? step_up++ : am++;   /* a step: more here than there */
         none += !(d > 0);                               /* it does drive: nothing refused */
         pmr171_pwr_w = 0;
         if (k != 0u) continue;
@@ -131,5 +145,6 @@ int main(int argc, char **argv)
     printf("pwr %s: %u powers whose table, rows or Watt protection changed after they were set: more there %u\n", OLD_NAME, n[3], rest_more);
     printf("pwr %s: %u steps, %u to %u, held at a drive window's lower edge here on 17 and 12 m, power range 1: there up to %.3f times the drive\n",
            OLD_NAME, guard, guard_lo, guard_hi, (double)guard_most);
+    printf("pwr %s: %u powers on 80 m more here, by its cap of 80 m there and no more\n", OLD_NAME, freed);
     return bad;
 }

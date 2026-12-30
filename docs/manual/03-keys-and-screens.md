@@ -1,6 +1,6 @@
 # 3. Keys and screens
 
-A short press is about 0.5 s. A hold is about 2 s on the stock radio. OpenPMR's key table acts on a long press the same way.
+Hold a key for 1 second and it counts as a long press; let go sooner and it is a short press. On the stock firmware a hold takes about 2 seconds.
 
 ## The keys
 
@@ -13,7 +13,7 @@ This is the main screen's key table. Other screens use the same keys differently
 | MENU | The Apps grid. | A list of what every key does, press and hold. Turn to read it, press MENU to close it. |
 | Up, down | Tunes. | Ten steps at each repeat while held. |
 | Left, right | One tuning step. | Scan. |
-| 0-9 | Frequency entry. | Keys 1 to 4: A-CALL sends that slot's stored text. The other keys do nothing on a hold. <!-- TX --> |
+| 0-9 | Frequency entry. | Keys 1 to 4: A-CALL sends that slot's stored text. 7: tunes onto the carrier you hear. The other keys do nothing on a hold. <!-- TX --> |
 | MODE | The Modes list. | The mode's own settings. |
 | BAND | The band list. | Channel mode. |
 | BW | Opens the filter width for the knob. Each press steps through every width the mode allows, then Custom, then back to the narrowest. | The Spectrum panel. |
@@ -31,6 +31,8 @@ This is the main screen's key table. Other screens use the same keys differently
 | Power | Cycles the meter shown, on a channel too. | Powers the radio off. |
 
 Volume 0 mutes the radio, and holding AF brings the last volume back. Keys 1 to 4 held send A-CALL slots 1 to 4; the other four slots are on the A-CALL screen and a USB keyboard. Some holds have not been seen on a radio yet. <!-- TX -->
+
+Key 7 held tunes the dial onto the strongest signal inside the filter, to the hertz, in about a second. It works in AM, in PSK31 and in CW, where it listens only while a dot or dash is heard. If it hears nothing for 5 seconds it leaves the dial alone. Tune close first: it can't see past the filter's edges. Not seen on a radio yet.
 
 A USB keyboard on the radio's USB-A port has the stock firmware's keys:
 
@@ -158,6 +160,19 @@ The app's Channels page does all of this on a bigger screen, and can fill empty 
 
 <!-- source: firmware/chanui/chanui.c, firmware/chanui/chanui.h -->
 
+## Levels saved with a channel
+
+Every save from the VFO also keeps the levels in use: volume, handset volume, squelch, RF gain, preamp, AGC mode and threshold, bass, treble, mic gain and the mic key's compressor. Turn on Settings › Receive › Channel levels, and a channel comes up with the levels saved with it. The VFO keeps its own: they come back when you leave the channel, when you go to a channel saved without any, and when you turn the setting off. It is off to start with, and channels then use the levels in use. <!-- TX -->
+
+- A level you change on such a channel lasts until you leave it. To keep it, save the channel again.
+- Channels imported from the stock firmware, written by a CAT program or the app at a new frequency, or saved by an earlier version have no levels of their own until you save them on the radio.
+- A settings backup made in the app holds the VFO's levels, not the channel's, and one put back sets the VFO's: the app turns Channel levels off for a moment, so you may hear the volume change.
+- Mute stays on when you go to such a channel or leave it, and a channel saved while muted keeps the volume from before the mute.
+- Transmit power is not one of these levels: it is the channel's own Power row, as before. The volume limit in Settings › Sound still holds.
+- A scan listens with the levels in use, and takes a channel's own when it stops there.
+
+On the stock firmware this switch is called "Factory Reset", and it resets nothing. Built and tested on a computer, not yet seen on a radio.
+
 ## If you know the stock keys
 
 Most keys do what they did. These don't:
@@ -179,7 +194,7 @@ Most keys do what they did. These don't:
 1. Pick the band, the mode and the frequency. Set the volume with AF.
 2. RF opens RF gain, IF gain, AGC, squelch and preamp. Turn the gains up for weak signals and down when strong ones distort or the noise is loud. More gain brings more noise with it. Guohetec advises keeping RF gain at 50 or less.
 3. BW narrows the filter to shut out neighbours. Press it, then turn the knob.
-4. NR turns noise reduction on. DSP has its strength, the noise blanker and the notches.
+4. NR turns noise reduction on. DSP has its strength, the noise blanker and the notches. The spectral type weakens steady tones as much as noise, so it is for voice, not CW. The CW, RTTY, PSK, FT8, JS8, NAVTEX and DSC decoders listen ahead of it and of the blanker, so you can leave either on.
 5. Hold BW to set how much spectrum you see.
 
 The S-meter isn't checked against a known signal.
@@ -193,11 +208,11 @@ A panel is a short list of settings a key opens. Turn the knob to pick a row. Pr
 | Panel | Opened by | Rows |
 |---|---|---|
 | Audio | AF | Volume (0-30), Line out, Treble, Bass |
-| RF and IF | RF | RF gain, AGC (I to V, off), IF gain, Squelch, Preamp A/B |
+| RF and IF | RF | RF gain, AGC (I to V, off), IF gain, Squelch (the mode's own), Preamp A/B |
 | Spectrum | BW hold | Span (48 to 1.5 kHz), Range (5 dB/div to 3 S/div), Waterfall speed. A change of Span or Range redraws the spectrum, then the panel over it. |
 | DSP | DSP | NR, NR type (spectral or LMS), NR strength, NB, NB threshold, Auto notch, Manual notch, Notch, Notch width, TONE |
-| Power | PA | Power (0.1-20 W, a new radio starts at 5 W; a step, 1-30, on a band with no power table or with Power set by on Steps; 26-30 show red), Watt protection (1-50 W, default 20), TX range, Tune power, SWR trip, TX timer, PA temp limit, Antenna tuner, Auto tune at SWR, Tuner accepts SWR. The last six are the same settings as in Settings, not copies. |
-| CTCSS | SPLIT hold | TX tone, RX tone, Tone burst (off, 1750 Hz, 2135 Hz) |
+| Power | PA | Power (0.1-20 W, a new radio starts at 5 W; a step, 1-30, on a band with no power table or with Power set by on Steps; 26-30 show red), Watt protection (1-50 W, default 20), TX range, Tune power, SWR trip, TX timer, PA temp limit, PA throttle from, Antenna tuner, Auto tune at SWR, Tuner accepts SWR. The last seven are the same settings as in Settings, not copies. |
+| CTCSS | SPLIT hold | TX tone, RX tone, Tone burst (off, 1750 Hz, 2135 Hz), Burst length (500 to 3000 ms) |
 | USB audio | RF hold | Format (receive audio, or I/Q for SDR), Line in gain |
 | RIT and XIT | R/X hold | RIT and XIT, plus or minus 1200 Hz in 20 Hz steps |
 | CW keyer | Modes list, CW, ▶ | Speed (5-48 wpm), Keyer (iambic, reversed, straight), Pitch, Break-in |
@@ -240,14 +255,14 @@ Press MENU or hold the knob on the main screen. A grid of tiles, four across, op
 | TEXT | The CW, RTTY and PSK31 text screen |
 | VSWR | The SWR sweep across the band <!-- TX --> |
 | GPS | Grid square, position, speed, heading, height, satellites, sunrise and sunset, and a compass. Without a GPS module it says "No GPS data". |
-| RADIO | The broadcast FM receiver: the knob steps 100 kHz, seek, volume, 10 presets, no RDS. Hold a key to store a preset. |
+| RADIO | The broadcast FM receiver: the knob steps 100 kHz, seek, volume, 10 presets, no RDS. Hold a key to store a preset. Its sound goes to the speaker and the headphones only: over USB and in the app you still hear the main receiver. |
 | MUSIC | Plays Bluetooth music and ends when you key up <!-- TX --> |
 | KEYER | A voice keyer. It records received audio into a clip and plays it back. Sending a clip refuses until recording from the mic exists. <!-- TX --> |
-| HFSS | Frequency hopping. The knob's press turns it on or off. With no key in the slot it stays off and says why. |
+| HFSS | Frequency hopping. The knob's press turns it on or off. Keyed hopping with no key in the slot stays off and says why. |
 | KEYS | Crypt keys: four slots, net name and id |
 | LINKS | USB, Bluetooth and LAN, and who is in control |
 | DMR | Digital voice on DMR, not built yet |
-| ABOUT | Version, build, board, serial number, calibration source and licence. The board line shows the model and board variant, such as "PMR-171, board variant A 2", or "not known: receive only". |
+| ABOUT | Version, build, board, serial number, calibration source, the day of the first transmission and licence. The day is taken once, at the first key-up on this firmware, from the radio's clock; if the clock wasn't set it says so instead of a day. The board line shows the model and board variant, such as "PMR-171, board variant A 2", or "not known: receive only". |
 
 Not all of these have been seen on a radio.
 

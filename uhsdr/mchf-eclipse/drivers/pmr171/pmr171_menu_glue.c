@@ -57,8 +57,8 @@ int32_t Pmr171Menu_ModeGet(unsigned ctl)
 }
 
 /* The panels' mode items with a row of the table: set and shown as the Settings page sets and shows
- * them.  The rest (-1) have no row: UHSDR's compressor level, the NB key's on and off, the manual
- * notch's frequency and the DSP key's state, set below as UHSDR's menu handlers set them. */
+ * them.  The rest (-1) are set below, as UHSDR's menu handlers set them: its compressor level, and the
+ * NB key's on and off, the manual notch's frequency and the DSP key's state, whose rows call here (app-noise). */
 static int mode_row(unsigned ctl)
 {
     switch (ctl) {

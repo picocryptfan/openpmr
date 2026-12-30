@@ -76,6 +76,9 @@ int env_latch(void) { return latch; }
 int env_music_end(void) { return music; }
 uint8_t env_tot_s(void) { return tot_s; }
 uint32_t env_freq(void) { return freq; }
+static int key_port = -1, in_ctl[2] = { 1, 1 };   /* link-stops: the port whose KEY a screen has now, -1 a hand; the ports in control */
+int env_key_port(void) { return key_port; }
+int env_in_control(int port) { return port >= 0 && port < 2 && in_ctl[port]; }
 
 /* the TX audio while the clip is keyed, and what went out otherwise */
 #define LOG_MAX 96000u
@@ -167,6 +170,78 @@ static void s_app(void) { Pmr171Keyer_Stop(); }
 static void s_tot(void) { trip_at = now_ms; trip_why = TXPR_TOT; }
 static void s_swr(void) { trip_at = now_ms; trip_why = TXPR_VSWR_HIGH; }
 static void s_mode(void) { ts.dmod_mode = DEMOD_CW; }
+
+/* link-stops: a clip and its loop, started by a KEY over port 1 or by a hand at the radio, against each end of the
+ * computer's: at the request (TX not on yet), on the air, in the loop's gap */
+static void test_link_stops(void)
+{
+    enum { E_STOP, E_GONE, E_CTL, E_OTHER_GONE, E_OTHER_CTL, E_ALL };
+    static const char *const en[] = { "PTT off", "its port closed", "its control lost", "the other port closed", "the other port's control lost" };
+    static const char *const pn[] = { "asked for", "on the air", "in the gap" };
+    for (int hand = 0; hand < 2; hand++) for (int e = 0; e < E_ALL; e++) for (int at = 0; at < 3; at++) {
+        const char *const who = hand ? "a hand's" : "a KEY's";
+        fresh();
+        in_ctl[0] = in_ctl[1] = 1;
+        keyer_loop_set(&K, 5, KEYER_LOOP_GAP_MS_MIN);
+        if (at == 0) slow = 100;
+        key_port = hand ? -1 : 1;
+        CHECK(Pmr171Keyer_Send(0, 1) == KEYER_OK, "%s loop", who);
+        key_port = -1;                              /* the KEY is over: only the send's own note counts */
+        pass(at == 0 ? 30 : at == 1 ? 400 : 3000);
+        CHECK((ts.txrx_mode == TRX_MODE_TX) == (at == 1) && Pmr171Keyer_Sending() && Pmr171Keyer_Holding() == (at != 2), "%s loop %s", who, pn[at]);
+        const int o0 = offs;
+        if (e == E_STOP) Pmr171Keyer_LinkStop();
+        if (e == E_GONE || e == E_OTHER_GONE) Pmr171Keyer_LinkGone(e == E_GONE ? 1 : 0);   /* a new session in control at once */
+        if (e == E_CTL) in_ctl[1] = 0;
+        if (e == E_OTHER_CTL) in_ctl[0] = 0;
+        pass(20);
+        const int ends = e == E_STOP || (!hand && (e == E_GONE || e == E_CTL));
+        if (ends) {
+            CHECK(Pmr171Keyer_State() == KEYER_STOPPED && Pmr171Keyer_Why() == KEYER_WHY_LINK && !Pmr171Keyer_Holding(), "%s loop %s, %s: ended, why %u", who, pn[at], en[e], Pmr171Keyer_Why());
+            CHECK(ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && offs - o0 == (at != 2), "%s loop %s, %s: unkeyed, %d", who, pn[at], en[e], offs - o0);
+            pass(60000);
+            CHECK(requests == 1 && ts.txrx_mode == TRX_MODE_RX && mic_in_tx == 0, "%s loop %s, %s: no key-up after it, %d", who, pn[at], en[e], requests);
+        } else {
+            pass(60000);
+            CHECK(requests == 5 && Pmr171Keyer_Why() == KEYER_WHY_CAP, "%s loop %s, %s: goes on to its 5, %d", who, pn[at], en[e], requests);
+        }
+    }
+    in_ctl[0] = in_ctl[1] = 1;
+    /* F1: the KEY's link gone before the KEY acts: no key-up at all; F4: a refused KEY doesn't take a hand's loop over */
+    fresh();
+    in_ctl[1] = 0; key_port = 1;
+    CHECK(Pmr171Keyer_Send(0, 0) == KEYER_EREFUSED && !Pmr171Keyer_Sending(), "its link is gone: refused");
+    pass(3000);
+    CHECK(requests == 0 && ts.txrx_mode == TRX_MODE_RX, "and never keyed, %d", requests);
+    in_ctl[1] = 1; key_port = -1;
+    keyer_loop_set(&K, 5, KEYER_LOOP_GAP_MS_MIN);
+    CHECK(Pmr171Keyer_Send(0, 1) == KEYER_OK, "a hand's loop");
+    pass(3000);                                     /* in its gap */
+    key_port = 1; CHECK(Pmr171Keyer_Send(0, 0) != KEYER_OK, "a KEY's send over it: refused"); key_port = -1;
+    Pmr171Keyer_LinkGone(1);
+    pass(60000);
+    CHECK(requests == 5 && Pmr171Keyer_Why() == KEYER_WHY_CAP, "the hand's loop goes on to its 5, %d", requests);
+    /* a hand's send after a KEY's: the KEY's port is no reason any more */
+    fresh();
+    key_port = 1; Pmr171Keyer_Send(0, 0); key_port = -1;
+    pass(3000);
+    CHECK(Pmr171Keyer_Send(0, 0) == KEYER_OK, "a hand's, after a KEY's");
+    in_ctl[1] = 0; Pmr171Keyer_LinkGone(1);
+    pass(3000);
+    CHECK(Pmr171Keyer_Why() == KEYER_WHY_DONE && requests == 2, "plays to its end, why %u", Pmr171Keyer_Why());
+    in_ctl[1] = 1;
+    Pmr171Keyer_LinkStop(); Pmr171Keyer_LinkGone(-1);
+    CHECK(Pmr171Keyer_Why() == KEYER_WHY_DONE && offs == 2, "a stop with nothing sent: nothing asked");
+    /* another source took the key-up in this pass, before the tick: the stop ends the loop, not that source's TX */
+    fresh();
+    Pmr171Keyer_Send(0, 1);
+    pass(400);
+    other = 1;
+    Pmr171Keyer_LinkStop();
+    pass(20);
+    CHECK(Pmr171Keyer_State() == KEYER_STOPPED && offs == 0 && ts.txrx_mode == TRX_MODE_TX, "another's TX goes on: %d", offs);
+    other = 0;
+}
 
 int main(void)
 {
@@ -814,6 +889,7 @@ int main(void)
 #else
     printf("keyer glue: the leave test skipped, no uiapps glue\n");
 #endif
+    test_link_stops();
     test_key_ups();
     CHECK(ups_sound > 1 && ups_none == 0 && left_on == 0, "every key-up of a clip known to the path rule: %d, not known %d, left on after TX %d", ups_sound, ups_none, left_on);
     printf("keyer glue: %d checks, %d failed\n", checks, fails);

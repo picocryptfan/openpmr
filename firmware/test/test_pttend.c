@@ -18,7 +18,13 @@
 #include <string.h>
 void Pmr171WsprTx_Stop(void);
 int wspr_stops;
+_Bool Pmr171WsprTx_Sending(void);
+_Bool Pmr171WsprTx_Sending(void) { return 0; }
 void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
+void Pmr171Keyer_LinkStop(void);
+static int keyer_stops, run_ends[2];
+void Pmr171Keyer_LinkStop(void) { keyer_stops++; }   /* link-stops: its own test: test_keyer_glue.c */
+static void runs_gone(int port) { run_ends[port]++; }     /* its own test: test_send_glue.c */
 void Pmr171WsprTx_LinkGone(int port);
 void Pmr171WsprTx_LinkGone(int port) { (void)port; }   /* its own test: wsprsend.h */
 #include "pttpin.h"
@@ -208,13 +214,15 @@ static void app_send(int port, uint8_t type, bool on)
     m.type = type;
     if (type == OP_PTT) m.u.ptt.on = on;
     P = &ports[port];
-    const int s0 = wspr_stops;
+    const int s0 = wspr_stops, k0 = keyer_stops;
     vox_stop(&m);
     CHECK(on || type == OP_BYE || wspr_stops > s0, "the app's stop, message %02X, ends a beacon too", type);
+    CHECK(on || type == OP_BYE || keyer_stops == k0 + 1, "the app's stop, message %02X, ends a KEYER clip too", type);   /* PTT on: test_linkburst_glue.c */
     ctl_msg(&P->link, 1, &m, now_ms);
 }
 /* the Bluetooth mic: the module's own frames into btmod.c, whose key-up and unkey the glue takes */
 #define Pmr171PttStop_Press() false
+#define Pmr171PttStop_PadWakes() false
 #define Pmr171Ptt_Press() ((void)0)
 #include FT_BT
 static int bt_send(void *u, const char *cmd) { (void)u; (void)cmd; return 0; }
@@ -345,7 +353,9 @@ static void ends(void)
     END(MIC, "a retune TX lock refuses, the lock gone again", (tx_lock = true, retune(14300000u), tx_lock = false));
     END(MIC, "TX lock on and off in one pass", (tx_lock = true, RadioManagement_Pmr171TxRecheck(), tx_lock = false));
     END(APP, "ESC, let go", (key(APP, false), stop_any()));
+    const int e0 = run_ends[0], e1 = run_ends[1];
     END(APP, "the take-back key", key_in(OPCTL_KEY_REFUSE, now_ms, false, now_ms));
+    CHECK(run_ends[0] > e0 && run_ends[1] > e1, "the take-back key ends both ports' runs, both in control here (%d, %d)", run_ends[0] - e0, run_ends[1] - e1);
     END(CAT, "a trip", (key(CAT, false), RadioManagement_SwitchTxRx(TRX_MODE_RX, false)));
     /* the Bluetooth mic's ends that are no release */
     END(BT_MIC, "its time-out", (bt.tot_ms = now_ms - bt.t_key));
@@ -446,7 +456,14 @@ static void refused_held(void)
     CHECK(tx_offs == 0 && !ts.tx_stop_req, "left behind"); key(CAT, true); ms(300); CHECK(ts.txrx_mode == TRX_MODE_TX && unkeys == 1, "the next over ended");
 }
 
-static void power(void)             /* CAT's power off after its PTT off: once, in receive */
+/* the main loop's power-off (Low voltage cutoff asks for it; CAT 0x0C did until stock-gaps, by these two lines) */
+static void ask_off(void)
+{
+    if (ts.txrx_mode == TRX_MODE_RX || RadioManagement_LettingGo())
+        UiDriver_PowerOffRequest();
+}
+
+static void power(void)             /* a power-off asked for after a PTT off: once, in receive */
 {
     static const int at[] = { 0, 1, 12, 60 };
     for (unsigned i = 0; i < sizeof at / sizeof at[0]; i++) {
@@ -455,14 +472,14 @@ static void power(void)             /* CAT's power off after its PTT off: once, 
         ms(at[i]);
         CHECK(at[i] || ts.txrx_mode == TRX_MODE_TX, "TX already off");
         const uint32_t asked = now_ms;
-        glue_power_off();
+        ask_off();
         ms(200);
         CHECK(offs_n == 1 && unkeys == 1 && offs_ms - asked <= LIMIT, "%d power-offs, %u ms after it was asked", offs_n, offs_ms - asked);
     }
-    NAME("CAT's power off in receive"); rest(); glue_power_off(); ms(2); CHECK(offs_n == 1, "%d power-offs", offs_n);
-    NAME("CAT's power off while keyed"); rest(); key(CAT, true); ms(700); glue_power_off(); ms(50); key(CAT, false); ms(700);
+    NAME("CAT's power off in receive"); rest(); ask_off(); ms(2); CHECK(offs_n == 1, "%d power-offs", offs_n);
+    NAME("CAT's power off while keyed"); rest(); key(CAT, true); ms(700); ask_off(); ms(50); key(CAT, false); ms(700);
     CHECK(offs_n == 0 && ts.txrx_mode == TRX_MODE_RX, "%d power-offs", offs_n);
-    NAME("CAT's power off, then a key-up"); rest(); key(CAT, true); glue_power_off(); RadioManagement_HandlePttOnOff(); ms(700); key(CAT, false); ms(700);
+    NAME("CAT's power off, then a key-up"); rest(); key(CAT, true); ask_off(); RadioManagement_HandlePttOnOff(); ms(700); key(CAT, false); ms(700);
     CHECK(offs_n == 0, "asked in receive, done after a later over");
 }
 

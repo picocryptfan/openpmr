@@ -86,6 +86,7 @@ extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
 #include "pmr171_fm_glue.h"
 #include "pmr171_cat_glue.h"
 #include "pmr171_pll_glue.h"
+#include "pmr171_osc_glue.h"
 #include "bandfollow.h"
 #include "pmr171_tune_glue.h"
 #include "pmr171_bk4819_glue.h"
@@ -354,6 +355,7 @@ static const power_level_desc_t pmr171_step_levels[PMR171_POWER_STEPS] =
 #undef PS_
 static const pa_power_levels_info_t pmr171_step_levelsInfo = { .levels = pmr171_step_levels, .count = PMR171_POWER_STEPS };
 static __IO bool radioManagement_SwitchTxRx_running; // band-drive: for RadioManagement_SetPowerLevel; defined below
+static bool pmr171_tune_moves;     /* tune-out-two: inside RadioManagement_TuneMove */
 static uint8_t pmr171_step_now;   /* the step in effect from the last RadioManagement_SetPowerLevel, 0 none */
 static uint8_t pmr171_cap_now;    /* review-66 finding 1: a lower step asked for with it, 0 none (Pmr171EepromCal_TxFactor) */
 
@@ -828,7 +830,7 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
      * factor above the one in use: held as the cap (a caller's own, if lower, stands), so it's never written higher;
      * a raised level gets what a key-up there would get */
     const float32_t pf_cap_held = pmr171_pf_cap;
-    if (ts.txrx_mode == TRX_MODE_TX && radioManagement_SwitchTxRx_running == false && power_level >= ts.power_level
+    if (ts.txrx_mode == TRX_MODE_TX && radioManagement_SwitchTxRx_running == false && !pmr171_tune_moves && power_level >= ts.power_level
             && (pmr171_pf_cap < 0 || ts.tx_power_factor < pmr171_pf_cap))
     {
         pmr171_pf_cap = ts.tx_power_factor;
@@ -933,6 +935,18 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
 }
 
 #ifdef PMR171_BOARD
+/* tune-out-two: the keyed carrier for an outside tuner to the watts just set for it (Pmr171EepromCal_OutStart), up as well as
+ * down, at the user's level: it gets what a key-up there would, a held level and every cap in it. Only the tuner glue calls
+ * it, whose stages keep the watts (firmware/tuner/tunestage.h). Main loop only */
+void RadioManagement_TuneMove(const BandInfo* band, power_level_t power_level)
+{
+    if (ts.txrx_mode != TRX_MODE_TX || !RadioManagement_Tuning())
+        return;
+    pmr171_tune_moves = true;
+    (void)RadioManagement_SetPowerLevel(band, power_level);
+    pmr171_tune_moves = false;
+}
+
 /* window-guard: on 17 and 12 m, and on 10 m over 29.0 MHz, a steady carrier starts at a drive window's lower edge (firmware/wattset/drivewin.h). When the
  * supply read in this key-up clears the window, what the guard took off comes back, 2 % of drive a read; when it falls again,
  * the edge, at once and to the unkey */
@@ -1287,8 +1301,10 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             ts.tx_power_factor = Pmr171EepromCal_MoveFactor(dial_freq, pmr171_step_now, pmr171_cap_now, ts.tx_power_factor); Pmr171AmLin_Power();   // am-bench: AM's map for it
         }
     }
-    else if (radioManagement_rx_lo_stale)
+    else if (radioManagement_rx_lo_stale || radioManagement_SwitchTxRx_running)
     {
+        // stock-gaps: every unkey sends the whole receive set, as the stock's (0x08047436), the frequency moved or not:
+        // a word lost while transmitting doesn't stay lost until the dial moves
         // the unkey after a dial move while transmitting: ts.tune_freq is right already, so nothing below would
         // tune the receive LO, and receive stayed on the old frequency until the dial moved again
         force_update = true;
@@ -1375,6 +1391,10 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
 #ifdef PMR171_BOARD
             if (txrx_mode == TRX_MODE_RX && pmr171_pll_tune != NULL && !hop_holds)
             {
+                if (!radioManagement_SwitchTxRx_running && !pmr171_fm_open)
+                {
+                    Pmr171Osc_RxAgain(); // the clock chip first, as the stock; at an unkey the whole of it went out already
+                }
                 pmr171_pll_tune(tune_freq_real); // the receive LO, never in transmit
                 radioManagement_rx_lo_stale = false;
                 if (pmr171_rx_after_lo != NULL)
@@ -1382,6 +1402,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
                     // expander 4 receive bits, then the BK4819 receive-on; part 2: the band bits by the signal
                     pmr171_rx_after_lo(RadioManagement_Pmr171SignalHz(dial_freq, TRX_MODE_RX));
                 }
+                Pmr171TxCarrier_RxCode(dial_freq);
             }
             else if (txrx_mode == TRX_MODE_TX)
             {
@@ -1726,6 +1747,7 @@ volatile uint8_t pmr171_own_src; // own-source: this key-up is one of the radio'
 void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 {
 #ifdef PMR171_BOARD
+    uint32_t tr_ms = HAL_GetTick(); // when the T/R pin moved: the drive waits TXSW_TR_WAIT_MS from there
     if (__get_IPSR() != 0)
     {
         if (txrx_mode != TRX_MODE_RX)
@@ -2088,6 +2110,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
                     Pmr171TxRefuse_Note(muted ? TXR_SWITCH_FAILED : TXR_NO_CLOCK);
                     txrx_mode_final = TRX_MODE_RX;
                 }
+                tr_ms = HAL_GetTick();
                 Board_RedLed(LED_STATE_ON); // TX
                 Board_GreenLed(LED_STATE_OFF);
 #else
@@ -2121,6 +2144,8 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
         if (txrx_mode_final == TRX_MODE_RX)
         {
             Pmr171TxCarrier_Unkey(1); // then the BK4819 receive-on and the exp 7 code
+            // that code was the TX frequency's: a split across FM's edge kept it until the next tune
+            Pmr171TxCarrier_RxCode(df.tune_new);
         }
         else if ((path_off = bpf_keyup_refused(RadioManagement_Pmr171SignalHz(df.tune_new, TRX_MODE_TX),
                 Pmr171RfPath_AppliedHz(), keyed_before, RadioManagement_Pmr171ApplyPath)) != 0 || Pmr171TxCarrier_Key(tune_new) != 0)
@@ -2139,6 +2164,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             tune_new = df.tune_new = bpf_refused_dial(rx_dial, keyed_before, is_splitmode(), radioManagement_xit_on_air);
             radioManagement_xit_on_air = 0;
             Pmr171TxCarrier_Abort(RadioManagement_Pmr171RxTune);
+            Pmr171TxCarrier_RxCode(df.tune_new); // as after an unkey
         }
 #endif
         // ts.audio_dac_muting_flag = true; // let the audio being muted initially as long as we need it
@@ -2178,6 +2204,9 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #ifdef PMR171_BOARD
                 // legacy-startup (T2): UHSDR's RadioManagement_SetPaBias stood here and wrote nothing (its value is
                 // at least BIAS_OFFSET 25, and Board_SetPaBiasValue writes only for 0): firmware/test/test_keyup_ops.c
+                // The T/R parts settle before any drive: most of it has gone by in the carrier's and the codec's own steps.
+                // The one place that starts the drive, so no key-up goes round it (firmware/Makefile counts it)
+                while (HAL_GetTick() - tr_ms < TXSW_TR_WAIT_MS) { }
                 Pmr171TxSwitch_Run(txsw_ops, Pmr171TxSwitch_DriveOps(txsw_ops), 0); // step 10, after the codec (step 9)
                 Pmr171TxProtect_DriveOn(); // the SWR watchdog counts from here, not from its last tick
 #else
@@ -2519,6 +2548,9 @@ void RadioManagement_SetDemodMode(uint8_t new_mode)
     if  (ads.af_disabled) { ads.af_disabled--; }
     if (ts.dsp.inhibit) { ts.dsp.inhibit--; }
     nr_params.first_time = 1; // re-initialize spectral noise reduction, when dmod_mode was changed
+#ifdef PMR171_BOARD
+    Pmr171TxCarrier_RxCode(df.tune_new); // expander 7's code follows the mode in receive too, as the stock's
+#endif
 
 }
 

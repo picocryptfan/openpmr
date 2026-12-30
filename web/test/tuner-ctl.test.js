@@ -45,8 +45,8 @@ test('a press sends one start; the one stop shows it from the press and Stop end
 
 test('the carrier for an outside tuner: its end says the SWR; every refusal of its own in words', () => {
   const O7 = O.Err.BUSY, O9 = O.Err.TX_REFUSED;
-  for (const [swr, want] of [[140, 'The carrier ended after 3 s: SWR 1.4.'], [600, 'The carrier ended after 3 s: SWR 6.0.'],
-    [0, 'The carrier ended after 3 s: SWR not read.'], [0xFFFF, 'The carrier ended after 3 s: SWR over 10.']]) {
+  for (const [swr, want] of [[140, 'The carrier ended: SWR 1.4.'], [600, 'The carrier ended: SWR 6.0.'],
+    [0, 'The carrier ended: SWR not read.'], [0xFFFF, 'The carrier ended: SWR over 10.']]) {
     const r = rig();
     r.c.press();
     r.c.state(TS(2), r.seq());

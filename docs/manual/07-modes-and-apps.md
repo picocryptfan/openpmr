@@ -85,7 +85,7 @@ The scope and waterfall are OpenPMR's own. Some frequencies show birdies, and th
 1. Plug the key or paddle into the 3.5 mm jack on the back ([chapter 11](11-sockets-power-battery.md#on-the-back)).
 2. Pick CW with MODE.
 3. In the Modes list, press ▶ on CW for the keyer: Speed (5 to 48 wpm), Keyer (iambic, reversed, straight), Pitch and Break-in. Set a straight key to straight. <!-- TX -->
-4. Settings › Modes has the rest: weight, paddles reversed, TX-to-RX delay (80 ms to start), the decoder and practice.
+4. Settings › Modes has the rest: weight, paddles reversed, TX-to-RX delay (320 ms to start), the decoder and practice.
 5. To practise, turn CW practice on: the paddles sound at the pitch you set and every key-up is refused. Turn it off to transmit. The Koch trainer teaches the letters. <!-- TX -->
 
 OpenPMR has no sidetone while it transmits yet.

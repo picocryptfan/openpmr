@@ -89,9 +89,17 @@ static void set_time(struct gps *g, uint32_t ms, uint32_t now)
             if (++g->f.month > 12u) { g->f.month = 1; g->f.year++; }
         }
     }
+    g->fresh = !(g->polled && g->have_time && ms == g->f.utc_ms);
+    /* A part that is asked gives its last sentence, up to a second old: a time new to us, the first one or one after a
+     * silence, isn't the time now. It counts from the next second, whose start falls between two answers */
+    if (g->fresh)
+        g->begun = !g->polled || (g->have_time && (ms + GPS_DAY_MS - g->f.utc_ms) % GPS_DAY_MS < 1500u && now - g->seen_ms < GPS_MOD_BEGIN_MS);
+    g->seen_ms = now;
+    g->have_time = true;
     g->f.utc_ms = ms;
-    g->f.flags |= GPS_F_TIME;
-    g->time_ms = now;
+    if (g->begun) g->f.flags |= GPS_F_TIME;
+    else g->f.flags &= (uint8_t)~GPS_F_TIME;
+    if (g->fresh) g->time_ms = now;
 }
 
 static int gga(struct gps *g, char **f, int nf, uint32_t now)
@@ -132,6 +140,7 @@ static int rmc(struct gps *g, char **f, int nf, uint32_t now)
 {
     if (nf < 10) return GPS_BAD;
     if (f[2][0] != 'A' && f[2][0] != 'V') return GPS_BAD;
+    g->fresh = false;
     int64_t d;
     if (strlen(f[9]) == 6 && num(f[9], 0, &d) && d >= 0) {
         const unsigned dd = (unsigned)(d / 10000), mm = (unsigned)(d / 100 % 100), yy = (unsigned)(d % 100);
@@ -236,6 +245,129 @@ int gps_grid(int32_t lat_e7, int32_t lon_e7, char *out, int chars)
     if (chars >= 8) { out[6] = (char)('0' + x / 20000000); out[7] = (char)('0' + y / 10000000); }
     out[chars] = 0;
     return chars;
+}
+
+size_t gps_out_feed(struct gps_out *o, uint8_t c)
+{
+    if (c == '$')
+        o->n = 0;                      /* a new one: what was cut before it goes */
+    else if (o->n == 0)
+        return 0;
+    if (o->n >= GPS_OUT_MAX) { o->n = 0; return 0; }
+    o->line[o->n++] = (char)c;
+    if (c != '\n')
+        return 0;
+    const size_t n = o->n;
+    o->n = 0;
+    return n;
+}
+
+/* ---- the cellular module with GNSS ---- */
+void gps_mod_init(struct gps_mod *m, uint32_t now_ms)
+{
+    memset(m, 0, sizeof *m);
+    m->baud = GPS_BAUD_PLAIN;
+    m->t0 = now_ms;
+}
+
+void gps_mod_rx(struct gps_mod *m, uint8_t c)
+{
+    if (m->st == GPS_MOD_LISTEN) {
+        if (m->last == '$' && (c == 'G' || c == 'B') && m->starts < 255u) m->starts++;
+        m->last = c;
+        return;
+    }
+    if (c != '\r' && c != '\n') {
+        if (m->n < sizeof m->line - 1u) m->line[m->n++] = (char)c;
+        return;
+    }
+    m->line[m->n] = 0;
+    if (!strcmp(m->line, "OK")) m->answer = 1;
+    else if (!strncmp(m->line, "ERROR", 5) || !strncmp(m->line, "+CME ERROR", 10)) m->answer = 2;
+    else if (!strncmp(m->line, "+QGNSSC: ", 9)) m->power = m->line[9] == '1';
+    m->n = 0;
+}
+
+static const char *mod_send(struct gps_mod *m, uint8_t st, const char *cmd, uint32_t now)
+{
+    m->st = st;
+    m->sent = 1;
+    m->sent_ms = now;
+    m->answer = 0;
+    m->n = 0;
+    return cmd;
+}
+
+static void mod_speed(struct gps_mod *m, uint8_t st, uint32_t baud, uint32_t now)
+{
+    m->st = st;
+    m->baud = baud;
+    m->t0 = now;
+    m->sent = m->fails = m->starts = m->last = m->n = m->answer = 0;
+}
+
+const char *gps_mod_tick(struct gps_mod *m, const struct gps *g, uint32_t now)
+{
+    static const char q_at[] = "AT\r\n", q_power[] = "AT+QGNSSC?\r\n", q_on[] = "AT+QGNSSC=1\r\n";
+    static const char *const q_read[3] = { "AT+QGNSSRD=\"NMEA/RMC\"\r\n", "AT+QGNSSRD=\"NMEA/GGA\"\r\n", "AT+QGNSSRD=\"NMEA/VTG\"\r\n" };
+    static const uint8_t wait[GPS_MOD_TRIES] = { 1, 4, 12, 12 };
+    if (m->st == GPS_MOD_PLAIN) return NULL;
+    if (m->st == GPS_MOD_LISTEN) {
+        if (m->starts >= 2u) m->st = GPS_MOD_PLAIN;
+        else if (m->tries < GPS_MOD_TRIES && now - m->t0 >= GPS_MOD_WAIT_MS * wait[m->tries]) mod_speed(m, GPS_MOD_AT, GPS_BAUD_MOD, now);
+        return NULL;
+    }
+    if (m->st == GPS_MOD_AT && !m->sent)
+        return now - m->t0 >= GPS_MOD_SETTLE_MS ? mod_send(m, GPS_MOD_AT, q_at, now) : NULL;
+    /* a command's answer, its own end or none in time */
+    uint8_t a = 0;
+    if (m->sent) {
+        a = m->answer;
+        if (!a) {
+            if (now - m->sent_ms < (m->st == GPS_MOD_AT ? GPS_MOD_SETTLE_MS : GPS_MOD_ANSWER_MS)) return NULL;
+            a = 2;
+        }
+        m->sent = 0;
+        m->fails = a == 1u ? 0u : (uint8_t)(m->fails + 1u);
+    }
+    switch (m->st) {
+    case GPS_MOD_AT:
+        if (a == 1u) { m->tries = 0; m->power = 0; return mod_send(m, GPS_MOD_POWER, q_power, now); }
+        if (m->fails < 3u) return mod_send(m, GPS_MOD_AT, q_at, now);
+        mod_speed(m, GPS_MOD_LISTEN, GPS_BAUD_PLAIN, now);
+        m->tries++;
+        return NULL;
+    case GPS_MOD_POWER:
+        if (!m->power) return mod_send(m, GPS_MOD_ON, q_on, now);
+        /* fall through */
+    case GPS_MOD_ON:
+        m->st = GPS_MOD_POLL;
+        m->step = 0;
+        m->fails = 0;
+        m->poll_ms = now - GPS_MOD_POLL_MS;
+        m->round_ms = now - GPS_MOD_ROUND_MS;
+        break;
+    default: break;
+    }
+    /* GPS_MOD_POLL. step: the read whose answer just came, 0 RMC, 1 GGA, 2 VTG */
+    if (m->fails >= GPS_MOD_FAILS) {
+        mod_speed(m, GPS_MOD_AT, GPS_BAUD_MOD, now);
+        return NULL;
+    }
+    if (a == 1u && m->step == 0u && (g->fresh || now - m->round_ms >= GPS_MOD_ROUND_MS)) {
+        m->round_ms = now;
+        m->step = 1;
+        return mod_send(m, GPS_MOD_POLL, q_read[1], now);
+    }
+    if (a == 1u && m->step == 1u) {
+        m->step = 2;
+        return mod_send(m, GPS_MOD_POLL, q_read[2], now);
+    }
+    if (a == 2u) m->poll_ms = now;          /* an error: not asked again at once */
+    if (now - m->poll_ms < GPS_MOD_POLL_MS) return NULL;
+    m->poll_ms = now;
+    m->step = 0;
+    return mod_send(m, GPS_MOD_POLL, q_read[0], now);
 }
 
 size_t gps_pcas03(char *out, size_t cap)

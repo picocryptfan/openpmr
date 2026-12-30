@@ -119,6 +119,7 @@ impl Radio {
                     Some((t::JS8_TX, vec![self.js8, 0, 0, 0, self.auto << 1, 0xE8, 3, 0, 0]))
                 }
                 t::WSPR_CTL => Some((t::WSPR_STATE, [vec![(p[0] != 0) as u8], vec![0; 24]].concat())),
+                t::SWEEP => Some((t::SWEEP, [vec![3, if p[0] == 1 { 1 } else { 2 }], vec![0; 16]].concat())),
                 t::SSTV_SEND => Some((t::SSTV_TX, vec![if p[0] != 0 { 1 } else { 4 }, p[1], 0, 0, 0, 0, 0, 0])),
                 t::TEXT_SEND => Some((0x52, vec![p[0], 20, (p.len() - 2) as u8, 0, 200, 0])),
                 t::PTT if p[0] != 0 && self.latched => None,
@@ -962,6 +963,7 @@ const SENDS: &[(u8, &[u8])] = &[
     (t::JS8_SEND, &[4, 0x7F, 0]),
     (t::SSTV_SEND, &[1, 8]),
     (t::WSPR_CTL, &[1, 10, 2, 10, 0, 0, 0]),
+    (t::SWEEP, &[1]),
     (t::TEXT_SEND, &[1, 1, b'C', b'Q']),
     (t::TEXT_SEND, &[2, 1, b'C', b'Q']),
 ];
@@ -973,6 +975,7 @@ fn ends() -> Vec<(u8, Vec<u8>)> {
         (t::JS8_SEND, vec![4, 0, 0]),
         (t::SSTV_SEND, vec![0, 0]),
         (t::WSPR_CTL, vec![0; 7]),
+        (t::SWEEP, vec![0]),
         (t::TEXT_SEND, vec![1, 2]),
         (t::TEXT_SEND, vec![2, 2]),
     ];
@@ -1091,7 +1094,7 @@ fn any_client_stops_a_guests_sends_with_no_lend() {
     let other = Got::attach(&hub, Role::Remote);
     let stops: &[(u8, &[u8])] = &[
         (t::PTT, &[0]), (t::TUNER_CTL, &[0]), (t::SCAN_CTL, &[0, 0, 0]), (t::SAT_CTL, &[0; 23]), (t::FT8_SEND, &[0, 0, 0, 0]),
-        (t::JS8_SEND, &[0, 0, 0]), (t::SSTV_SEND, &[0, 0]), (t::WSPR_CTL, &[0; 7]), (t::TEXT_SEND, &[1, 2]), (t::TEXT_SEND, &[4, 2]), (t::TEXT_SEND, &[5, 2]),
+        (t::JS8_SEND, &[0, 0, 0]), (t::SSTV_SEND, &[0, 0]), (t::WSPR_CTL, &[0; 7]), (t::SWEEP, &[0]), (t::SWEEP, &[2]), (t::TEXT_SEND, &[1, 2]), (t::TEXT_SEND, &[4, 2]), (t::TEXT_SEND, &[5, 2]),
     ];
     lock(&hub.inner).holder = Some(Holder::Remote(99));   // some other guest has the lend
     for c in [&page, &other] {
@@ -1141,6 +1144,34 @@ fn a_stop_is_told_to_the_other_clients_here() {
     assert_eq!(told(&page, t::TEXT_SEND), vec![vec![1, 2]]);
 }
 
+/// A program that sent RTTY an hour ago goes while the page sends CW: the page isn't told of a stop.
+#[test]
+fn a_client_that_goes_ends_nobody_elses_text() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let other = Got::attach(&hub, Role::Local);
+    other.send(&hub, t::TEXT_SEND, 9, &[2, 1, b'R']);
+    radio.serve(&hub);
+    page.send(&hub, t::TEXT_SEND, 10, &[1, 1, b'C', b'Q']);
+    radio.serve(&hub);
+    lock(&page.frames).clear();
+    other.send(&hub, t::BYE, 11, &[]);
+    assert_eq!(lock(&page.frames).iter().filter(|f| f.ty == t::TEXT_SEND).count(), 0);
+}
+
+/// Two programs start a send of the same kind before the radio has answered the first: the second's is stopped as it goes.
+#[test]
+fn a_second_start_on_its_way_is_not_forgotten() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let other = Got::attach(&hub, Role::Local);
+    page.send(&hub, t::TEXT_SEND, 9, &[3, 1, b'A']);
+    other.send(&hub, t::TEXT_SEND, 10, &[3, 1, b'B']);
+    radio.serve(&hub);
+    let seen = radio.seen.len();
+    other.send(&hub, t::BYE, 11, &[]);
+    radio.serve(&hub);
+    assert!(radio.seen[seen..].iter().any(|f| f.ty == t::TEXT_SEND && f.payload == [3, 2]), "the second's text is stopped");
+}
+
 /// The hub's list of what needs no lend against the radio's own (`oproto_needs_control`, read from its source): the
 /// same stops on both sides, and no message the hub lets through as a read that the radio wants control for.
 #[test]
@@ -1174,6 +1205,11 @@ fn the_stops_are_the_radios_own_list() {
                 assert_eq!(ret, "!(m->u.text.flags == OPROTO_TS_CLEAR && m->u.text.len == 0 && m->u.text.source >= 1 && m->u.text.source <= 5)");
                 assert_eq!(number("OPROTO_TS_CLEAR"), 2);
                 stops.push(t::TEXT_SEND);
+            }
+            _ if these == ["OP_SWEEP"] => {   // only its start: the ask passes too
+                assert_eq!(ret, "m->u.sweep.op == OPROTO_SWEEP_START");
+                assert_eq!((number("OPROTO_SWEEP_STOP"), number("OPROTO_SWEEP_START"), number("OPROTO_SWEEP_ASK"), number("OPROTO_SWEEP_STATE")), (0, SWEEP_START, SWEEP_ASK, SWEEP_STATE));
+                stops.push(t::SWEEP);
             }
             _ => {
                 let (what, stop) = ret.split_once(" != ").unwrap_or_else(|| panic!("a rule this test can't read: {ret}"));

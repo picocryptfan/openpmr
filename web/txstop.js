@@ -17,7 +17,7 @@
 (function (root) {
   'use strict';
   const NAMES = { ptt: 'PTT', ft8: 'FT8', ft4: 'FT4', js8: 'JS8', cw: 'CW', olivia: 'Olivia', hell: 'Hellschreiber', text: 'RTTY or PSK', nbems: 'NBEMS',
-    sstv: 'SSTV', wspr: 'WSPR beacons', tune: 'the tune', remote: 'keyed elsewhere', beacon: 'the beacon',
+    sstv: 'SSTV', wspr: 'WSPR beacons', sweep: 'the SWR sweep', tune: 'the tune', remote: 'keyed elsewhere', beacon: 'the beacon',
     vox: 'VOX', kiss: 'KISS TNC', rts: 'PTT by USB RTS', key: 'the key press' };
   const NO_STOP = new Set(['beacon', 'vox', 'kiss', 'rts', 'key']);   // settings and keys: never on by name, 'remote' stops what they key
   const names = ids => ids.map(i => (i === 'remote' ? 'the radio' : NAMES[i])).join(', ');

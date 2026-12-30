@@ -173,7 +173,9 @@ static void readings(const char *path)
     for (int b = 0; b < 10; b++) {
         struct pa *p = &pas[1][b], *a = &pas[0][b];         /* 13.8 V: read from step 13 up; under it as at 12.0 V */
         for (int i = 0; p->n && i < a->n; i++) if (a->p[i] <= 10) { p->p[p->n] = a->p[i]; p->w[p->n++] = a->w[i]; }
-        for (int i = 0; i < pas[2][b].n; i++) pas[2][b].p[i] *= b == 1 ? .875 / .7262 : .875;   /* read on FM, and 80 m before its cap */
+        for (int i = 0; i < pas[2][b].n; i++) pas[2][b].p[i] *= .875;   /* read on FM */
+        for (int r = 0; b == 1 && r < 2; r++)                /* read under the drive limit 80 m had */
+            for (int i = 0; i < pas[r][b].n; i++) pas[r][b].p[i] *= .7262;
     }
 }
 static double pa_watts(const struct pa *p, double pos)

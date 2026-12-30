@@ -44,6 +44,7 @@ void Pmr171Olivia_Run(void);              /* the main loop: decoded text to the 
 #ifndef PMR171_RX_ONLY
 /* the sender: TEXT_SEND target 4 (pmr171_cwtext_glue.c), the rules RTTY's and PSK's */
 struct oproto_msg;
+void Pmr171Olivia_LinkGone(int port);   /* port's session or control ended: its text ends */
 int Pmr171Olivia_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len);   /* 0 or an OPE_ code */
 void Pmr171Olivia_TextState(struct oproto_msg *a);
 int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a);   /* the main loop; the port to push TEXT_STATE to, or -1 */

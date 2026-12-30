@@ -59,7 +59,8 @@ enum keyer_why {
     KEYER_WHY_TX_TIMER,   /* the TX timer unkeyed */
     KEYER_WHY_CAP,        /* a loop sent its cap */
     KEYER_WHY_OTHER,      /* another TX source started */
-    KEYER_WHY_LIMIT       /* keyed KEYER_KEY_SLACK_MS past the clip's length: the audio stopped reading it */
+    KEYER_WHY_LIMIT,      /* keyed KEYER_KEY_SLACK_MS past the clip's length: the audio stopped reading it */
+    KEYER_WHY_LINK        /* the app stopped it, or the app whose key started it is gone */
 };
 
 enum {

@@ -92,8 +92,8 @@ int main(void)
                     }
                 }
             }
-    /* cap-80m: through the glue's lookup (band_index_tx, then the factor at step 25), 80 m in every plan
-     * is the capped slot and 40 m is not */
+    /* full-power: through the glue's lookup (band_index_tx, then the factor at step 25), 80 m in every plan
+     * has the step's whole drive, as 40 m */
     for (uint8_t plan = 0; plan < EEPROMCAL_PLAN_COUNT; plan++)
         for (uint8_t variant = 1; variant <= 3; variant++) {
             uint8_t o80, o40;
@@ -104,9 +104,9 @@ int main(void)
             CHECK(b80 == EEPROMCAL_BI_80M && b40 != EEPROMCAL_BI_80M, "80 m slot (plan %u): %u, 40 m %u", plan, b80, b40);
             CHECK(eepromcal_hfp_factor(EEPROMCAL_MODEL_PMR171, variant, &h, b80, c.range, st, &f80)
                   && eepromcal_hfp_factor(EEPROMCAL_MODEL_PMR171, variant, &h, b40, c.range, st, &f40)
-                  && f80 - f40 * EEPROMCAL_CAP_80M < 1e-5f && f40 * EEPROMCAL_CAP_80M - f80 < 1e-5f
+                  && f80 == f40
                   && f40 == (variant <= 2u ? 0.55f : 0.80f * 0.55f),
-                  "80 m capped, 40 m not (plan %u, A %u): %f %f", plan, variant, (double)f80, (double)f40);
+                  "80 m as 40 m (plan %u, A %u): %f %f", plan, variant, (double)f80, (double)f40);
         }
     /* the neighbour: nearest by its edge, the other side's index too */
     uint8_t other;
