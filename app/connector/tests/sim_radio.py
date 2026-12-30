@@ -471,6 +471,8 @@ class Radio:
                 if self.master is not None:
                     fcntl.ioctl(self.slave, termios.TIOCNXCL)
                 return
+        if self.master is None:                 # the cable is out
+            return
         # A program that is killed leaves its hold on the port (TIOCEXCL) as long as anybody has it open, which here is this
         # file. On a real port nobody else has it, and the hold goes with the program.
         fcntl.ioctl(self.slave, termios.TIOCNXCL)
