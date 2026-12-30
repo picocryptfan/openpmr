@@ -1376,9 +1376,9 @@ def page_taps(a):
         p.send(0x96, bytes(7))
         soon(lambda: not c.state()["sending"])
         r.radio.going = None
-        r.radio.key(True)
+        r.radio.order("ptt 1")      # a hand: without that the made-up radio ends a key-up that nobody repeats, at once
         r.ok(soon(lambda: c.state()["sending"]) and c.state().get("by") == "the radio itself", f"a hand on the radio's key after it is not: {c.state().get('by')}")
-        r.radio.key(False)
+        r.radio.order("ptt 0")
         soon(lambda: not c.state()["sending"])
         # what somebody started at the radio isn't the page's
         r.radio.going = 0x96
