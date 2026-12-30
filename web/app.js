@@ -197,7 +197,6 @@
       .on('hop', showSecure)
       .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
       .on('error', cwRefused)
-      .on('left', showLeft)
       .on('error', controlRefused)
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
       .on('held', ({ text }) => {   // cat-unkey-3: the page asks again by itself; Disconnect stops that
@@ -306,7 +305,6 @@
     for (const id of ['ptt', 'tune']) txHub.report(id, false);
     txHub.unkeyed();   // no more TX_STATE: Keyed elsewhere ends, and an end held for the radio to unkey goes through
     const farWhy = session && (session.t.far || inDash) ? session.t.why : '';
-    showLeft(null);
     if (window.pmrHome) window.pmrHome.count(null);
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin asks for it again
     const again = why === 'lost' && !hush && !demo && R.findable(lastPort);   // app-replug: back by itself when the radio is back
@@ -385,27 +383,6 @@
     window.pmrHome.count(null);
     ui['access-text'].textContent = session.refusal(f.about_type, f).message;
   }
-  // Inside Dashboard on the cable: a change held back because something was left on that may send by itself. One line says
-  // which, with the key that turns it off; it goes when that is done, at its Close, or with the radio.
-  let left = null, leftTimer = 0;
-  function showLeft(l) {
-    clearTimeout(leftTimer); left = l;
-    $('left-on').hidden = !l;
-    if (!l) return;
-    $('left-on-say').textContent = l.text;
-    $('left-on-off').textContent = l.key || ''; $('left-on-off').hidden = !l.key;
-    if (!l.key) leftTimer = setTimeout(() => showLeft(null), 8000);
-  }
-  $('left-on-close').onclick = () => showLeft(null);
-  $('left-on-off').onclick = async () => {
-    const l = left, s = session;
-    if (!l || !s) return;
-    try {
-      if (l.stop) { if (!s.stopAny()) throw new Error('No stop went out: stop it at the radio.'); }
-      else await s.request(O.T.SET_VALUE, { item: l.item, value: 0 }, [O.T.SETTING]);
-      if (s === session) showLeft({ text: l.done });
-    } catch (e) { if (s === session) showLeft(Object.assign({}, l, { text: 'Not turned off: ' + (e.message || e) })); }
-  };
   // look-build-3: with control and nothing wrong, the note on control takes no room: "You have control" in the strip on
   // top opens it, with its keys. Any other access shows the note by itself, as before.
   // S.dock (strip.js) marks the page held.
@@ -414,9 +391,11 @@
   // Inside another program there is no strip on top: the key that opens the note is in the bar below
   if (window.PmrLook && window.PmrLook.page) window.PmrLook.page.told(() => { const foot = document.querySelector('.dash-foot'), k = $('dash-ctl'); if (window.PmrLook.page.held() && foot && k.parentNode !== foot) foot.append(k, $('tx-lock')); });
   // The radio's own TX lock, on every page: what it says, and a key that turns it. Shown where this page may transmit.
-  let locked = null;
+  // Off asks for a second tap within 3 s, as Settings asks before a TX row.
+  let locked = null, sure = 0;
   function lockIs(f) {
     if (f && f.item !== TX_LOCK) return;
+    clearTimeout(sure); sure = 0;
     locked = f ? !!f.value : null;
     const k = $('tx-lock');
     k.hidden = locked === null || !session || !session.has(O.Cap.PTT);
@@ -430,8 +409,24 @@
     s.request(O.T.SET_GET, { item: TX_LOCK }, [O.T.SETTING]).then(f => { if (s === session) lockIs(f); }).catch(() => { if (s === session) lockIs(null); });
   }
   $('tx-lock').onclick = () => {
-    const s = session;
-    if (s && locked !== null) s.request(O.T.SET_VALUE, { item: TX_LOCK, value: locked ? 0 : 1 }, [O.T.SETTING]).then(f => { if (s === session) lockIs(f); }).catch(e => say('TX lock was not changed: ' + (e.message || e)));
+    const s = session, value = locked ? 0 : 1;
+    if (!s || locked === null) return;
+    if (!value && !sure) {
+      $('tx-lock').textContent = 'Tap again: TX lock off';
+      sure = setTimeout(() => { if (locked !== null) lockIs({ item: TX_LOCK, value: +locked }); }, 3000);
+      return;
+    }
+    // On: what is sent ends first, as the radio takes no TX row while it sends. A send that this page doesn't know of shows as BUSY.
+    let stopped = false, more = value ? 5 : 0;
+    const stop = () => { if (!stopped) { stopped = true; oneStop(); } };
+    if (value && txHub.current()) stop();
+    const set = () => s.request(O.T.SET_VALUE, { item: TX_LOCK, value }, [O.T.SETTING]).then(f => { if (s === session) lockIs(f); }).catch(e => {
+      if (s !== session) return;
+      if (more-- > 0 && e.code === O.Err.BUSY) { stop(); setTimeout(() => { if (s === session) set(); }, 300); return; }
+      lockIs({ item: TX_LOCK, value: +!!locked });
+      say('TX lock was not changed: ' + (e.message || e));
+    });
+    set();
   };
   function showAccess({ access, reason, wait }) {
     ui.access.hidden = access === O.Access.CONTROL;
@@ -781,8 +776,13 @@
   // The keep-alive ticks from a worker: a hidden tab slows page timers to once a second (§6.3).
   function startTicker() {
     if (ticker) return;
+    const tick = () => {
+      const s = session, held = s && s.keep.held;
+      if (s) s.pttTick();
+      if (held && !s.keep.held) { pttHeld = null; txHub.report('ptt', false); }   // it came a second late and let go
+    };
     if (inDash) {   // no worker from a blob: address there, and nothing to hold: PING may come late
-      const t = setInterval(() => session && session.pttTick(), 250);
+      const t = setInterval(tick, 250);
       ticker = { stop: () => clearInterval(t) };
       return;
     }
@@ -791,10 +791,10 @@
       const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
       const wk = new Worker(url);
       URL.revokeObjectURL(url);
-      wk.onmessage = () => session && session.pttTick();
+      wk.onmessage = tick;
       ticker = { stop: () => wk.terminate() };
     } catch (e) {
-      const t = setInterval(() => session && session.pttTick(), 50);
+      const t = setInterval(tick, 50);
       ticker = { stop: () => clearInterval(t) };
     }
   }
@@ -1130,10 +1130,9 @@
     for (const b of out.stored) chWork[b.index] = clone(b);
     chErrors(out.errors.map(x => 'Channel ' + x.index + ': ' + x.error));
     chShow();
-    if (out.stopped && !out.stored.length) { chSay(out.stopped + ' Your changes are still in the table.'); return; }
+
     chSay('Wrote ' + out.stored.length + ' channel' + (out.stored.length === 1 ? '' : 's')
-      + (out.errors.length ? '; the radio refused ' + out.errors.length + ', listed below with the reason.' : '.')
-      + (out.stopped ? ' Then it stopped, as the radio sends or may send by itself. The rest is still in the table.' : ''));
+      + (out.errors.length ? '; the radio refused ' + out.errors.length + ', listed below with the reason.' : '.'));
   }
   ch.write.addEventListener('click', () => {
     const list = C.changed(chStored, chWork);

@@ -115,32 +115,28 @@ test('on the cable the page is no far end, a stop reaches everything, and a radi
   }
 });
 
-test('a change held back by something left on says what it is and what turns it off', async () => {
-  const { door, con } = made({ whole: true }), s = new Session(new PageTransport(door, doc())), left = [];
-  s.on('left', l => left.push(l));
+test('a press is told before its first PTT on, and a page that stood still sends no late repeat', async () => {
+  const { door, con } = made({ whole: true }), s = new Session(new PageTransport(door, doc())), got = [], heard = con.heard;
   await s.open();
-  const heard = con.heard;
-  let detail = 0xE8;
   con.heard = m => {
-    if (typeof m !== 'string') return heard.call(con, m);
-    for (const f of new O.Decoder().feed(Uint8Array.from(Buffer.from(m, 'base64')), 0)) if (f.type === T.SET_VALUE) con.frame(T.ERROR, f.seq, { code: O.Err.BUSY, about_type: f.type, about_seq: f.seq, detail });
+    if (m && m.key) got.push('key');
+    if (typeof m === 'string') for (const f of new O.Decoder().feed(Uint8Array.from(Buffer.from(m, 'base64')), 0)) if (f.type === T.PTT) got.push(f.payload[0]);
+    return heard.call(con, m);
   };
-  const rows = [4127, 16928, 16932, 16890, 16793];   // hub.rs STARTS_TX, in its order
-  for (detail = 0xE8; detail <= 0xEC; detail++) await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), /on and may transmit by itself, so nothing was changed/);
-  assert.deepEqual(left.map(l => [l.item, l.key]), rows.map(r => [r, 'Turn it off']));
-  detail = 0xE5;
-  await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), e => e.held === true && /sending/.test(e.message));   // held: a restore stops at it
-  assert.equal(left[5].stop, true);
-  detail = 0xE4;
-  await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), /Not known yet/);
-  assert.equal(left[6].key, undefined);
-  detail = 0xEB;   // the page's clock goes by itself every 30 s: its refusal is nobody's change, so no line
-  const n = left.length;
-  con.frame(T.ERROR, 9, { code: O.Err.BUSY, about_type: T.TIME_SET, about_seq: 9, detail });
-  assert.equal(left.length, n);
-  detail = 0;   // the radio's own "busy" is no such thing
-  await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), e => !e.held && /The radio refused/.test(e.message));
-  assert.equal(left.length, 7);
+  s.has = () => true;
+  let now = s.now();
+  s.now = () => now;
+  assert.equal(s.pttOn(), true);
+  assert.equal(s.pttOn(), false);
+  now += 250; s.pttTick();
+  await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(got, ['key', 1, 1]);
+  now += 2000; s.pttTick(); s.pttTick(); now += 250; s.pttTick();
+  await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual([got.slice(3), s.keep.held], [[0], false]);
+  s.pttOn();
+  await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(got.slice(4), ['key', 1]);
   await s.close();
 });
 

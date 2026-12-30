@@ -1020,6 +1020,7 @@
     press(nowMs) { if (this.held) return false; this.held = true; this.lastMs = nowMs; this.sent++; this.send(1); return true; }
     tick(nowMs) {
       if (!this.held || nowMs - this.lastMs < PTT_REPEAT_MS) return false;
+      if (nowMs - this.lastMs >= PTT_TIMEOUT_MS) { this.release(); return false; }   // the page stood still: that key-up has ended, and a repeat would start another
       this.lastMs = nowMs; this.sent++; this.send(1); return true;
     }
     release() { if (!this.held) return false; this.held = false; this.send(0); return true; }

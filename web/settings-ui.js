@@ -36,10 +36,6 @@
     val.firstChild.dataset.k = 'text';
     const btn = (act, label, aria) => { const b = el('button', { type: 'button', title: aria }, label); b.dataset.act = act; b.setAttribute('aria-label', aria + ': ' + i.label); return b; };
     let c = settings.controlOf(i);   // A-9: which control, in settings.js
-    if (whole() && window.OprotoLink.BY_ITSELF.includes(i.item)) {   // inside Dashboard these may be turned off, not on
-      ctl.append(btn('off', 'Turn off', 'Turn off'), el('span', { className: 'note' }, 'turned on at the radio or in the OpenPMR app'));
-      c = {};
-    }
     if (c.kind === 'view' && window.PmrNav.away(c.addr)) c = { note: 'in the OpenPMR app' };
     if (c.kind === 'select') {
       const sel = el('select', { className: 'choice' });

@@ -64,20 +64,6 @@
     0xE6: "The computer at home is updating the radio's firmware. Wait until it is done.",
     0xE8: row('The CW beacon'), 0xE9: row('The APRS beacon'), 0xEA: row('The KISS TNC'), 0xEB: row('VOX'), 0xEC: row('PTT by USB RTS') };
 
-  // The same inside Dashboard on the cable, where the page may change everything but what sends: what was left on, in one
-  // line, and what turns it off: a row of the menu, or every stop there is. null: the refusal is about something else.
-  const ON = [[4127, 'The CW beacon is'], [16928, 'The APRS beacon is'], [16932, 'The KISS TNC is'], [16890, 'VOX is'], [16793, 'PTT by USB RTS is']];
-  const BY_ITSELF = ON.map(r => r[0]).concat(16822);   // and RS-232 CAT: from there these may be turned off, not on (page.rs near_rule)
-  const HOLDS_TX = [16553, 16874, 17057];   // TX lock, TX range, Watt protection: set there only within a second of a touch (page.rs needs_finger)
-  function leftOn(f) {
-    if (!f || f.code !== O.Err.BUSY) return null;
-    const r = ON[f.detail - 0xE8];
-    if (r) return { text: r[1] + ' on and may transmit by itself, so nothing was changed.', key: 'Turn it off', item: r[0], done: r[1] + ' off. Make your change again.' };
-    if (f.detail === 0xE5) return { text: 'The radio is sending, or a send waits for its time, so nothing was changed.', key: 'Stop it', stop: true, done: 'Stop sent. Make your change again.' };
-    if (f.detail === 0xE4) return { text: 'Not known yet whether the radio is set to send by itself, so nothing was changed. Try again in a few seconds.' };
-    return f.detail === 0xE6 ? { text: 'The radio\'s firmware is being updated, so nothing was changed. Wait until it is done.' } : null;
-  }
-
   class Session extends Emitter {
     constructor(transport, opts) {
       super();
@@ -279,8 +265,6 @@
     }
     refusal(type, f) {
       const near = this.t.near;   // inside Dashboard, with the radio on this computer's cable
-      const left = this.t.whole && leftOn(f);
-      if (left) return Object.assign(new O.OprotoError(f.code, left.text), { detail: f.detail, why: left.text, held: true });   // held: so will be every other change, until that is over
       if (this.t.whole && f.code === O.Err.NOT_ON_LINK) return Object.assign(new O.OprotoError(f.code, NOT_HERE), { detail: f.detail, why: NOT_HERE });
       if (near && f.code === O.Err.NOT_ON_LINK) return Object.assign(new O.OprotoError(f.code, HERE), { detail: f.detail });
       if (near && f.code === O.Err.BUSY && AT_HOME[f.detail]) return Object.assign(new O.OprotoError(f.code, AT_HOME[f.detail].replace(/ at home/g, '')), { detail: f.detail });
@@ -308,8 +292,6 @@
       for (const fr of this.dec.feed(bytes, this.now())) {
         let f;
         try { f = O.decodePayload(fr.type, fr.payload); } catch (e) { continue; } // unknown or unreadable: ignored (§7)
-        const left = this.t.whole && fr.type === T.ERROR && f.about_type !== T.TIME_SET && leftOn(f);   // TIME_SET goes by itself every 30 s
-        if (left) this.emit('left', left);
         const a = this.aside.get(fr.seq);
         if (a && a.replies.includes(fr.type)) { a.resolve(f); if (fr.type === T.SETTING) this.emit('setting', f); }   // as a request's below
         else if (a && fr.type === T.ERROR && f.about_seq === fr.seq && f.about_type === a.type) { a.reject(this.refusal(a.type, f)); continue; }
@@ -429,7 +411,11 @@
     }
     askControl() { return this.send(T.CONTROL, { want: 1 }); }
     giveControl() { this.keep.release(); return this.send(T.CONTROL, { want: 0 }); }
-    pttOn() { return this.connected && this.has(O.Cap.PTT) && this.keep.press(this.now()); }
+    pttOn() {
+      if (!this.connected || !this.has(O.Cap.PTT) || this.keep.held) return false;
+      if (this.t.keyDown) this.t.keyDown();
+      return this.keep.press(this.now());
+    }
     pttOff() { return this.keep.release(); }
     // Another program's stop: PTT off goes out even with no key-up held here, as VOX may be what it means to stop.
     // Over the line to a radio at home a stop is the one thing about sending that goes through (app/link/src/hub.rs remote_rule).
@@ -690,6 +676,8 @@
       if (this.up && !this.over) this.door.send(btoa(String.fromCharCode.apply(null, bytes)));
       return Promise.resolve();
     }
+    // A new press, told before its first PTT on: the connector takes no late repeat of an ended one for it (page.rs, `over`)
+    keyDown() { if (this.up && !this.over) this.door.send({ key: true }); }
     end() {
       this.over = true; clearInterval(this.timer);
       if (this.doc && this.doc.removeEventListener) this.doc.removeEventListener('visibilitychange', this.turned);
@@ -751,7 +739,7 @@
 
   // The page's line: each of the two only while it is on (look-build-3); its state when off is in Settings.
   const secureLine = (c, h) => [c && c.on ? cryptLine(c) : '', h && h.on ? hopLine(h) : ''].filter(Boolean).join('. ');
-  const api = { Emitter, Session, SerialTransport, NativeTransport, PageTransport, dropsLine, dropsNews, cryptLine, hopLine, secureLine, AT_HOME, leftOn, BY_ITSELF, HOLDS_TX };
+  const api = { Emitter, Session, SerialTransport, NativeTransport, PageTransport, dropsLine, dropsNews, cryptLine, hopLine, secureLine, AT_HOME };
   root.OprotoLink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
