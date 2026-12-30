@@ -213,6 +213,8 @@ def finger(on):
     """A finger, or the mouse's button, goes down in the page or up: Dashboard says so itself, and again every 250 ms."""
     global press, down
     press, down = press + on, on
+    if on:
+        js("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return 1")
     say(type="page", press=press, down=on)
 
 
@@ -374,6 +376,11 @@ ok(until(UP, 25), "a radio that takes CW text: the page is back")
 js("location.hash = 'operate/cw'; return 1")
 ok(until("!document.getElementById('cw-send').disabled", 10), "Send can be tapped")
 # words typed, and Send pressed with the mouse while the field is in use: the page holds still under it
+for w in (win, view):            # the window is in use, as Dashboard's is: else no field has the focus in the page's own eyes
+    e = Gdk.Event.new(Gdk.EventType.FOCUS_CHANGE)
+    e.focus_change.window, e.focus_change.in_ = w.get_window(), 1
+    w.event(e)
+view.grab_focus()
 js("const f = document.getElementById('cw-text'); f.focus(); f.value = 'EE'; return 1")
 turn(0.5)
 TOP = "return Math.round(document.getElementById('cw-send').getBoundingClientRect().top)"
@@ -433,9 +440,9 @@ ends(lambda: radio.order("trip"), "the TX timer")
 ends(lambda: radio.order("lock"), "TX lock turned on at the radio")
 turn(0.5)
 # locked: the page says so and asks for nothing; and a start that comes all the same, the radio refuses
-SEEN = "document.getElementById('cw-why').textContent"
+SAYS = "document.getElementById('cw-why').textContent"
 n = radio.asks
-ok(not text("CQ TEST") and "TX lock is on" in str(js("return " + SEEN)) and js("return document.getElementById('cw-queue').textContent") == "empty", f"with TX lock on a tapped text goes nowhere: {js('return ' + SEEN)!r}")
+ok(not text("CQ TEST") and "TX lock is on" in str(js("return " + SAYS)) and js("return document.getElementById('cw-queue').textContent") == "empty", f"with TX lock on a tapped text goes nowhere: {js('return ' + SAYS)!r}")
 STARTS = "[['TUNER_CTL', { action: 1 }], ['SWEEP', { op: 1 }], ['PTT', { on: 1 }], ['FT8_SEND', { action: 1, parity: 0, hz: 1500, text: 'CQ' }], ['TEXT_SEND', { target: 3, flags: 1, text: 'CQ' }]]"
 ok(js(f"const s = pmrApp.session(); return {STARTS}.every(([t, f]) => s.send(Oproto.T[t], f) === -1)") is True and radio.asks == n and until(STATUS + ".includes('TX lock is on')", 1), f"nor any other start, and the line at the top says it: {js('return ' + STATUS)!r}")
 js("const s = pmrApp.session(); s.locked = false; s.send(Oproto.T.PTT, { on: 1 }); s.send(Oproto.T.TEXT_SEND, { target: 1, flags: 1, text: 'E' }); return 1")
