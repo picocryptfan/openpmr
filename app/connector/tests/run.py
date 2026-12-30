@@ -1505,8 +1505,7 @@ def page_held(a):
                 n[0] += 1
                 p.press = n[0]
                 c.say(type="page", press=n[0], down=True)
-            else:
-                go["page"] = False
+            # else the page goes on, and Dashboard puts `down: true` beside what it sends
             off(r, *((0.4, 1.4) if "word" in how else (0, 0.4)), t0, how + ", whatever the page says")
             rest(go)
         # the page stands still, its key-up ends, and one repeat of it comes 2 s late
@@ -1567,6 +1566,7 @@ def page_held(a):
             mark = len(r.radio.log)
             p.send(R.PTT, b"\1")
             soon(lambda: r.radio.keyed, 0.7)
+            time.sleep(0.3)
             return b"".join(b[:1] for _, k, b in list(r.radio.log)[mark:] if k == R.PTT)
         r.ok(dash(), "Dashboard's Hold to talk sends")
         r.radio.order("trip")
@@ -1575,6 +1575,18 @@ def page_held(a):
         time.sleep(0.2)
         got = touch()
         r.ok(r.radio.keyed and got == b"\0\1", f"the first press in the page sends then: {got.hex()}")
+        p.down = False
+        p.send(R.PTT, b"\0")
+        r.ok(soon(lambda: not r.radio.keyed and c.state()["sending"] is False), "and ends")
+        go = hold()
+        t0 = time.monotonic()
+        r.radio.order("trip")
+        off(r, 0, 0.4, t0, "the radio ends the page's own")
+        time.sleep(0.6)
+        r.ok(not r.radio.keyed, "and the repeats that still come don't key it again")
+        rest(go)
+        touch()
+        r.ok(r.radio.keyed, "the next press does")
         p.down = False
         p.send(R.PTT, b"\0")
         r.ok(soon(lambda: not r.radio.keyed and c.state()["sending"] is False), "and ends")

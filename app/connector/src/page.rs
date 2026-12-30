@@ -197,8 +197,9 @@ impl Con {
         }
     }
     /// A touch in the page, by Dashboard's own screen: `press` goes up with each, and the last comes again every 250 ms while the
-    /// finger stays. A key-up that a finger holds ends with it, whatever the page itself says.
-    fn finger(&mut self, press: i64, down: bool) {
+    /// finger stays. A key-up that a finger holds ends with it, whatever the page itself says. `own`: the screen's own word, and not
+    /// the last touch beside what the page sent: that is the page's doing, and lengthens nothing.
+    fn finger(&mut self, press: i64, down: bool, own: bool) {
         // a tap is often over when its message is made; the first number heard may be an old one
         if press > 0 && (down || self.page.down || self.page.press.map_or(false, |p| press > p)) {
             self.page.touched = Some(Instant::now());
@@ -206,7 +207,9 @@ impl Con {
         (self.page.press, self.page.down) = (Some(press), down);
         if let Some(h) = self.page.hold.as_mut() {
             if down && h.press == press {
-                h.until = Instant::now() + HOLD;
+                if own {
+                    h.until = Instant::now() + HOLD;
+                }
             } else {
                 self.page_unkey("released");
             }
@@ -323,7 +326,7 @@ impl Con {
     /// A `page` message from Dashboard.
     pub fn page_said(&mut self, m: &Value) {
         if let (Some(press), Some(down)) = (m.get("press").and_then(Value::as_i64), m.get("down").and_then(Value::as_bool)) {
-            self.finger(press, down);
+            self.finger(press, down, m.get("data").is_none());
         }
         if let Some(on) = m.get("shown").and_then(Value::as_bool) {
             self.page.away = !on;
