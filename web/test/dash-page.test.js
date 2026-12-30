@@ -124,7 +124,7 @@ test('a press is told before its first PTT on, and a page that stood still sends
     return heard.call(con, m);
   };
   s.has = () => true;
-  let now = s.now();
+  let now = Math.ceil(s.now());   // whole: 250 ms on is 250
   s.now = () => now;
   assert.equal(s.pttOn(), true);
   assert.equal(s.pttOn(), false);
