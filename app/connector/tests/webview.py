@@ -85,6 +85,7 @@ radio.order(f"caps {sim_radio.CAPS | 1 << 13 | 1 << 9} {1 << 9}")
 radio.order("stores")
 port = radio.port
 keep = tempfile.TemporaryDirectory()
+beats = []                                        # when the connector asked whether the page is alive, and when it answered
 con, asked, press, down = None, [], 0, False      # press: Dashboard's count of touches in the page; down: the finger is there
 
 
@@ -97,6 +98,8 @@ def start():
         for line in p.stdout:
             m = json.loads(line)
             if m["type"] == "page":
+                if m["data"] == {"beat": True}:
+                    beats.append([time.monotonic(), None])
                 GLib.idle_add(give, m["data"], priority=GLib.PRIORITY_DEFAULT)     # not after every redraw
     threading.Thread(target=read, daemon=True).start()
 
@@ -132,6 +135,8 @@ ucm.register_script_message_handler("radio")
 
 def came(_, r):
     d = json.loads(r.get_js_value().to_string())
+    if "got" in d and beats and beats[-1][1] is None:
+        beats[-1][1] = time.monotonic()
     asked.append(d)
     say(type="page", data=d, press=press, down=down)
 
@@ -446,7 +451,30 @@ turn(0.8)
 js("const t = performance.now(); while (performance.now() - t < 3500); return 1", 8)
 ok(until("document.getElementById('cw-queue').textContent === 'empty'", 20) and "".join(c for _, c in radio.said).strip() == "CQ CQ DE TEST TEST K", f"goes on where it was: {''.join(c for _, c in radio.said)!r}, on the air {len(radio.ons)} times")
 radio.order("unsaid")
+# the page in the background goes on answering; its process killed, what it started ends with Dashboard still there
+def lag(since):
+    l = [round(b - a, 2) for a, b in beats[since:-1] if b]
+    return f"{len(l)} of {len(beats[since:-1])} answered, the slowest after {max(l, default=None)} s"
+n, on = len(beats), text(" ".join([LONG] * 3))
+turn(6)
+seen, n = lag(n), len(beats)
+view.hide()
+turn(25)
+ok(on and radio.keyed and js("return document.hidden") is True and all(b and b - a < 2 for a, b in beats[n:-1]) and len(beats) - n > 15, f"a tapped text goes on with the page hidden 25 s: {lag(n)} (shown: {seen})")
+view.show()
 turn(1)
+on, was = radio.keyed, time.monotonic()
+view.terminate_web_process()
+while radio.keyed and time.monotonic() - was < 15:
+    turn(0.1)
+gone = time.monotonic() - was
+ok(on and not radio.keyed and gone < 7, f"the page's process killed: the radio is off after {gone:.1f} s")
+view.load_uri("radio-page://openpmr/index.html")
+turn(2)
+ok(until(UP, 25), "and a page opened again is there")
+js("location.hash = 'digital/cw'; return 1")
+turn(1)
+radio.order("unsaid")
 GLib.source_remove(beat)
 radio.order("wpm 0")
 radio.order("row 16553 1")

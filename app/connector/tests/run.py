@@ -1109,18 +1109,19 @@ class Page:
 
     def tell(self):
         """As link.js does: how much it has got since the last {"up"}. Not while it is `asleep`."""
-        told = 0
+        told, beats = 0, 0
         while self.c.p.poll() is None:
             time.sleep(0.05)
             n = 0
             with self.c.cond:
+                asked = sum(m["type"] == "page" and isinstance(m["data"], dict) and bool(m["data"].get("beat")) for _, m in self.c.got)
                 for _, m in reversed(self.c.got):
                     if m["type"] == "page" and isinstance(m["data"], dict) and m["data"].get("up"):
                         break
                     if m["type"] == "page" and isinstance(m["data"], str):
                         n += len(m["data"])
-            if n != told and not self.asleep:
-                told = n
+            if (n != told or asked != beats) and not self.asleep:
+                told, beats = n, asked
                 self.c.say(type="page", data={"got": n})
 
     def frames(self, since=None):

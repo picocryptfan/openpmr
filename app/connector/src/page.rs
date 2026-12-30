@@ -1,6 +1,6 @@
 //! Our own page (web/) inside Dashboard: the radio's protocol in the `data` of `page` messages, both ways ("Pages of your
 //! own" in tools/radio-connector/design.md). A text is base64 of whole frames. An object is a word: from the page
-//! {"open": true}, {"shown": true or false} and {"got": characters of these texts since {"up"}}, to it {"up": true, "home"}, {"up": false, "why"} and {"say"}.
+//! {"open": true}, {"shown": true or false} and {"got": characters of these texts since {"up"}}, to it {"up": true, "home"}, {"up": false, "why"}, {"say"} and {"beat": true}, answered by {"got"}.
 //!
 //! On the cable the page may what the app's own window may, sending too, but for the few things in `near_rule`. It has a client of
 //! its own at the hub there, as that window has, so the hub finds the answers to its questions and knows what it started. HELLO,
@@ -47,6 +47,9 @@ const FINGER: Duration = Duration::from_millis(1000);
 /// long between two sends, when a word comes every 5 seconds only.
 const SILENCE: Duration = Duration::from_secs(3);
 const SILENCE_BETWEEN: Duration = Duration::from_secs(10);
+/// And this long after the page's own last word while the radio sends (it is asked for one each second, {"beat"}), between two sends as above: its
+/// process may be gone with Dashboard still there. Longer than a page that is only busy stands still.
+const PAGE_SILENT: Duration = Duration::from_secs(5);
 
 /// What the page may send on the cable: all that the app's window may, but the encryption keys and what writes the firmware.
 fn near_rule(ty: u8, p: &[u8]) -> bool {
@@ -109,6 +112,9 @@ pub struct Page {
     press: Option<i64>,
     down: bool,
     touched: Option<Instant>,
+    /// When it last said anything itself.
+    said: Option<Instant>,
+    beat: Option<Instant>,
     hold: Option<Hold>,
     /// The last touch that started a key-up, or was turned down for one: each touch starts one at the most, so a repeat that
     /// still comes, however late and from whichever page, starts nothing.
@@ -273,7 +279,12 @@ impl Con {
         }
         let silent = now.saturating_duration_since(self.heard);
         let sends = self.on_since.map_or(false, |a| now.saturating_duration_since(a) >= SILENCE);
-        if self.page_on() && (silent >= SILENCE_BETWEEN || sends && silent >= SILENCE) {
+        if self.page_on() && self.page.beat.map_or(true, |a| now.saturating_duration_since(a) >= Duration::from_secs(1)) {
+            self.page.beat = Some(now);
+            self.tell(json!({"type": "page", "data": {"beat": true}}));
+        }
+        let mute = self.page.said.map_or(Duration::ZERO, |a| now.saturating_duration_since(a));
+        if self.page_on() && (silent.max(mute) >= SILENCE_BETWEEN || sends && (silent >= SILENCE || mute >= PAGE_SILENT)) {
             self.page_ends("no-repeat");
         }
     }
@@ -334,6 +345,9 @@ impl Con {
                 self.page_unkey("released"); // Dashboard shows another page: no finger is on this one
             }
             self.page_turns();
+        }
+        if m.get("data").is_some() {
+            self.page.said = Some(Instant::now());
         }
         match m.get("data") {
             Some(Value::String(s)) => {

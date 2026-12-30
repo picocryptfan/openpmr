@@ -688,6 +688,7 @@
         }
         else if (m.image || m.update || 'piece' in m) { const f = PageTransport.firm || PageTransport.stray; if (f) f(m); }
       }
+      if (m && m.beat) { this.door.send({ got: this.n || 0 }); return; }   // this page is alive; else what it started ends (page.rs, PAGE_SILENT)
       if (this.over) return;
       this.at = this.now();
       if (typeof m === 'string') {
