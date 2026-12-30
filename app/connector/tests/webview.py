@@ -300,6 +300,8 @@ if radio.hz != 14_074_000:
     js("await pmrApp.session().request(Oproto.T.STATE_SET, { rx_hz: 14074000, mode: 1 }, [Oproto.T.STATE]); return 1")
     print("  (tuned by the session, not by the field)")
 ok(radio.hz == 14_074_000 and until("pmrApp.session().state.rx_hz === 14074000"), "it tunes the radio, and shows it")
+radio.order("row 16553 0")   # TX lock, which the order "stores" turned on
+turn(0.3)
 WHY = "document.getElementById('ptt-why').textContent"
 js("for (const t of ['keydown', 'keyup']) document.body.dispatchEvent(new KeyboardEvent(t, { key: ' ', bubbles: true, cancelable: true })); return 1")
 turn(0.7)
@@ -343,7 +345,6 @@ TUNE = "pmrApp.session().setState({ rx_hz: 14075000 }).catch(() => {}); return 1
 js(TUNE)
 ok(until("pmrApp.session().state.rx_hz === 14075000", 5) and radio.hz == 14_075_000, "with VOX left on a change goes through, as in the app")
 radio.order("row 16890 0")
-radio.order("row 16553 0")   # TX lock, which the order "stores" turned on
 # Dashboard's own Hold to talk sends: the page's key is red, and a press on it stops that
 say(type="send", id=50, press=1, on=True)
 for _ in range(4):
@@ -370,7 +371,7 @@ start()
 UP = "!!(pmrApp.session() && pmrApp.session().connected && pmrApp.session().state && pmrApp.session().access === 2)"
 turn(1)
 ok(until(UP, 25), "a radio that takes CW text: the page is back")
-js("location.hash = 'digital/cw'; return 1")
+js("location.hash = 'operate/cw'; return 1")
 ok(until("!document.getElementById('cw-send').disabled", 10), "Send can be tapped")
 # words typed, and Send pressed with the mouse while the field is in use: the page holds still under it
 js("const f = document.getElementById('cw-text'); f.focus(); f.value = 'EE'; return 1")
@@ -473,7 +474,7 @@ ok(on and not radio.keyed and gone < 7, f"the page's process killed: the radio i
 view.load_uri("radio-page://openpmr/index.html")
 turn(2)
 ok(until(UP, 25), "and a page opened again is there")
-js("location.hash = 'digital/cw'; return 1")
+js("location.hash = 'operate/cw'; return 1")
 turn(1)
 radio.order("unsaid")
 GLib.source_remove(beat)
