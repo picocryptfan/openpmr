@@ -1023,8 +1023,9 @@ fn ask(ws: &mut WebSocket<Tls>) -> Option<Ask> {
 }
 
 /// Whether the message is exactly one whole protocol frame.
-fn one_frame(b: &[u8]) -> Option<Frame> {
-    let mut f = Decoder::default().feed(b, Instant::now());
+fn one_frame(b: &[u8]) -> Option<Frame> { whole(Decoder::default(), b) }
+fn whole(mut d: Decoder, b: &[u8]) -> Option<Frame> {
+    let mut f = d.feed(b, Instant::now());
     let len = f.first().map(|x| x.payload.len() + crate::hub::HEADER + 2);
     if f.len() == 1 && len == Some(b.len()) {
         f.pop()
@@ -1249,7 +1250,7 @@ fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, out: &Outbox, end: &Mutex<O
                     // With nobody else on a stream, each start and stop of it goes on to the radio too.
                     let asks = matches!(f.ty, t::STATE_GET | t::SET_GET | t::MEM_GET | t::CHAN_INFO_GET | t::CHAN_READ | t::SUBSCRIBE);
                     room -= if asks { READ_COST } else { 1.0 };
-                    if let (t::SUBSCRIBE, [stream @ 1..=STREAM_AUDIO, rate, points, _]) = (f.ty, &f.payload[..]) {
+                    if let (t::SUBSCRIBE, [stream @ 1..=STREAM_AUDIO, rate, points, _, ..]) = (f.ty, &f.payload[..]) {
                         out.wants(*stream, *rate != 0);
                         if *stream == STREAM_AUDIO {
                             listens = *rate != 0;
@@ -1431,7 +1432,7 @@ impl Remote {
     pub fn next(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, ()> {
         let _ = self.ws.get_ref().sock.set_read_timeout(Some(wait));
         match self.ws.read() {
-            Ok(Message::Binary(b)) => Ok((b.first() == Some(&MARK) || one_frame(&b).is_some()).then_some(b)),
+            Ok(Message::Binary(b)) => Ok((b.first() == Some(&MARK) || whole(Decoder::long(), &b).is_some()).then_some(b)),
             Ok(Message::Text(t)) => {
                 self.why = serde_json::from_str::<Answer>(&t).map(|a| a.why).unwrap_or_default();
                 Err(())
@@ -1450,7 +1451,7 @@ impl Remote {
             let _ = self.ws.get_ref().sock.set_read_timeout(Some(left));
             match self.ws.read() {
                 Ok(Message::Binary(b)) => {
-                    if let Some(f) = one_frame(&b) {
+                    if let Some(f) = whole(Decoder::long(), &b) {
                         return Some(f);
                     }
                 }

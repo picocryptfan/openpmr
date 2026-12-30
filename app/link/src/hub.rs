@@ -6,9 +6,10 @@
 //! receive audio's stop or BYE. It keeps who listens to the radio's receive audio: only they get its frames, and the last one's
 //! going turns it off.
 
+use crate::fine::{Rows, Wish, RADIO_POINTS};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use crate::rigctld::{Answer, Link, LinkErr, Op, SetFields};
@@ -17,6 +18,9 @@ pub const SYNC0: u8 = 0xC3;
 pub const SYNC1: u8 = 0x5A;
 pub const HEADER: usize = 6;
 pub const PAYLOAD_MAX: usize = 1024;
+/// A SPECTRUM row of fine.rs is longer, for a client that asked for one: `POINTS` of them, and the scale byte.
+pub const ROW_MAX: usize = crate::fine::HEAD + crate::fine::POINTS as usize + 1;
+fn most(ty: u8) -> usize { if ty == t::SPECTRUM { ROW_MAX } else { PAYLOAD_MAX } }
 /// A partial frame older than this is dropped, as the radio's decoder does (oproto.js IDLE_MS).
 const IDLE: Duration = Duration::from_millis(500);
 
@@ -105,6 +109,15 @@ pub const ERR_BAD_VALUE: u8 = 3;
 pub const ERR_TX_REFUSED: u8 = 9;
 /// SUBSCRIBE's stream 5, the radio's receive audio.
 pub const STREAM_AUDIO: u8 = 5;
+/// Stream 3, and what its fine rows are made of (fine.rs): stream 7, and its bit in HELLO_ACK's second capability word.
+pub const STREAM_SPECTRUM: u8 = 3;
+const STREAM_IQ: u8 = 7;
+const CAP2_IQ: u8 = 1 << 1; // bit 9: the second byte's
+/// The I/Q goes on this long after the last one who asked for fine rows. Without any it is asked for again after
+/// `IQ_AGAIN`, and after this long without a fine row a client has the radio's own.
+const FINE_REST: Duration = Duration::from_secs(2);
+const IQ_AGAIN: Duration = Duration::from_secs(10);
+const FINE_GONE: Duration = Duration::from_secs(1);
 /// ERROR's not-on-this-link code; detail 1: RESTART is for a client near the radio (USB or Bluetooth), never one relayed.
 pub const ERR_LINK_REFUSED: u8 = 15;
 pub const WHY_NOT_NEAR: u8 = 1;
@@ -249,7 +262,7 @@ pub fn crc16(b: &[u8]) -> u16 {
 
 /// One frame's bytes.
 pub fn frame(ty: u8, seq: u8, payload: &[u8]) -> Vec<u8> {
-    let n = payload.len().min(PAYLOAD_MAX);
+    let n = payload.len().min(most(ty));
     let mut out = vec![SYNC0, SYNC1, (n & 0xFF) as u8, (n >> 8) as u8, ty, seq];
     out.extend_from_slice(&payload[..n]);
     let crc = crc16(&out[2..]);
@@ -270,9 +283,12 @@ pub struct Frame {
 pub struct Decoder {
     buf: Vec<u8>,
     last: Option<Instant>,
+    /// Takes the long rows of fine.rs too: for one who may have asked for them, never for the radio's own bytes.
+    long: bool,
 }
 
 impl Decoder {
+    pub fn long() -> Decoder { Decoder { long: true, ..Decoder::default() } }
     pub fn feed(&mut self, data: &[u8], now: Instant) -> Vec<Frame> {
         let mut out = Vec::new();
         for &byte in data {
@@ -295,7 +311,7 @@ impl Decoder {
                     break;
                 } else {
                     let n = b[2] as usize | (b[3] as usize) << 8;
-                    if n > PAYLOAD_MAX {
+                    if n > PAYLOAD_MAX && (!self.long || n > b.get(4).map_or(ROW_MAX, |ty| most(*ty))) {
                         true
                     } else if b.len() < n + HEADER + 2 {
                         break;
@@ -371,7 +387,7 @@ pub fn remote_rule(send: bool, level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8
         t::STATE_GET | t::CHAN_INFO_GET => (p.is_empty(), false), // the four reads at their exact length
         t::MEM_GET => (p.len() == 2, false),
         t::CHAN_READ => (p.len() == 4, false),
-        t::SUBSCRIBE => (p.len() == 4 && (1..=STREAM_AUDIO).contains(&first), false), // state, meters, spectrum, text, sound
+        t::SUBSCRIBE => ((p.len() == 4 && (1..=STREAM_AUDIO).contains(&first)) || Wish::right(p), false), // state, meters, spectrum (and a part of it), text, sound
         t::SET_GET => (p.len() == 2 && remote_row(p).is_some(), false),
         t::CONTROL => (p.len() == 1, first != 0),
         t::STATE_SET => (remote_state(p), true),
@@ -654,11 +670,116 @@ struct Inner {
     born: Instant,
     gone: Vec<u32>,
     write: Writer,
+    /// The radio is on another computer's cable (`Hub::set_far`): that one makes the fine rows.
+    far: bool,
+    /// Who asked for more than the radio's own rows, and when a fine one last went there.
+    fine: BTreeMap<u32, (Wish, Option<Instant>)>,
+    /// Their maker, there since the first asked; and the hub's own reading of stream 7.
+    rows: Option<Arc<Rows>>,
+    iq: OwnIq,
+    me: Weak<Hub>,
+}
+
+/// The hub as a reader of the I/Q, beside the page.
+#[derive(Default)]
+struct OwnIq {
+    on: bool,
+    /// The number of its question that isn't answered yet.
+    seq: Option<u8>,
+    asked: Option<Instant>,
+    came: Option<Instant>,
+    /// Nobody asks for fine rows since.
+    left: Option<Instant>,
+    /// This radio, or this link, has none.
+    none: bool,
 }
 
 impl Inner {
+    /// SUBSCRIBE to the spectrum, as it goes on to the radio: what the radio itself can't give is made here.
+    fn fine_asked(&mut self, id: u32, own: bool, p: &[u8], now: Instant) -> Vec<u8> {
+        let Some(w) = Wish::read(p) else { return p.to_vec() };
+        let fine = own && w.fine();
+        if fine {
+            let was = self.fine.get(&id).and_then(|f| f.1);
+            self.fine.insert(id, (w, was));
+        } else {
+            self.fine.remove(&id);
+        }
+        self.fine_turn(now);
+        let [a, b] = if fine { RADIO_POINTS } else { w.points.min(RADIO_POINTS) }.to_le_bytes();
+        vec![STREAM_SPECTRUM, w.rate, a, b]
+    }
+    /// The radio has the I/Q, and gave it when asked.
+    fn has_iq(&self) -> bool {
+        let Some(a) = &self.ack else { return false };
+        let name = a.get(11).copied().unwrap_or(0) as usize;
+        !self.iq.none && a.get(13 + name).map_or(false, |b| b & CAP2_IQ != 0)
+    }
+    /// Stream 7 asked for and let go, as somebody wants fine rows or not.
+    fn fine_turn(&mut self, now: Instant) {
+        if !self.fine.is_empty() && self.has_iq() {
+            self.iq.left = None;
+            if self.rows.is_none() {
+                self.rows = Some(Rows::start(self.me.clone()));
+            }
+            let since = |a: Option<Instant>| a.map_or(Duration::MAX, |a| now.saturating_duration_since(a));
+            if !self.iq.on || (since(self.iq.came) > FINE_GONE && since(self.iq.asked) >= IQ_AGAIN) {
+                self.iq.on = true;
+                self.iq.asked = Some(now);
+                self.hub_send(t::SUBSCRIBE, &[STREAM_IQ, 1, 0, 0]);
+                self.iq.seq = Some(self.seq);
+            }
+        } else if self.iq.on && now.saturating_duration_since(*self.iq.left.get_or_insert(now)) >= FINE_REST {
+            self.iq.on = false;
+            if !self.iq_wanted() {
+                self.hub_send(t::SUBSCRIBE, &[STREAM_IQ, 0, 0, 0]);
+                self.iq.seq = Some(self.seq);
+            }
+        }
+        if let Some(r) = &self.rows {
+            r.wishes(if self.iq.on { self.fine.values().map(|f| f.0).collect() } else { Vec::new() });
+        }
+    }
+    /// Somebody else has the I/Q on: the page, or a guest with the lend.
+    fn iq_wanted(&self) -> bool { self.changed.contains(&STREAM_IQ) || self.streams.get(&STREAM_IQ).map_or(false, |p| p.get(1).copied().unwrap_or(0) != 0) }
+    /// The answer to the hub's own question about stream 7. True: it was that.
+    fn iq_answer(&mut self, f: &Frame) -> bool {
+        let no = match f.ty {
+            t::SUBSCRIBED if f.payload.first() == Some(&STREAM_IQ) => self.iq.on && f.payload.get(1) == Some(&0),
+            t::ERROR if f.payload.get(1) == Some(&t::SUBSCRIBE) => f.payload.first() != Some(&ERR_BUSY), // a backup runs: asked again
+            _ => return false,
+        };
+        if self.iq.seq != Some(f.seq) {
+            return false;
+        }
+        self.iq.seq = None;
+        self.iq.none |= no;
+        true
+    }
+    /// SUBSCRIBED as client `id` is told it: the points of its own rows, where they are made here.
+    fn told_points(&self, id: u32, p: &[u8]) -> Vec<u8> {
+        match self.fine.get(&id) {
+            Some((w, _)) if p.first() == Some(&STREAM_SPECTRUM) && p.get(1) != Some(&0) && self.has_iq() => {
+                let [a, b] = w.points.to_le_bytes();
+                vec![STREAM_SPECTRUM, w.rate, a, b]
+            }
+            _ => p.to_vec(),
+        }
+    }
+    /// The radio's own row: for all but those whose fine ones come.
+    fn own_row(&mut self, f: &Frame, now: Instant) {
+        let bytes = frame(f.ty, f.seq, &f.payload);
+        for id in self.clients.keys().copied().collect::<Vec<_>>() {
+            if !self.fine.get(&id).and_then(|w| w.1).map_or(false, |a| now.saturating_duration_since(a) < FINE_GONE) {
+                self.deliver(id, Delivery::Bytes(bytes.clone()));
+            }
+        }
+    }
     fn next_seq(&mut self) -> u8 {
         self.seq = self.seq.wrapping_add(1);
+        if self.iq.seq == Some(self.seq) {
+            self.iq.seq = None;
+        }
         if self.own_stop == Some(self.seq) {
             self.own_stop = None; // never answered, and the number is another request's now
         }
@@ -1022,7 +1143,10 @@ impl Inner {
         let runs = self.wish(stream);
         self.watch.insert((stream, id), f.payload.clone());
         match runs {
-            Some(p) => self.reply(id, t::SUBSCRIBED, f.seq, &p),
+            Some(p) => {
+                let p = self.told_points(id, &p);
+                self.reply(id, t::SUBSCRIBED, f.seq, &p)
+            }
             None => {
                 self.forward(id, f, now);
             }
@@ -1181,6 +1305,7 @@ impl Inner {
         }
         self.untune(id, now);
         self.unlisten(id, now);
+        self.fine.remove(&id);
         for stream in self.watch.keys().filter(|k| k.1 == id).map(|k| k.0).collect::<Vec<_>>() {
             self.unwatch(stream, id);
         }
@@ -1278,7 +1403,7 @@ impl Inner {
         s
     }
 
-    fn client_frame(&mut self, id: u32, f: Frame, now: Instant, policy: &Policy) {
+    fn client_frame(&mut self, id: u32, mut f: Frame, now: Instant, policy: &Policy) {
         let role = match self.clients.get(&id) {
             Some(c) => c.role,
             None => return,
@@ -1288,6 +1413,15 @@ impl Inner {
             return;
         }
         let paired = self.clients.get(&id).map_or(false, |c| c.grant.is_some());
+        if f.ty == t::SUBSCRIBE && f.payload.first() == Some(&STREAM_SPECTRUM) && !self.far {
+            f.payload = self.fine_asked(id, paired || role == Role::Local, &f.payload, now);
+        }
+        if role == Role::Local && self.iq.on && f.ty == t::SUBSCRIBE && f.payload.starts_with(&[STREAM_IQ, 0]) {
+            self.streams.insert(STREAM_IQ, f.payload.clone()); // the page lets go of the I/Q, and the hub reads on
+            self.changed.remove(&STREAM_IQ);
+            self.reply(id, t::SUBSCRIBED, f.seq, &[STREAM_IQ, 0, 0, 0]);
+            return;
+        }
         if paired && f.ty == t::SUBSCRIBE && f.payload.first() != Some(&STREAM_AUDIO) {
             self.watches(id, &f, now);
             return;
@@ -1436,6 +1570,9 @@ impl Inner {
                     self.access = LISTEN;
                     self.streams.clear();
                     self.changed.clear();
+                    self.iq = OwnIq::default();
+                    let clients = &self.clients;
+                    self.fine.retain(|id, _| clients.get(id).map_or(false, |c| c.grant.is_some()));
                     // The radio's session starts over, with every stream off. A paired device didn't ask for that: it
                     // listens on, as its other streams do (`watch_again`).
                     let clients = &self.clients;
@@ -1493,6 +1630,20 @@ impl Inner {
     }
 
     fn radio_frame(&mut self, f: Frame, now: Instant) {
+        match f.ty {
+            t::IQ if self.iq.on => {
+                self.iq.came = Some(now);
+                if let Some(r) = &self.rows {
+                    r.put(now, &f.payload);
+                }
+                if !self.iq_wanted() {
+                    return;
+                }
+            }
+            t::SPECTRUM => return self.own_row(&f, now),
+            t::SUBSCRIBED | t::ERROR if self.iq_answer(&f) => return,
+            _ => {}
+        }
         self.send_seen(&f, now);
         let mine = self.row_seen(&f);
         self.watch_home(&f, now);
@@ -1607,13 +1758,9 @@ impl Inner {
         let routed = if TO_ALL.contains(&f.ty) { None } else { self.routes.get(&f.seq).copied() };
         match routed {
             Some(Route { id, seq, .. }) if ANSWER_ALL.contains(&f.ty) => {
-                let bytes = frame(f.ty, f.seq, &f.payload);
                 for c in self.clients.keys().copied().collect::<Vec<_>>() {
-                    if c == id {
-                        self.reply(c, f.ty, seq, &f.payload);
-                    } else {
-                        self.deliver(c, Delivery::Bytes(bytes.clone()));
-                    }
+                    let p = if f.ty == t::SUBSCRIBED { self.told_points(c, &f.payload) } else { f.payload.clone() };
+                    self.reply(c, f.ty, if c == id { seq } else { f.seq }, &p);
                 }
             }
             Some(Route { id, seq, .. }) if self.clients.contains_key(&id) => {
@@ -1643,10 +1790,18 @@ pub struct Hub {
     shared: AtomicBool,
 }
 
+impl Drop for Inner {
+    fn drop(&mut self) {
+        if let Some(r) = &self.rows {
+            r.end();
+        }
+    }
+}
+
 impl Hub {
     pub fn new(write: Writer, clock: Clock, policy: Policy) -> Arc<Hub> {
         let now = clock();
-        Arc::new(Hub {
+        Arc::new_cyclic(|me| Hub {
             inner: Mutex::new(Inner {
                 clients: BTreeMap::new(),
                 next: 0,
@@ -1699,6 +1854,11 @@ impl Hub {
                 born: now,
                 gone: Vec::new(),
                 write,
+                far: false,
+                fine: BTreeMap::new(),
+                rows: None,
+                iq: OwnIq::default(),
+                me: me.clone(),
             }),
             clock,
             policy,
@@ -1847,6 +2007,7 @@ impl Hub {
             }
         }
         g.unsend_late(now);
+        g.fine_turn(now);
         if g.ack.is_some() && !g.closed && g.ping_at.map_or(true, |p| now.saturating_duration_since(p) >= PING_EVERY) {
             g.ping_at = Some(now);
             let token = (now.saturating_duration_since(g.born).as_millis() as u32).to_le_bytes();
@@ -1903,7 +2064,21 @@ impl Hub {
         }
         yes
     }
-    pub fn set_far(&self) { self.far.store(true, Ordering::Relaxed) }
+    pub fn set_far(&self) {
+        self.far.store(true, Ordering::Relaxed);
+        let mut g = lock(&self.inner);
+        (g.far, g.dec) = (true, Decoder::long());
+    }
+    /// A row from fine.rs, for each who asked for just that.
+    pub(crate) fn fine_row(&self, w: &Wish, p: Vec<u8>) {
+        let now = (self.clock)();
+        let mut g = lock(&self.inner);
+        for id in g.fine.iter().filter(|(_, f)| f.0 == *w).map(|(id, _)| *id).collect::<Vec<_>>() {
+            g.fine.insert(id, (*w, Some(now)));
+            g.reply(id, t::SPECTRUM, p[0], &p);
+        }
+        g.drop_gone(now);
+    }
     pub fn is_far(&self) -> bool { self.far.load(Ordering::Relaxed) }
     pub fn session_open(&self) -> bool {
         let g = lock(&self.inner);
