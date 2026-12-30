@@ -13,9 +13,11 @@ function made(whole = true) {
   const s = new Session(t, { name: 'test' }); s.connected = true; s.radio = {}; s.access = O.Access.CONTROL; s.has = s.has2 = () => true;
   const target = () => ({ on: {}, addEventListener(e, f) { (this.on[e] = this.on[e] || []).push(f); }, fire(e, o = {}) { for (const f of this.on[e] || []) f(Object.assign({ preventDefault() {}, button: 0, buttons: 1, pointerId: 1 }, o)); } });
   const doc = Object.assign(target(), { hidden: false, activeElement: null }), win = target(), ptt = Object.assign(target(), { setPointerCapture() {} }), door = {};
+  doc.elementFromPoint = () => doc.over || ptt; ptt.contains = x => x === ptt;   // what the pointer is over
   const say = { textContent: '' }, barred = [], c = { sending: null, stops: 0 };
   s.on('barred', w => barred.push(w)); s.on('ptt', p => { if (!p.on) c.sending = null; });
   const hub = { current: () => c.sending, report(id, on) { c.sending = on ? { id } : null; } };
+  doc.querySelector = () => doc.question || null;   // an open question
   const f = new Function('O', 'session', 'document', 'window', 'ui', 'txHub', 'PmrTxStop', 'inDash', 'door', 'c', `
     let stopLine = '', stopNote = '', byKeys = false, pttClient = false; const startTicker = () => {}, cwShowQueue = () => {}, showPtt = () => {}, PageTransport = { door: () => door };
     const control = () => session && session.connected && session.access === O.Access.CONTROL, wholeDash = () => inDash && session.t.whole;
@@ -46,6 +48,14 @@ test('a press comes as a move of the pointer when the web view never saw the las
   m.ptt.fire('pointermove', { button: 2, buttons: 2 }); m.ptt.fire('pointerdown', { button: 2, buttons: 2 });
   assert.equal(m.held(), false, 'the other button starts nothing');
   assert.deepEqual(m.keys(), [1, 0, 1, 0]);
+});
+test('the key still has the pointer then, so a press anywhere in the page comes to it: it counts on the key alone', () => {
+  const m = made();
+  m.ptt.fire('pointerdown'); m.doc.hidden = true; m.doc.fire('visibilitychange'); m.doc.hidden = false;
+  m.doc.over = {}; m.ptt.fire('pointermove', { button: 0, buttons: 1 });
+  assert.equal(m.held(), false, 'pressed on something else'); assert.deepEqual(m.keys(), [1, 0]);
+  m.ptt.fire('pointermove', { button: 0, buttons: 0 });
+  m.doc.over = null; m.ptt.fire('pointermove', { button: 0, buttons: 1 }); assert.equal(m.held(), true, 'on the key');
 });
 
 test("Dashboard's space bar, by its plain call: it talks while it is held, by the path of a finger, whatever key was pressed before", () => {
@@ -99,4 +109,10 @@ test('TX lock and control refuse it in the same words; it is there only inside D
   m.s.access = O.Access.LISTEN; m.talks(); assert.equal(m.door.ontalk, null);
   const own = made(false); own.talks(); assert.equal('ontalk' in own.door, false);
   assert.match(app, /function showAccess\([^\n]*\n(?:.*\n){1,30}?.*talks\(\)/); assert.match(app, /lockIs\(null\);[^\n]*\n\s*talks\(\);/);
+});
+test('it starts nothing in a page that is hidden or has a question open, where no finger reaches the key', () => {
+  for (const way of [{ hidden: true }, { question: {} }]) {
+    const m = made(); m.talks(); Object.assign(m.doc, way);
+    assert.equal(m.door.ontalk(true), false); assert.deepEqual(m.keys(), []);
+  }
 });
