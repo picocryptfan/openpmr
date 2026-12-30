@@ -52,7 +52,7 @@ The review: `~/.local/state/openpmr/reviews/review-page-send.md`. Its patches we
 
 ## What has run
 - `e1522f3cf`'s program: `page_taps` 134 right, `page_stops` 11, 0 failed. `bd34debdd`'s: `page_held` 76 right, 0 failed; the review's own rows (`late_same_finger`, `late_lifted`, `hidden`, `label`, `split`, `refused`) all ok; the link's and connector's cargo tests 231 and 2 passed, 0 failed, 4 ignored.
-- `run.py` whole on `bd34debdd`, stopped in the update's rows once (a) was seen:  right before them, 0 failed.
+- `run.py` whole on `bd34debdd` was stopped in the update's rows, which come first, once (a) was seen: none of its other cases has run whole on this branch.
 - Web tests together (those that touch the changed files) on `bd34debdd`: 974 passed, 1 failed, a test of this job's own with a rounding slip; mended in `fbb57491d`, that file 9 of 9 after.
 - `webview.py` on `bd34debdd`: 39 right, 4 failed, all four the test's; mended in `fbb57491d`, **not run since**.
 - **Not run on `e8f67ec09`, the last commit of code:** anything. Queued behind a merge check: `d.log` (build, the three `firm_` cases, `webview.py`), then `e.log` (nine broken copies, `mut8.py`; cargo; web; the review's rows; `run.py` whole).
