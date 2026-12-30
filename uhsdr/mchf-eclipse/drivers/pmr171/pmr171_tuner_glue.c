@@ -64,6 +64,8 @@
 #include "rfp_board.h"
 #include "softi2c.h"
 #include "tuner.h"
+#include "tunestage.h"
+void Pmr171Meters_RawNow(float fwd_rest, float rev_rest, meters_raw_t *r);   /* pmr171_meters_glue.c */
 #include "oproto.h"
 #ifdef PMR171_CAT
 #include "pmr171_oproto_glue.h"
@@ -79,6 +81,7 @@ uint8_t pmr171_tuner_time = TUN_TIME_DEFAULT_MS / 1000u;
 uint8_t pmr171_tuner_steps = TUN_STEPS_DEFAULT / 10u;
 uint8_t pmr171_tuner_search = TUN_SEARCH_STOCK;
 uint8_t pmr171_tune_hold;
+uint8_t pmr171_out_needs = 3;
 
 static const tun_layout_t *layout(void)
 {
@@ -227,6 +230,8 @@ static uint32_t push_ms;
 static tun_result_t end_res;
 static tun_result_t byp_res;   /* fix-133-12: the last run's end when it left the relays at bypass; any relay move clears it */
 static char end_note[48];
+static char end_words[64];   /* the last tune's end words, as said: Pmr171Tuner_EndWords */
+static const char *words(const char *t) { snprintf(end_words, sizeof end_words, "%s", t); return t; }
 static char status[48];
 static uint32_t change_n;
 static tun_modekeep_t mk;   /* the user's mode while the tune's carrier is in CW */
@@ -296,11 +301,20 @@ static tun_kwait_t kwait;
 static uint8_t rly_failed_said;
 static tun_rly_clk_t rly_clk;
 static int sweep_running(void);
+/* sweep-fix-3: an SWR sweep reads the antenna, not the match: its relays are at the bypass from before the key-up until it
+ * has ended, as the stock's START does (0x08056d80), then back where they were (swp_kept). SWP_BACK: on their way back.
+ * The tune's own state (tn) is left alone; while not SWP_IN the tuner shows as not matched */
+enum { SWP_IN, SWP_OUT, SWP_BACK };
+static uint8_t swp;
+static uint32_t swp_kept;
 static int recall_due(uint32_t hz)
 {
     const tun_due_in_t d = { .hz = hz, .last_hz = last_hz, .on = (uint8_t)(pmr171_tuner_on != 0), .last_on = last_on,
                              .band = tun_band(hz), .last_band = last_band, .recall_req = recall_req,
                              .sweep = (uint8_t)(sweep_running() != 0) };
+    if (swp == SWP_OUT && !d.sweep && rly.want != swp_kept)   /* a sweep ended since the last tick, its relays still to go back:
+                                                               * a key-up waits. Never so in the tick itself (sweep_relays) */
+        return 1;
     return tun_recall_due(&tn, &d);
 }
 #ifdef PMR171_TUNER_RELAYS
@@ -313,8 +327,18 @@ static _Bool rly_probe(void *ctx)
            expander_relay_check(&pmr171_expanders) == EXP_OK;
 }
 #endif
+#ifdef PMR171_DEV_PEEK
+static relaytry_t rtry;   /* RELAY_TRY (firmware/devpeek/relaytry.h) */
+#define RELAYS_TRIED rt_blocks(&rtry)
+#else
+#define RELAYS_TRIED 0
+#endif
 int Pmr171Tuner_KeyGate(void)
 {
+#ifdef PMR171_DEV_PEEK
+    if (RELAYS_TRIED)   /* on every band: nothing goes out until the bypass is back */
+        return PMR171_TUNER_UNKNOWN;
+#endif
     /* relay-rest-hf (the owner, 21 Dec 2026): the relays-unknown refusal on the HF path only; the TX frequency
      * (split's TX VFO, XIT, the CW offset: tx_hz) on the TX switch's V/UHF path passes it.  No path: not V/UHF */
     const _Bool vu = Pmr171TxSwitch_VuPath(tx_hz()) != 0;
@@ -433,7 +457,7 @@ static void apply(const tun_out_t *o)
 {
     if (o->relays_changed)
         byp_res = TUN_RES_NONE;
-    if ((o->relays_changed || o->state == TUN_BYPASSED) && rly.failed == TUN_RLY_OK)   /* failed: kept at the bypass */
+    if ((o->relays_changed || o->state == TUN_BYPASSED) && rly.failed == TUN_RLY_OK && !RELAYS_TRIED)   /* failed: kept at the bypass */
         rly.want = o->relays;
     if (o->changed)
         change_n++;
@@ -443,6 +467,88 @@ static int sweep_running(void)
 {
     const sws_t *w = Pmr171SwrSweep_State();
     return w && sws_running(w);
+}
+
+#ifdef PMR171_DEV_PEEK
+static int relays_taken(void)
+{
+    return ts.txrx_mode == TRX_MODE_TX || tuning || pend_start || start_req || out_st != OUT_IDLE || sweep_running() ||
+           rly.failed != TUN_RLY_OK || pmr171_expanders.rest_due;
+}
+
+int Pmr171Tuner_RelayTry(const uint8_t req[RT_LEN], uint8_t out[RT_LEN])
+{
+    const uint32_t ms = HAL_GetTick();
+    const int why = rt_ask(&rtry, req, ms, inited && TUN_RELAYS_ON && wiring() && swp == SWP_IN && rly_quiet() && !relays_taken(),
+                           inited ? tn.lay->bypass : 0u);
+    rt_answer(&rtry, ms, rly_quiet(), rly.latched, rly.failed, out);
+    return why;
+}
+
+/* The stock's own drive while it reads a coil: the group's strobe left low. Past the shadow, which keeps the rest, so
+ * any other write of row 5 ends it. */
+static void relay_drive(unsigned relay)
+{
+    const exp_relay_wiring_t *w = wiring();
+    const exp_relay_group_t *g = &w->g[tun_rly_group(rly.map, relay)];
+    const uint16_t r5 = expander_output(&pmr171_expanders, EXP_ROW_STROBE), r6 = expander_output(&pmr171_expanders, EXP_ROW_LATCH);
+    const uint16_t code = (uint16_t)((r6 & ~(0xFu << g->shift)) | (unsigned)tun_rly_code(rly.map, relay, 1u) << g->shift);
+    if (put_reg(EXP_ROW_LATCH, r6 | g->sel) && put_reg(EXP_ROW_LATCH, code | g->sel) && put_reg(EXP_ROW_STROBE, (uint16_t)(r5 & ~g->strobe)))
+        (void)put_reg(EXP_ROW_LATCH, (uint16_t)(code & ~g->sel));
+}
+
+/* Before rly_step, which writes a due rest: the drive is let go before any relay moves */
+static void relay_try_tick(uint32_t ms)
+{
+    const _Bool settled = rly_quiet() && rly.latched == (rtry.on ? rt_want(&rtry) : rly.want);
+    if (rt_tick(&rtry, ms, relays_taken() != 0, settled)) {
+        if (!tuning && !pend_start) {   /* the tuner is told: at the bypass */
+            tun_out_t o;
+            tun_bypass(&tn, &o);
+            rly.want = rt_want(&rtry);
+            change_n++;
+        }
+    } else if (rtry.on)
+        rly.want = rt_want(&rtry);
+    const int d = rt_drive(&rtry, ms, rly_quiet() && rly.latched == rly.want && Pmr171Codec_BusFree());
+    if (d > 0)
+        relay_drive(4u + (unsigned)__builtin_ctz(rtry.in >> 4 & 0xFFu));
+    else if (d < 0)
+        pmr171_expanders.rest_due |= (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+}
+#endif
+
+/* sweep-fix-3: the tick, in receive, after rly_step: a recall or a tune in the same tick goes over what is put back here.
+ * A relay that failed: the planner has gone to the bypass for good, so nothing goes back and the tuner is told as bypassed */
+static void sweep_relays(void)
+{
+    if (rly.failed != TUN_RLY_OK) {
+        if (swp != SWP_IN) {
+            tun_out_t o;
+            swp = SWP_IN;
+            tun_bypass(&tn, &o);
+            apply(&o);
+        }
+    } else if (sweep_running()) {
+        if (swp == SWP_IN || (swp == SWP_BACK && rly.want != swp_kept))   /* started again as a recall or the tuner's off had just
+                                                                           * gone over what was put back: that is what holds */
+            swp_kept = rly.want;
+        swp = SWP_OUT;
+        rly.want = tn.lay->bypass;
+    } else if (swp == SWP_OUT) {
+        swp = SWP_BACK;
+        rly.want = swp_kept;
+    } else if (swp == SWP_BACK && (rly.want != swp_kept || pend_start || tuning || rly_quiet()))
+        swp = SWP_IN;
+}
+
+/* 1: the sweep's key-up waits: the relays are not at the bypass yet, or move, or settle. Relays given up are
+ * quiet and want the bypass (tun_rly_done): no wait, and the key-up check refuses with its reason */
+int Pmr171Tuner_SweepWait(void)
+{
+    if (!layout())
+        return 0;
+    return !inited || rly.want != tn.lay->bypass || !rly_quiet();
 }
 
 static uint8_t level_for(uint32_t hz);
@@ -493,8 +599,172 @@ const char *Pmr171Tuner_KeyFrom(int src)
     return t;
 }
 
+/* ---- tune-wire: both tuners' power by stages (firmware/tuner/tunestage.c), where this board's raw-count curve is measured, on
+ * a band and in steps. Elsewhere the tune keys as before: the step measured, or the lowest (tune-range). */
+_Static_assert(PMR171_POWER_STEPS == TSG_STEPS, "the stages' steps");
+#define OUT_STAGED_MS   10000u     /* that carrier at most (tunestage.c, out_ms) */
+_Static_assert(OUT_STAGED_MS == TXPR_OUT_LOW_MS, "the carrier's time and the raised trip's");
+static tsg_t sg;
+static tsg_out_t sgo;
+static uint8_t sg_init, sg_on, sg_step, sg_moved, sg_fin, sg_under;
+static uint16_t sg_dw;             /* tune-out-two: the watts asked for in the step's place, 0.1 W; 0 the step */
+static uint32_t sg_hz;
+static uint32_t sg_dt;             /* the stages' time in this pass: keyed, from the drive's start */
+static float sg_rf, sg_rr;         /* the rest counts just before the first key-up */
+static meters_raw_t rd_raw;
+static char sg_note[64];
+
+static uint8_t range_now(void);
+static uint8_t keyup_step(uint32_t hz, uint8_t top);
+static uint8_t out_watts;   /* the carrier's own watts are on (Pmr171EepromCal_OutStart) */
+
+static _Bool sg_known(uint32_t hz)
+{
+    return Pmr171Meters_RawKnown() && RadioManagement_PowerStepSet() != 0u && range_now() < TUN_RANGES && tun_band(hz) < TUN_BANDS
+        && tsg_row(pmr171_board.model, pmr171_board.a) != NULL;
+}
+static uint16_t sg_supply(void) { return (uint16_t)(Pmr171Meters_RxVolts() * 100.0f + 0.5f); }
+
+/* why no tune by stages can start now; TSG_END_NONE it can */
+static tsg_end_t sg_why(void)
+{
+    float f, r;
+    if (!sg_init) {
+        tsg_init(&sg, pmr171_board.model, pmr171_board.a);
+        sg_init = 1;
+    }
+    const uint16_t v = sg_supply();
+    return tsg_wait_ms(&sg) ? TSG_END_WAIT : !Pmr171Meters_RawRest(&f, &r) ? TSG_END_NO_READING
+         : v == 0u || v > sg.row->supply_max ? TSG_END_SUPPLY : TSG_END_NONE;
+}
+static const char *sg_no(tsg_end_t why) { return tsg_no_text(sg_note, sizeof sg_note, &sg, why, sg_supply()); }
+
+/* "Outside tuner W", 0.1 W */
+static uint8_t sg_need(void)
+{
+    static const uint8_t need[] = { TSG_NEED_1W, TSG_NEED_2W5, TSG_NEED_5W, TSG_NEED_7W };
+    return need[pmr171_out_needs < 4u ? pmr171_out_needs : 3u];
+}
+
+/* tune-out-two: the watts an outside tuner's carrier may ask for at hz, 0.1 W, where a watts table serves it, else 0. Held to the
+ * power set, Watt protection and a protection's step, but not to a drive window's edge: the supply read while keyed may lift
+ * that (window-guard), and the carrier with it, to no more than was asked for */
+static uint16_t sg_most(uint32_t hz)
+{
+    uint8_t by;
+    const uint16_t dw = Pmr171EepromCal_OutGives(hz, sg_need(), &by);
+    return dw != 0u && by == TUN_OUT_FULL ? sg_need() : dw;
+}
+
+/* The first step comes back in sg_step. Never over Watt protection or a protection's held level, nor, for an outside tuner,
+ * the power a normal key-up would have */
+static tsg_end_t sg_start(uint32_t hz, _Bool own)
+{
+    const tsg_end_t no = sg_why();
+    if (no != TSG_END_NONE)
+        return no;
+    (void)Pmr171Meters_RawRest(&sg_rf, &sg_rr);
+    uint16_t dw[TSG_STEPS + 1u] = { 0 };
+    for (uint8_t s = 1; s <= TSG_STEPS; s++)
+        dw[s] = Pmr171EepromCal_StepDw(hz, s);
+    const int lvl = Pmr171TxProtect_LevelHeld();
+    uint8_t top = TSG_TOP;
+    uint16_t tab[TSG_STEPS + 1u] = { 0 };
+    const uint16_t most = own ? 0u : sg_most(hz);
+    if (most != 0u) {           /* by the table: the highest step that gives no more than the carrier may have, 2.5 W at most: the
+                                 * steps are for about 1 W only, and a meter that stands still would take them on up */
+        const uint16_t by_step = most < 25u ? most : 25u;
+        for (uint8_t s = 1; s <= TSG_STEPS; s++)
+            tab[s] = Pmr171EepromCal_StepWatts(hz, PWRTAB_K_CW, s);
+        while (top > 1u && (tab[top] == 0u || tab[top] > by_step))
+            top--;
+    } else if (!own)
+        top = keyup_step(hz, TSG_TOP);
+    if (lvl > 0 && lvl < (int)PMR171_POWER_STEPS && PMR171_POWER_STEPS - lvl < top)
+        top = (uint8_t)(PMR171_POWER_STEPS - lvl);
+    while (top > 1u && dw[top] > pmr171_watt_w * 10u)
+        top--;
+    const tsg_end_t r = tsg_start(&sg, tun_band(hz), own, sg_need(), top, sg_supply());
+    if (r != TSG_END_NONE)
+        return r;
+    tsg_unit(&sg, dw, (float)pmr171_watt_w);
+    if (most != 0u)
+        tsg_watts(&sg, most, tab);
+    sg_dw = 0;
+    sg_hz = hz;
+    memset(&sgo, 0, sizeof sgo);
+    memset(&rd_raw, 0, sizeof rd_raw);
+    sg_step = sg.step;
+    sg_moved = sg_fin = sg_under = 0;
+    sg_on = 1;
+    return TSG_END_NONE;
+}
+
+/* tune-out-two: the watts the carrier is on: those asked for, or what the step a protection holds it to gives (1: not known).
+ * 0: a step, and where the table failed */
+static uint16_t sg_dw_now(void)
+{
+    const int lvl = Pmr171TxProtect_LevelHeld();
+    if (ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT)
+        return 0u;
+    if (sg_dw == 0u || lvl <= 0 || lvl >= (int)PMR171_POWER_STEPS)
+        return sg_dw;
+    const uint16_t dw = Pmr171EepromCal_StepWatts(sg_hz, PWRTAB_K_CW, (uint8_t)(PMR171_POWER_STEPS - lvl));
+    return dw == 0u ? 1u : dw < sg_dw ? dw : sg_dw;
+}
+
+/* tune-out-two: the keyed carrier to sg_dw watts, as that power set gives them. The first time it leaves the steps: the user's
+ * level is back beside it, as in a carrier that starts in watts, and out_watts_off ends it all. Asked after that: a tune on a
+ * step of its own has no watts. Not known: as it was, and the stages end on no reading at the watts they asked for */
+static void sg_to_watts(void)
+{
+    const uint8_t own = ts.tune_power_level, lvl = ts.power_level;
+    if (own != PA_LEVEL_TUNE_KEEP_CURRENT) {
+        ts.power_level = ts.power_temp;
+        ts.tune_power_level = PA_LEVEL_TUNE_KEEP_CURRENT;
+    }
+    if (!Pmr171EepromCal_OutStart(sg_hz, sg_dw)) {
+        ts.power_level = lvl;
+        ts.tune_power_level = own;
+        return;
+    }
+    out_watts = 1;
+    RadioManagement_TuneMove(RadioManagement_GetBand(df.tune_new), ts.power_level);
+}
+
+/* A pass of the stages, before the tune's own: a step they change is on the air at once, and the meter's average starts again */
+static void sg_run(uint32_t dt, int keyed, _Bool searching)
+{
+    const tsg_in_t in = {
+        .dt_ms = dt, .keyed = keyed, .searching = searching, .reading = rd_new && keyed, .r = rd_raw,
+        .dw = sg_dw_now(),
+        .step = keyed && sg_dw == 0u && ts.power_level < PMR171_POWER_STEPS ? (uint8_t)(PMR171_POWER_STEPS - ts.power_level) : sg_step,
+        /* an outside tuner's: read while keyed too, since a supply that rises then puts more on the finals; it only tightens */
+        .supply_10mv = !keyed ? sg_supply() : sg.own ? 0u : (uint16_t)Pmr171Meters_Supply10mv(),
+    };
+    tsg_tick(&sg, &in, &sgo);
+    sg_moved = sgo.end == TSG_END_NONE && (sgo.step != sg_step || sgo.dw != sg_dw);
+    if (!sg_moved)
+        return;
+    sg_step = sgo.step;
+    sg_dw = sgo.dw;
+    if (sg_dw != 0u) {
+        sg_to_watts();
+        Pmr171Meters_PwrRestart();
+        return;
+    }
+    tune_level = (uint8_t)(PMR171_POWER_STEPS - sg_step);
+    ts.tune_power_level = tune_level;
+    if (keyed) {
+        (void)RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), tune_level);
+        Pmr171Meters_PwrRestart();
+    }
+}
+
 void Pmr171Tuner_Reading(float fwd_w, float rev_w)
 {
+    if (sg_on)
+        Pmr171Meters_RawNow(sg_rf, sg_rr, &rd_raw);
     rd_fwd = fwd_w;
     rd_rev = rev_w;
     rd_shown = swrm.fwd_pwr;   /* the meters glue sets it before this call */
@@ -505,7 +775,7 @@ int Pmr171Tuner_TrimApplies(int keyed)
 {
     if (!layout() || !inited)
         return 1;
-    return tun_trim_applies(&tn, keyed != 0);
+    return swp == SWP_IN && tun_trim_applies(&tn, keyed != 0);
 }
 
 /* tuner-write-retry: a write of the tuner record that fails is tried again in receive, TUN_SAVE_GAP_MS after the
@@ -553,6 +823,15 @@ static const char *save_after(int failed)   /* a try's end; save_record has clea
 
 static void end_tune(void)
 {
+    if (sg_on) {
+        const _Bool good = tn.result == TUN_RES_MATCHED || tn.result == TUN_RES_BYPASS_OK;
+        tsg_done(&sg, good);
+        sg_on = 0;
+        if (tn.result == TUN_RES_MATCHED) {   /* the set kept, not the last one read */
+            last_swr = tn.best_swr;
+            sg_under = tn.best_rho <= 0.0f;
+        }
+    }
     if (ts.tune)
         ts.tune = RadioManagement_Tune(false);
     ts.tune_power_level = saved_level;
@@ -593,6 +872,8 @@ uint8_t Pmr171Tuner_PowerFloor(void) { return floor_on(RadioManagement_GetTXDial
  * tune step on this board and power range, CW's (tune-range-2); 0 none there, or its watts go over the Watt protection */
 uint8_t Pmr171Tuner_TuneFloor(uint32_t hz)
 {
+    if (sg_on)
+        return sg_step;     /* tune-wire: the stage's step, as it is, whatever power is set in watts */
     const uint8_t st = tun_tune_step(tn.lay, pmr171_board.a, range_now(), hz);
     return st > 1u && tun_tune_needs_w(tn.lay, pmr171_board.a, range_now(), pmr171_watt_w, hz) == 0u ? st : 0u;
 }
@@ -665,6 +946,8 @@ static uint8_t level_for(uint32_t hz)
 static char over_text[40];
 static const char *tune_over(uint32_t hz)
 {
+    if (sg_known(hz))
+        return NULL;        /* tune-wire: the stages keep under it */
     const uint8_t w = RadioManagement_PowerStepSet() == 0u ? 0u : tun_tune_needs_w(tn.lay, pmr171_board.a, range_now(), pmr171_watt_w, hz);
     if (w == 0u)
         return NULL;
@@ -699,16 +982,54 @@ static uint8_t keyup_step(uint32_t hz, uint8_t top)
     st = tun_floor_use(0u, st, held > 0 && held < (int)PMR171_POWER_STEPS ? (uint8_t)(PMR171_POWER_STEPS - held) : 0u);
     return st < top ? st : top;
 }
+/* sweep-fix: the sweep's own step at hz, whatever power is set, as the stock's sweep keys at its lower level: the band's tune
+ * step; with none measured there, or over the watt protection, the highest step the built-in table or the user's gives SWEEP_DW
+ * or less, never over the protection nor inside a stray-signal range; 1 with nothing known. A level the PA's heat or the duty
+ * cap holds is never passed. */
+static uint8_t sweep_step(uint32_t hz)
+{
+    enum { SWEEP_DW = 50 };     /* 0.1 W */
+    const unsigned lim = pmr171_watt_w * 10u, most = lim < SWEEP_DW ? lim : SWEEP_DW;
+    uint8_t st = tune_step_at(hz);
+    if (st <= 1u || tune_over(hz) != NULL || Pmr171EepromCal_StepDw(hz, st) > lim) {
+        st = 1u;
+        for (uint8_t k = 2u; k <= 25u; k++) {
+            const uint16_t dw = Pmr171EepromCal_SweepDw(hz, k);
+            if (dw != 0u && dw <= most)
+                st = k;
+        }
+    }
+    const int held = Pmr171TxProtect_LevelHeld();
+    return tun_floor_use(0u, st, held > 0 && held < (int)PMR171_POWER_STEPS ? (uint8_t)(PMR171_POWER_STEPS - held) : 0u);
+}
 uint8_t Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi)
 {
-    if (!setup() || RadioManagement_PowerStepSet() == 0u || tune_over(lo) || tune_over(hi))
+    if (!setup() || RadioManagement_PowerStepSet() == 0u)
         return 1;
-    const uint8_t a = keyup_step(lo, tune_step_at(lo)), b = keyup_step(hi, tune_step_at(hi));
+    const uint8_t a = sweep_step(lo), b = sweep_step(hi);
     return a < b ? a : b;
+}
+/* sweep-low: the highest step a sweep of one pass may climb to by its meters past top (Pmr171Tuner_SweepStep's): 25, the
+ * whole drive the stock sweeps at, and under any stray-signal range at either end. Where the table knows nothing (top 1)
+ * nothing more; a held level as for top. */
+uint8_t Pmr171Tuner_SweepMost(uint32_t lo, uint32_t hi, uint8_t top)
+{
+    enum { STOCK_STEP = 25 };
+    if (top <= 1u)
+        return top;
+    uint8_t st = top;
+    while (st < STOCK_STEP && Pmr171EepromCal_SweepDw(lo, (uint8_t)(st + 1u)) != 0u && Pmr171EepromCal_SweepDw(hi, (uint8_t)(st + 1u)) != 0u)
+        st++;
+    const int held = Pmr171TxProtect_LevelHeld();
+    return tun_floor_use(0u, st, held > 0 && held < (int)PMR171_POWER_STEPS ? (uint8_t)(PMR171_POWER_STEPS - held) : 0u);
 }
 uint8_t Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step)
 {
-    if (!setup() || range_now() != tn.lay->floor_range || step <= 1u || step != tune_step_at(hz))
+    if (!setup() || step <= 1u)
+        return 0;
+    if (step != tune_step_at(hz))
+        return (uint8_t)((Pmr171EepromCal_SweepDw(hz, step) + 5u) / 10u);
+    if (range_now() != tn.lay->floor_range)
         return 0;
     return (uint8_t)((tun_tune_dw(tn.lay, pmr171_board.a, range_now(), hz) + 5u) / 10u);
 }
@@ -754,6 +1075,11 @@ static const char *start_tune(uint32_t hz)
     const char *const wait = tune_held(hz);   /* join-5 */
     if (wait)
         return wait;
+    if (sg_known(hz)) {     /* tune-wire: the pause, the supply, the meter: asked before any relay moves */
+        const tsg_end_t e = sg_why();
+        if (e != TSG_END_NONE)
+            return sg_no(e);
+    }
     rly_forget();
     rly.want = tn.lay->bypass;
     pend_start = 1;
@@ -819,7 +1145,6 @@ static out_pwr_t out_power(uint32_t hz)
     return p;
 }
 
-static uint8_t out_watts;   /* the carrier's own watts are on (Pmr171EepromCal_OutStart) */
 /* in receive only: every key-up is at the power set again, and one a protection held during the carrier is back at once */
 static void out_watts_off(void)
 {
@@ -835,17 +1160,20 @@ static void out_watts_off(void)
 enum { OUT_FITS, OUT_OVER, OUT_UNKNOWN };
 static int out_fit(uint32_t hz)
 {
+    if (sg_known(hz))
+        return OUT_FITS;    /* tune-wire: held to Watt protection */
     const out_pwr_t p = out_power(hz);
     if (p.watts)
         return OUT_FITS;    /* held to Watt protection */
     return p.step == 0u && p.dw == 0u ? OUT_UNKNOWN : p.step == 0u || p.dw > pmr171_watt_w * 10u ? OUT_OVER : OUT_FITS;
 }
 
-int Pmr171Tuner_OutCarrier(void) { return out_st == OUT_KEYED; }
+static volatile uint16_t out_most = TUN_OUT_MS;   /* the carrier at most, ms: by stages OUT_STAGED_MS */
+int Pmr171Tuner_OutCarrier(void) { return out_st != OUT_KEYED ? 0 : sg_on ? 2 : 1; }
 
 void Pmr171Tuner_OutTick1ms(void)
 {
-    if (!out_cut || HAL_GetTick() - out_cut_ms < TUN_OUT_MS)
+    if (!out_cut || HAL_GetTick() - out_cut_ms < out_most)
         return;
     Pmr171TxSwitch_PinsLow();   /* as the SWR trip's first steps; again each ms until the main loop has unkeyed */
     Board_SetPaBiasValue(0);
@@ -874,6 +1202,11 @@ static int link_why(uint32_t hz, int outside)   /* outside: the carrier for an o
         return TUNE_NO(fit == OUT_OVER ? OPROTO_TUNE_NO_WATTS : OPROTO_TUNE_NO_STEP);
     if (!outside && tune_held(hz) != NULL)
         return TUNE_NO(OPROTO_TUNE_NO_COOL);
+    if (sg_known(hz)) {     /* tune-wire */
+        const tsg_end_t e = sg_why();
+        if (e != TSG_END_NONE)
+            return TUNE_BUSY(e != TSG_END_WAIT ? OPROTO_TUNE_BUSY_APPLY : sg.tries >= TUN_OUT_TRIES ? OPROTO_TUNE_BUSY_REST : OPROTO_TUNE_BUSY_GAP);
+    }
     const int hold = Pmr171TxProtect_KeyUp();   /* as a key request: an SWR trip's hold, a hot PA */
     return hold != TXPR_OK ? TUNE_NO(txr_wire(txr_from_txpr((txpr_reason_t)hold))) : 0;
 }
@@ -899,6 +1232,18 @@ static const char *out_ask(int src, int hand)
     out_swr = 0;
     out_st = OUT_ASKED;
     push_again = 1;
+    if (sg_known(tx_hz())) {    /* tune-out-two: and the most it may go up to */
+        const tsg_row_t *const row = tsg_row(pmr171_board.model, pmr171_board.a);
+        const uint8_t b = tun_band(tx_hz());
+        const uint16_t set = sg_most(tx_hz()), lim = pmr171_watt_w * 10u;
+        uint16_t dw = tsg_most_dw(row, b, sg_need(), sg_supply());
+        if (set != 0u && set < dw) dw = set;
+        if (lim < dw) dw = lim;
+        if (dw <= 12u)
+            return !row->full_dw[b] ? "Outside tuner: about 1 W on this band" : "Outside tuner: about 1 W";
+        snprintf(out_text, sizeof out_text, "Outside tuner: 1 W, then up to %u.%u W", dw / 10u, dw % 10u);
+        return out_text;
+    }
     const out_pwr_t p = out_power(tx_hz());     /* tune-seven: a carrier too weak for most outside tuners says so */
     return tun_out_start_text(out_text, sizeof out_text, p.step, p.dw, p.held);
 }
@@ -913,10 +1258,17 @@ static uint16_t out_good(void)
 
 static void out_end(tun_result_t r)
 {
+    const _Bool staged = sg_on;
+    /* let go on a match: one. By the stages 2.0, whatever "Tuner accepts SWR" is, which is the radio's own tuner's */
+    const _Bool good = staged ? sgo.end == TSG_END_MATCHED || (sgo.end == TSG_END_NONE && tsg_good(&sg)) : out_swr != 0u && out_swr <= out_good();
+    if (sg_on) {
+        tsg_done(&sg, good);
+        sg_on = 0;
+    }
     if (out_st == OUT_KEYED) {
         /* keyed, and its SWR read: a try, however it ended; let go or stopped before one was, too (b11-fix), so taps count */
-        if (r != TUN_RES_UNKEYED && (out_swr != 0u || r == TUN_RES_STOP))
-            out_miss = out_swr != 0u && out_swr <= out_good() ? 0u : out_miss < TUN_OUT_TRIES ? (uint8_t)(out_miss + 1u) : out_miss;
+        if (r != TUN_RES_UNKEYED && (out_swr != 0u || r == TUN_RES_STOP || staged))   /* tune-wire: one with nothing read too */
+            out_miss = good ? 0u : out_miss < TUN_OUT_TRIES ? (uint8_t)(out_miss + 1u) : out_miss;
         if (ts.tune)
             ts.tune = RadioManagement_Tune(false);
         ts.tune_power_level = saved_level;
@@ -967,6 +1319,11 @@ static const char *out_no(uint32_t hz)
     }
     if (r != TUN_RES_NONE)
         return tun_result_text(r);
+    if (sg_known(hz)) {
+        const tsg_end_t e = sg_why();
+        if (e != TSG_END_NONE)
+            return sg_no(e);
+    }
     const int fit = out_fit(hz);
     return fit == OUT_OVER ? "Tune: Watt protection is too low"
          : fit == OUT_UNKNOWN ? tun_out_none_text(out_text, sizeof out_text, hz) : NULL;
@@ -1002,10 +1359,17 @@ static const char *out_tick(uint32_t ms, uint32_t hz, int tx, int keyed, int oth
             out_end(TUN_RES_BUSY);
             return "Tune: busy, try again";
         }
+        const _Bool staged = sg_known(hz);
+        const tsg_end_t e = staged ? sg_start(hz, 0) : TSG_END_NONE;
+        if (e != TSG_END_NONE) {
+            out_end(TUN_RES_BUSY);
+            return sg_no(e);
+        }
         tun_radio_t now;
         Pmr171Tuner_RadioNow(&now);
         tun_mode_arm(&mk, &now);
-        const out_pwr_t p = out_power(hz);
+        const out_pwr_t p = staged ? (out_pwr_t){ .step = sg_step } : out_power(hz);
+        out_most = staged ? OUT_STAGED_MS : TUN_OUT_MS;
         out_step_n = p.step;     /* 0 in watts */
         out_dw = last_swr = 0;   /* none read yet */
         if (mode_cw() < 0 || Pmr171PttStop_ProgramStops()) {
@@ -1036,10 +1400,10 @@ static const char *out_tick(uint32_t ms, uint32_t hz, int tx, int keyed, int oth
     }
     /* tune-outside-3: the last reading counts, one with no SWR in it too. Not after the carrier's end (a trip, or SysTick's
      * cut before this pass): too little forward there says nothing about the match */
-    const _Bool done = HAL_GetTick() - out_cut_ms >= TUN_OUT_MS, on = keyed && !done;
+    const _Bool done = HAL_GetTick() - out_cut_ms >= out_most, on = keyed && !done;
     if (rd_new && on)
         out_dw = !(rd_shown > 0.0f) ? 0u : rd_shown < 99.0f ? (uint16_t)(rd_shown * 10.0f + 0.5f) : 990u;
-    const uint16_t swr = rd_new ? tun_out_swr_x100(rd_fwd, rd_rev) : 0u;
+    const uint16_t swr = !rd_new ? 0u : !sg_on ? tun_out_swr_x100(rd_fwd, rd_rev) : rd_raw.kind >= METERS_RAW_UNDER ? rd_raw.swr_x100 : 0u;
     if (rd_new && (on || swr != 0u))
         out_swr = last_swr = swr;
     if (!out_hz)
@@ -1048,12 +1412,18 @@ static const char *out_tick(uint32_t ms, uint32_t hz, int tx, int keyed, int oth
         out_end(TUN_RES_PROTECT);
         return NULL;
     }
-    if (!done && !stop_req && !let_go && !ptt && hz == out_hz && !pmr171_tuner_on)
+    const _Bool staged = sg_on;
+    if (staged && !done)
+        sg_run(sg_dt, 1, 0);
+    const _Bool over = staged && sgo.end != TSG_END_NONE;   /* tune-wire: matched, or why not */
+    if (!done && !over && !stop_req && !let_go && !ptt && hz == out_hz && !pmr171_tuner_on)
         return NULL;
-    out_end(ptt ? TUN_RES_PTT : done ? TUN_RES_NONE : TUN_RES_STOP);
+    out_end(ptt ? TUN_RES_PTT : done || over ? TUN_RES_NONE : TUN_RES_STOP);
+    if (staged)
+        return words(tsg_text(out_text, sizeof out_text, &sg, 0));
     const _Bool rest = out_miss >= TUN_OUT_TRIES;
-    return !done && out_swr == 0u && !rest ? "Tune stopped"
-         : tun_out_text(out_text, sizeof out_text, out_dw, out_step_n, out_swr, out_good(), rest);
+    return words(!done && out_swr == 0u && !rest ? "Tune stopped"
+         : tun_out_text(out_text, sizeof out_text, out_dw, out_step_n, out_swr, out_good(), rest));
 }
 
 /* ctl-tune: a link's press on Tune, the radio's long TUNE press for port src, its refusals answered at once.  TX lock
@@ -1170,20 +1540,34 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
     last_ms = ms;
     if (!setup())
         return NULL;
+    if (sg_init && !sg_on) {    /* tune-wire: the pause between tries */
+        const tsg_in_t idle = { .dt_ms = dt };
+        tsg_tick(&sg, &idle, &sgo);
+    }
     const int tx = ts.txrx_mode == TRX_MODE_TX;
     const int keyed = tx && ts.tune;
+    sg_dt = dt;
+    if (keyed) {    /* a key-up holds the main loop for 0.16 s at least before its drive, more than the stages wait for a reading */
+        const int32_t since = (int32_t)(ms - Pmr171TxProtect_DriveMs());
+        sg_dt = since <= 0 ? 0u : (uint32_t)since < dt ? (uint32_t)since : dt;
+    }
     /* Aram's review of #233 (140222183), point 1: TX up and not the tune's (the dit paddle, an FT8, APRS or
      * keyer hold, USB VOX: none reach .ptt) ends a tune, pending or running, as PTT does: Tune(true) would
      * make that TX the tune's carrier.  The tune's own unkey is synchronous (ts.tune and RX together). */
     const int other_tx = tx && !ts.tune;
     tun_rly_age(&rly, dt);
     rly.safe = tn.lay->bypass;
+#ifdef PMR171_DEV_PEEK
+    relay_try_tick(ms);
+#endif
     rly_step(!tx);   /* tune-power: never in TX, a tune's key-up included */
     if (rly.failed != rly_failed_said) {   /* fix-104-1 (point 4): writes that kept failing: said once */
         rly_failed_said = rly.failed;
         say = rly.failed == TUN_RLY_FALLBACK ? "Tuner relay failed: bypass" : "Tuner relays failed: off";
         change_n++;
     }
+    if (!tx)
+        sweep_relays();
     const uint32_t hz = tx_hz();
     tun_out_t o = { 0 };
     if (!tx)
@@ -1229,11 +1613,14 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
                 Pmr171Oproto_TuneRefused(tune_src, TUNE_NO(OPROTO_TUNE_NO_RELAYS));
 #endif
             if (!say)   /* relays-on-3: a relay failure said this tick wins over "Tune stopped" */
-                say = "Tune stopped";
+                say = words("Tune stopped");
         } else if (!rly_busy()) {
             pend_start = 0;
-            const tun_result_t r = tun_start(&tn, hz);
+            const _Bool staged = sg_known(hz);
+            const tsg_end_t e = staged ? sg_start(hz, 1) : TSG_END_NONE;
+            const tun_result_t r = e != TSG_END_NONE ? TUN_RES_BUSY : tun_start(&tn, hz);
             if (r != TUN_RES_NONE) {
+                sg_on = 0;
                 end_res = r;
                 push_again = 1;
                 say = tun_result_text(r);
@@ -1244,7 +1631,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
                 tun_mode_arm(&mk, &now);   /* the user's radio; CW waits for the key-up */
                 pmr171_tuner_on = last_on = 1;   /* a tune uses the tuner */
                 saved_level = ts.tune_power_level;
-                ts.tune_power_level = tune_level = level_for(hz);   /* the band's tune step, never more */
+                ts.tune_power_level = tune_level = staged ? (uint8_t)(PMR171_POWER_STEPS - sg_step) : level_for(hz);   /* the band's tune step, never more */
                 tuning = 1;
                 key_refused = 0;
                 wall_ms = 0;
@@ -1255,6 +1642,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
     } else if (tuning) {
         const int busy = rly_busy();
         wall_ms += dt;
+        if (sg_on)
+            sg_run(busy ? 0u : sg_dt, keyed, !sg_fin);
         tun_in_t in = {
             .dt_ms = busy ? 0u : dt,
             .busy_ms = busy ? dt : 0u,   /* tune-timestop: the engine's run_ms keeps up with wall_ms */
@@ -1273,12 +1662,27 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             .hz = tx ? 0u : hz,   /* fix-133-13: in receive (the gaps), the frequency a key-up would use; the core ends the tune when it moved */
             .keyed_hz = keyed ? hz : 0u,   /* tune-keyed-band: keyed, the carrier's; the core ends the tune when it moved, as in the gaps */
         };
+        if (sg_on) {
+            in.staged = 1;
+            in.step_known = 1;
+            in.low_only = sg.low;
+            in.power_moving = sg_moved || !tsg_steady(&sg);
+            in.final = sg.stage == TSG_MATCH && sg.top;
+            in.fwd_w = rd_raw.fwd_w;
+            in.rev_w = rd_raw.rev_w;
+            in.swr_x100 = rd_raw.swr_x100;
+            in.stage_end = tun_stage_result((tsg_end_t)sgo.end);
+            sg_under = rd_raw.kind == METERS_RAW_UNDER;
+        }
         if (in.reading)
-            last_swr = tun_swr_x100(rd_fwd, rd_rev);
+            last_swr = sg_on ? rd_raw.swr_x100 : tun_swr_x100(rd_fwd, rd_rev);
         stop_req = 0;
         rd_new = 0;
         key_refused = 0;
         tun_tick(&tn, &in, &o);
+        sg_fin = o.finishing;
+        if (o.restart)
+            Pmr171Meters_PwrRestart();
         apply(&o);
         if (o.key && !keyed && rly_quiet()) {   /* after apply(): never key with relays still to move or settling */
             /* CW and the key-up in one tick: no receive gap in CW for PTT or FT8's restore to act in */
@@ -1297,11 +1701,13 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         if (tn.state != TUN_TUNING || tn.result != TUN_RES_NONE) {
             /* join-7: a hold that came during the tune ended it: this part not used up, a later send asks again (tune_held) */
             const int cut = tn.result == TUN_RES_POWER && Pmr171TxProtect_LevelHeld() > (int)tune_level;
+            const _Bool staged = sg_on;
             end_tune();
             if (cut)
                 tn.auto_band = TUN_NO_BAND;
-            say = tn.result == TUN_RES_STOP && wall_ms > tn.cfg.time_limit_ms + 3000u ? "Tune: time limit"
-                : byp_res != TUN_RES_NONE ? tun_end_text(byp_res, 1, end_note, sizeof end_note) : tun_result_text(tn.result);
+            say = words(cut && staged ? "Tune ended: PA cooling"   /* as the outside tuner's (tsg_text) */
+                : tn.result == TUN_RES_STOP && wall_ms > tn.cfg.time_limit_ms + 3000u ? "Tune: time limit"
+                : tun_said_text(&tn, end_note, sizeof end_note));   /* own-tuner: with the SWR it reached, and why it ended */
         }
     } else {
         stop_req = 0;
@@ -1334,9 +1740,11 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             last_hz = hz;
             if (due) {
                 recall_req = 0;
-                if (pmr171_tuner_on)
+                if (pmr171_tuner_on) {
                     (void)tun_recall(&tn, hz, &o);
-                else {
+                    if (rly.failed != TUN_RLY_OK)
+                        tun_bypass(&tn, &o);   /* sweep-fix-3: the relays stay at the bypass: never told as matched */
+                } else {
                     rly_forget();
                     tun_bypass(&tn, &o);
                 }
@@ -1364,7 +1772,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             tun_cfg_t c;
             cfg_now(&c);
             tn.cfg = c;
-        } else if (!ts.tune && pmr171_tuner_on && rd_new) {   /* a normal TX: the auto trigger */
+        } else if (!ts.tune && pmr171_tuner_on && rd_new && swp == SWP_IN) {   /* a normal TX: the auto trigger; not one through a sweep's bypass */
             rd_new = 0;
             const int ok = isfinite(rd_fwd) && isfinite(rd_rev);   /* a failed reading never counts */
             if (!(over_band == tun_band(hz) && over_w == pmr171_watt_w) &&
@@ -1398,15 +1806,26 @@ const char *Pmr171Tuner_StatusText(void)
     if (rly.failed != TUN_RLY_OK)   /* fix-104-1 (point 4) */
         return rly.failed == TUN_RLY_FALLBACK ? "Relay fault: bypass" : "Relay fault: off";
     if (out_st != OUT_IDLE)
+    {
+        if (sg_on)
+            return tsg_text(status, sizeof status, &sg, 1);
         snprintf(status, sizeof status, "Carrier: outside tuner");
+    }
     else if (pend_start)
         snprintf(status, sizeof status, "Setting relays");
     else if (tuning)
-        snprintf(status, sizeof status, "Tuning %u", (unsigned)tn.reads);
+    {
+        if (sg_on && sg.last.kind >= METERS_RAW_UNDER)     /* no count beside it: the Settings row has no room for both */
+            return tsg_text(status, sizeof status, &sg, 1);
+        else
+            snprintf(status, sizeof status, "Tuning %u", (unsigned)tn.reads);
+    }
+    else if (swp != SWP_IN)
+        snprintf(status, sizeof status, "Out for the SWR sweep");
     else if (tn.state == TUN_MATCHED && tn.band < TUN_BANDS)
     {
         if (last_swr >= 100u && last_swr != TUN_SWR_INF)   /* tuner-memory: no SWR stored with a match; the last reading */
-            snprintf(status, sizeof status, "Matched %u.%u", last_swr / 100u, last_swr / 10u % 10u);
+            snprintf(status, sizeof status, sg_under ? "Matched, under %u.%u" : "Matched %u.%u", last_swr / 100u, last_swr / 10u % 10u);
         else
             snprintf(status, sizeof status, "Matched");
     }
@@ -1417,10 +1836,13 @@ const char *Pmr171Tuner_StatusText(void)
     return status;
 }
 
+const char *Pmr171Tuner_CoilNote(void) { static char note[112]; return layout() ? tun_coils_text(&tn, note, sizeof note) : NULL; }
+
 int Pmr171Tuner_Busy(void) { return tuning || pend_start || out_st != OUT_IDLE; }
 int Pmr171Tuner_Asked(void) { return start_req || auto_pend; }
 
 int Pmr171Tuner_CwHeld(void) { return tun_mode_cw_held(&mk); }
+int Pmr171Tuner_EndWords(const char *t) { return end_words[0] != 0 && strcmp(t, end_words) == 0; }
 
 void Pmr171Tuner_PowerOff(void)
 {
@@ -1463,6 +1885,8 @@ int Pmr171Tuner_Icon(void)
         return (int)tun_icon_tx(&tn, 1, 1);
     if (!inited)   /* before the first tick: the setting alone */
         return pmr171_tuner_on ? TUN_ICON_ON : TUN_ICON_OFF;
+    if (swp != SWP_IN && !pend_start)   /* sweep-fix-3: at a sweep's bypass: no match in */
+        return pmr171_tuner_on ? TUN_ICON_ON : TUN_ICON_OFF;
     return (int)tun_icon(&tn, pmr171_tuner_on || pend_start);
 }
 
@@ -1476,7 +1900,7 @@ int Pmr171Tuner_AutoArmed(void)
 }
 
 #ifdef PMR171_PANELSIM
-/* panelsim's T scenes: 1 on; 2 on, the band's match recalled; 3 on, after a tune that found none (stopped) */
+/* panelsim's T scenes: 1 on; 2 on, the band's match recalled; 3 on, after a tune that found none (stopped); 4 on, two coils left out */
 int Pmr171Tuner_SimState(int s)
 {
     if (!setup())
@@ -1498,6 +1922,7 @@ int Pmr171Tuner_SimState(int s)
         tun_bypass(&tn, &o);
         tn.failed = 1;
     }
+    tn.l_out = s == 4 ? 0x05u : 0u;
     last_on = pmr171_tuner_on;
     last_band = b;
     return r;
@@ -1509,7 +1934,7 @@ int Pmr171Tuner_State(uint8_t *state, uint8_t *band, uint16_t *swr_x100, uint16_
     if (!layout() || !inited)
         return 0;
     const _Bool runs = tuning || pend_start || start_req || out_st != OUT_IDLE;   /* ctl-tune: a start waiting for the tick too, so its answer says so */
-    *state = runs ? TUN_TUNING : tn.state;
+    *state = runs ? TUN_TUNING : swp != SWP_IN ? TUN_BYPASSED : tn.state;
     *band = tn.band < TUN_BANDS ? tn.band : TUN_NO_BAND;
     *swr_x100 = last_swr;
     *readings = tn.reads;
@@ -1601,9 +2026,13 @@ const char *Pmr171Tuner_CatKey(int is_long) { (void)is_long; return NULL; }
 int         Pmr171Tuner_LinkStart(int src) { (void)src; return OPE_RX_ONLY << 8; }
 int         Pmr171Tuner_Stop(int src) { (void)src; return 0; }
 const char *Pmr171Tuner_Tick(uint32_t ms) { (void)ms; return NULL; }
+int         Pmr171Tuner_EndWords(const char *t) { (void)t; return 0; }
 int         Pmr171Tuner_Busy(void) { return 0; }
 int         Pmr171Tuner_Asked(void) { return 0; }
+int         Pmr171Tuner_SweepWait(void) { return 0; }
+int         Pmr171Tuner_SourceCode(uint8_t code) { (void)code; return 0; }   /* expander 7's receive code links the switch's writer in; no relay moves here */
 uint8_t     Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi) { (void)lo; (void)hi; return 1; }
+uint8_t     Pmr171Tuner_SweepMost(uint32_t lo, uint32_t hi, uint8_t top) { (void)lo; (void)hi; return top; }
 uint8_t     Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0; }
 int         Pmr171Tuner_CwHeld(void) { return 0; }
 void        Pmr171Tuner_PowerOff(void) { }
@@ -1628,6 +2057,7 @@ uint8_t     Pmr171Tuner_PowerFloor(void) { return 0; }
 uint8_t     Pmr171Tuner_TuneFloor(uint32_t hz) { (void)hz; return 0; }
 int         Pmr171Tuner_Tuning(void) { return 0; }
 const char *Pmr171Tuner_PowerNote(void) { return NULL; }
+const char *Pmr171Tuner_CoilNote(void) { return NULL; }
 void        Pmr171Tuner_PowerLimits(uint32_t hz, uint16_t *trip_dw, uint16_t *tune_dw) { (void)hz; *trip_dw = 0; *tune_dw = 0; }
 
 #endif

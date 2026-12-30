@@ -64,18 +64,25 @@
   // reaches no internet (spots). No tab, tile or key leads to them; an address of one opens Radio.
   const AWAY = ['operate/spots', 'operate/satellites', 'operate/panel', 'digital/wspr', 'digital/pictures', 'settings/radio',
     'radio/connection', 'radio/update', 'radio/gps', 'radio/sweep', 'radio/keys'];
-  // On this computer's cable ({"up"}'s "whole", dash() below) all but these: what sends, the update, the encryption keys,
-  // the internet, and the connection, which is Dashboard's.
-  const AWAY_NEAR = ['operate/spots', 'digital/wspr', 'radio/connection', 'radio/update', 'radio/keys'];
-  let whole = false;
+  // On this computer's cable ({"up"}'s "whole", dash() below) all but these: the encryption keys, which would pass
+  // Dashboard in plain text, and the connection, which is Dashboard's. The update shows while the connector can write the
+  // radio's firmware, and as long as its steps are open: during an update it can't, for one is on (writer() below).
+  const AWAY_NEAR = ['radio/connection', 'radio/update', 'radio/keys'];
+  let whole = false, writes = false, steps = false;
   const told = [];
   const inDash = () => !!root.radioPage && typeof root.radioPage.send === 'function';
-  const away = addr => inDash() && (whole ? AWAY_NEAR : AWAY).includes(addr);
+  const away = addr => inDash() && (addr === 'radio/update' ? !(writes || steps) : (whole ? AWAY_NEAR : AWAY).includes(addr));
   // A list of keys or tiles without those; Settings leads to This app.
   const kept = list => (inDash() ? list.map(t => (t.addr === 'settings/radio' && away(t.addr) ? Object.assign({}, t, { addr: 'settings/app' }) : t)).filter(t => !away(t.addr)) : list);
 
   // The page's rights as the connector says them: every list of keys is drawn again when they change.
   function dash(on) { if (whole === !!on) return; whole = !!on; for (const f of told) f(whole); }
+  function writer(can, open) {
+    const had = writes || steps;
+    if (can !== undefined) writes = !!can;
+    if (open !== undefined) steps = !!open;
+    if (inDash() && (writes || steps) !== had) for (const f of told) f(whole);
+  }
   const onDash = f => told.push(f);
 
   const VIEWS = [];
@@ -212,14 +219,41 @@
     return { show, route, current: () => current };
   }
 
-  const api = { AWAY, AWAY_NEAR, dash, onDash, away, kept, PICS, PHONE_PICS, GROUPS, PHONE_TABS, SCOPE_ON_PHONE, DASH_TABS, BAR, SCREEN_VIEWS, isPage, HOME, FIRST, VIEWS, parse, start, view, tabOf, viewsOfTab, sectionOwner, init };
+  const api = { AWAY, AWAY_NEAR, dash, writer, onDash, away, kept, PICS, PHONE_PICS, GROUPS, PHONE_TABS, SCOPE_ON_PHONE, DASH_TABS, BAR, SCREEN_VIEWS, isPage, HOME, FIRST, VIEWS, parse, start, view, tabOf, viewsOfTab, sectionOwner, init };
   root.PmrNav = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document !== 'undefined' && typeof window !== 'undefined' && document.getElementById('nav-list'))
     api.page = init(document, window);
+  // A row or a table wider than its box says so: it fades out at the right while there is more of it (index.html, data-more)
+  function more(doc, win) {
+    for (const box of doc.querySelectorAll('.wide, .ch-wrap, .dash-tabs, .subtabs')) {
+      const mark = () => box.toggleAttribute('data-more', box.scrollLeft + box.clientWidth < box.scrollWidth - 2);
+      box.addEventListener('scroll', mark, { passive: true });
+      const size = new win.ResizeObserver(mark); size.observe(box); for (const c of box.children) size.observe(c);
+      new win.MutationObserver(() => { for (const c of box.children) size.observe(c); mark(); }).observe(box, { childList: true });
+    }
+  }
+  if (typeof document !== 'undefined' && document.querySelectorAll && typeof window !== 'undefined' && window.ResizeObserver && window.MutationObserver) more(document, window);
   // Inside another program (Dashboard) the screen's own keyboard covers the lower half: a text field goes to the upper half once touched
   if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('focusin', e => {
     const f = e.target;
     if (document.documentElement.dataset.held && f.matches && f.matches('textarea, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=button], [readonly])') && f.closest('.view') && f.getBoundingClientRect().bottom > innerHeight / 2) f.scrollIntoView({ block: 'start' });
   });
+  // There the page goes back as soon as the field loses the focus, and a key pressed beside it would be let go somewhere else.
+  // So a press on a key leaves the focus where it is, and the click it makes takes it away first, as the press did before:
+  // the field's own change still comes ahead of what the key does. With a finger these come after the touch, in the same order.
+  function keepField(doc, win) {
+    let kept = null;
+    const field = () => { const a = doc.activeElement; return a && a.matches && a.matches('textarea, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=button])') && a.closest('.view') ? a : null; };
+    doc.addEventListener('mousedown', e => {
+      kept = null;
+      const on = e.target && e.target.closest && e.target.closest('button, a, label, summary, input[type=checkbox], input[type=radio], input[type=button]');
+      if (!doc.documentElement.dataset.held || e.button !== 0 || !on || !field()) return;
+      if (on.matches('label') && on.contains(field())) return;
+      kept = field();
+      e.preventDefault();
+    }, true);
+    win.addEventListener('click', () => { const f = kept; kept = null; if (f && doc.activeElement === f) f.blur(); }, true);
+  }
+  if (typeof document !== 'undefined' && document.addEventListener && typeof window !== 'undefined') keepField(document, window);
 })(typeof window !== 'undefined' ? window : globalThis);

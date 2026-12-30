@@ -35,6 +35,7 @@ static struct { bool high_vswr_detected; } swrm;   /* tuner-floor */
 static int held, stepped, tuning;                  /* the hold's level, its step-down, a tune at its own level */
 uint8_t RadioManagement_PowerStepUse(uint8_t set);
 uint8_t RadioManagement_PowerStepDrive(uint8_t set);
+static bool pmr171_tune_moves;   /* tune-out-two */
 static float32_t pmr171_pf_cap = -1;
 static int Pmr171TxProtect_LevelHeld(void) { return held; }   /* pa-derate (#299): the held level, 0 none */
 static void Pmr171TxProtect_HoldStart(uint8_t asked) { (void)asked; }

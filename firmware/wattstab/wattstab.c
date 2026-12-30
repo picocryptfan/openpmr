@@ -95,6 +95,7 @@ float wattstab_level(pwrtab_kind_t kind) { return (unsigned)kind < PWRTAB_KINDS 
 typedef struct {
     unsigned n[2];
     float p[2][WATTSTAB_POINTS + 1u], w[2][WATTSTAB_POINTS + 1u], t;
+    float over_p[2], over_w[2];         /* the most read over the row's end; the end itself where nothing was */
 } curve_t;
 
 static int load(wattstab_key_t key, float volts, curve_t *c)
@@ -105,8 +106,9 @@ static int load(wattstab_key_t key, float volts, curve_t *c)
         i++;
     if (i == sizeof boards / sizeof boards[0] || key.band >= WATTSTAB_BANDS)
         return 0;
+    const uint8_t *const rows = boards[i].row;
     for (unsigned r = 0; r < 2u; r++) {
-        const wattstab_band_t *b = &wattstab_rows[boards[i].row[r]][key.band];
+        const wattstab_band_t *b = &wattstab_rows[rows[r]][key.band];
         const unsigned end = row_points(b);
         unsigned n = 0;
         if (end == 0u)
@@ -118,20 +120,31 @@ static int load(wattstab_key_t key, float volts, curve_t *c)
         c->p[r][n] = logf((float)b->top_pos / (float)WATTSTAB_UNIT);
         c->w[r][n] = logf((float)b->top_cw / 100.0f);
         c->n[r] = n + 1u;
+        c->over_p[r] = c->p[r][n];
+        c->over_w[r] = c->w[r][n];
+        for (i = 0; i < sizeof wattstab_over / sizeof wattstab_over[0]; i++)
+            if (wattstab_over[i].row == rows[r] && wattstab_over[i].band == key.band && wattstab_over[i].pos > b->top_pos
+                    && wattstab_over[i].cw > b->top_cw) {
+                c->over_p[r] = logf((float)wattstab_over[i].pos / (float)WATTSTAB_UNIT);
+                c->over_w[r] = logf((float)wattstab_over[i].cw / 100.0f);
+            }
     }
     c->t = !(volts >= V_REAL) || volts > V_HIGH ? 1.0f : volts < V_LOW ? 0.0f : (volts - V_LOW) / (V_HIGH - V_LOW);
     return 1;
 }
 
-/* One row's watts at position p, held at both ends. */
+/* One row's watts at position p, held at both ends: over the top, up to the most read there. */
 static float row_at(const curve_t *c, unsigned r, float p)
 {
     const float *x = c->p[r], *y = c->w[r];
     unsigned i = 1u;
     if (p <= x[0])
         return y[0];
-    if (p >= x[c->n[r] - 1u])
-        return y[c->n[r] - 1u];
+    const unsigned top = c->n[r] - 1u;
+    if (p >= c->over_p[r])
+        return c->over_w[r];
+    if (p >= x[top])
+        return y[top] + (p - x[top]) / (c->over_p[r] - x[top]) * (c->over_w[r] - y[top]);
     while (p > x[i])
         i++;
     return y[i - 1u] + (p - x[i - 1u]) / (x[i] - x[i - 1u]) * (y[i] - y[i - 1u]);

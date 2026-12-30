@@ -86,7 +86,7 @@ static bool dead(void) { return hw.pb1 == 0 && hw.pa9 == 0 && hw.dac[1] == 0 && 
 static void refused(const char *board, unsigned i, char *log)
 {
     /* the receive frequency set again, as after any refused key-up, and nothing else */
-    static const char receive[] = "carrier:rx0 freq:RX carrier:rx1 ";
+    static const char receive[] = "carrier:rx0 freq:RX carrier:rx1 code ";
     const __typeof__(hw) before = hw;
     press(i, log);
     CHECK(ts.txrx_mode == TRX_MODE_RX && notes == 1 && noted == TXR_BOARD_UNKNOWN, "%s, %s: %s", board, src[i].file, log);
@@ -110,7 +110,7 @@ static unsigned vu_keys;
 static unsigned vu_shipped(char *log)
 {
     static const struct { uint32_t lo, hi; } band[] = { { 144000000u, 148000000u }, { 430000000u, 450000000u } };
-    static const char receive[] = "carrier:rx0 freq:RX carrier:rx1 ";
+    static const char receive[] = "carrier:rx0 freq:RX carrier:rx1 code ";
     unsigned n = 0;
     for (int range = 0; range < 3; range++) {
         unk_range(range);

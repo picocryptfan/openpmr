@@ -37,7 +37,7 @@ On a laptop, desktop or tablet one bar runs across the top: Radio, FT8, JS8, Tex
 
 Hold to transmit is also the one stop. While anything sends, the button fills red and names it, as in "Sending FT8. Stop", and a click or Esc stops it. Space or Enter on it only stops, and never keys. The page shows "Stopped" only when the radio confirms; if it doesn't within 3 seconds, it says the stop was not confirmed. <!-- TX -->
 
-- When something this page didn't start has the radio transmitting, the button says "Keyed elsewhere. Stop". It ends an A-CALL slot, an APRS packet, VOX and another program's text. It can't end the radio's own PTT, or a CW beacon the app didn't start: press PTT on the radio. If the radio stays keyed, the page says "Still keyed: stop it at the radio". <!-- TX -->
+- When something this page didn't start has the radio transmitting, the button says "Keyed elsewhere. Stop". It ends an A-CALL slot, an APRS packet, VOX and another program's text. It can't end the radio's own PTT, or a CW beacon the app didn't start: press PTT on the radio. What you start with the app's front-panel keys (FT8, FT4, JS8, WSPR and CW beacons, A-CALL, an SWR sweep) ends when the link to the app is lost; what you start by hand at the radio goes on. If the radio stays keyed, the page says "Still keyed: stop it at the radio". <!-- TX -->
 - Stop and Esc also switch off the APRS beacon and JS8's automatic replies, and a Stop while VOX is on locks VOX. <!-- TX -->
 
 <!-- source: web/README.md, web/txstop.js -->
@@ -50,7 +50,7 @@ The radio's screen, larger, with its keys around it.
 - Tune the frequency digit by digit: pick a digit, then use the wheel, a drag or the arrow keys. Typing a number opens the frequency box (7.074 is MHz, 7074 is kHz). A/B, A=B, Split, RIT and XIT are there too.
 - The S-meter shows S units and dBm, and forward power and SWR while keyed. A click or tap on the spectrum tunes. <!-- TX -->
 - The spectrum and waterfall: drag sideways to tune. Two fingers, the mouse wheel or the + and - keys zoom, from 48 kHz wide down to 3; 0 goes back to how it started. Tuning needs control, zooming doesn't. Over the USB cable the picture is fine enough to show a voice's separate harmonics. Over Bluetooth, with older firmware, on a device linked to a radio at home and while the radio transmits it is coarser. When a few thousandths of a second are lost on the way, the app fills them from what came before and after. <!-- TX -->
-- Receive: Volume, RF gain, Squelch and Preamp (B holds RF gain to 48), then DSP and Scan. Changing anything needs control.
+- Receive: Volume, RF gain, Squelch and Preamp (B holds RF gain to 48), then DSP and Scan. DSP has the radio's own DSP panel: NR with its type and strength, NB with its level and time, the notches with their frequency and width, and TONE. The radio runs no NR, notch or TONE in FM. If the radio's firmware is too old for a control, it is greyed out and a line says so. Changing anything needs control.
 - Listen plays the radio's receive audio on your computer.
 - Tune and Stop in the tuner section do what holding TUNE on the radio does, so Tune transmits unless a stored match fits. <!-- TX -->
 
@@ -77,9 +77,9 @@ Menu (or F9) opens twelve tiles, the first nine numbered: FT8 and FT4, JS8, Text
 | Settings | Every setting with its help, Back up and Restore, and This app (key list, other programs) |
 | Radio | Connection, Update, GPS, SWR sweep and Encryption keys. [WSPR beacons](#wspr-beacons-from-the-app) have their own page. |
 
-The keyboard: Space held transmits; up and down tune one step; left and right change the step; M and F pick the next mode and filter; G types a frequency; C asks for control; `[` and `]` step through the dashboards; F1, F3 and F6 open Power, Filter and Mode. Keys don't act while a text box has focus. <!-- TX -->
+The keyboard: Space held transmits (not inside Dashboard); up and down tune one step; left and right change the step; M and F pick the next mode and filter; G types a frequency; C asks for control; `[` and `]` step through the dashboards; F1, F3 and F6 open Power, Filter and Mode. Keys don't act while a text box has focus. <!-- TX -->
 
-SWR sweep opens a sweep saved as a CSV file and draws it, with the 2:1 and 1.5:1 bandwidths. It doesn't read a sweep from the radio yet.
+On the SWR sweep page, **Sweep this band** sweeps the band the radio is on, and the curve is drawn point by point from edge to edge. The radio transmits for about 3 seconds, at the sweep's own power ([The SWR sweep's power](05-transmitting.md#the-swr-sweeps-power)). Press it again to stop; Esc, PTT at the radio and closing the page stop it too. If the radio can't sweep, its reason is shown. The app needs control of the radio, over the cable or Bluetooth: a paired device away from home can't start a sweep. With an older firmware the button is off. You can save a sweep, download it as CSV, open a CSV file, and draw saved sweeps over the one shown. <!-- TX -->
 
 <!-- source: web/menu.js, web/nav.js, web/index.html, web/README.md -->
 
@@ -130,9 +130,27 @@ A device that may tune can't while the radio at home is sending, during a firmwa
 
 While the switch is on, the computer answers on every network it joins, a café's too. Only the devices you paired get in. They receive all the text the radio does, messages sent to you included.
 
-While a device is connected, every page of the app says who. Turn the knob or change something on the radio itself, or press Ask for control in the app, and control is yours again. The device gets none for 5 seconds after a change on the radio, 60 seconds after a transmission started at the computer, and 125 seconds after one the radio made itself, by its PTT key, the voice keyer or an automatic call. The device shows how long is left. If nobody has changed anything at the computer for a minute, a device that may tune can take control. "Cut them off" ends every connection, and those devices stay out until you press "Let back in". Remove forgets a device for good.
+While a device is connected, every page of the app says who. Turn the knob or change something on the radio itself, or press Ask for control in the app, and control is yours again. The device gets none for 5 seconds after a change on the radio, 60 seconds after a transmission started at the computer, and 125 seconds after one the radio made itself, by its PTT key, the voice keyer or an automatic call. The device shows how long is left. If nobody has changed anything at the computer for a minute, a device that may tune can take control. "Cut them off" ends every connection, and those devices stay out until you press "Let back in". Remove forgets a device for good. If you ever restore the app's files on this computer from a backup, look at the list of devices afterwards: one that you removed or cut off since the backup may be back on it.
 
-<!-- source: docs/reports/remote-link.md, docs/reports/remote-sound.md -->
+### From another network, without a server
+
+This part isn't in the app yet. It is written and switched off, and this section says how it will work once it is on, on Linux first. Windows is planned and has never been tried. <!-- far::FAR -->
+
+The app at home gets a tick for each device, "May connect from away". It is off until you set it, and only a device paired with a version that has this at both ends can have it. The device hears of its tick from the computer at home: at once when it is connected, otherwise the next time it connects on the home network, so let it do that before you leave. From then on Connect on that device looks for the radio on the network it is on, and after 1.5 seconds from away as well. That takes about a minute at the most. The computer at home has to be on and awake, with the app open and sharing on.
+
+- Whoever has a device with that tick, or a copy of its app's folder, can listen and tune from anywhere until you press Remove. If a device is lost or stolen, press Remove beside it at once: its way in ends there and then. While one is connected, its row says "Connected now, from away."
+- No device can transmit from away, just as at home. <!-- TX -->
+- The two find each other through BitTorrent's public lookup network. Strangers' computers there see the internet addresses of your computer and of your device, when each is there, and that it is OpenPMR that asks. They can't read what the two say, and they can't get in.
+- The network you are on, at work, in a hotel or on a phone, sees that you use that lookup network and may block it. Then the device says that the lookup network did not answer, and it asks less often after about five tries.
+- "Stay reachable from away" is 24 hours until you choose 6 hours, 7 days or Always. The time ends by this computer's clock, sleep included. "Always" has no end by itself: it lasts until you change it, over restarts too.
+- On a phone network the computer at home may send up to 3,500 small packets to that network's address, to find the way in.
+- Each search uses about 0.2 MB of mobile data. A device that finds nobody rests between its searches, five minutes in the end, and begins again at once on another network.
+
+Both ends keep the last 50 tries in the file `remote-far-tries.txt`, in the app's own folder: when, how far each got, and how it ended. It holds no address, key or name, but the times show when you used it. Read it before you send it to somebody. Remove at home and Forget on the device delete it there.
+
+After you restore the app's files from a backup, look at the list of devices: one that you removed since may be back, with its way in from away.
+
+<!-- source: docs/reports/remote-link.md, docs/reports/remote-sound.md, docs/reports/far-road.md -->
 
 ## Inside Dashboard
 
@@ -141,7 +159,15 @@ The app's page can run inside Dashboard. It connects by itself. What it shows de
 - **The radio on this computer's cable:** you can do nearly everything the app does. Change the radio's settings, change and write channels, set the power, RF gain, noise reduction, AGC, split, RIT and XIT, scan, start FT8 and JS8 decoding, set the clock and your own call and grid, receive pictures, and follow satellites. You can save and open files too: see below. The front panel is a picture there: the pale keys are pressed at the radio.
 - **The radio at home, from somewhere else:** you can listen, tune, set volume and squelch, and read FT8.
 
-Transmitting, the firmware update, encryption keys and spots don't work there yet. Use the app or the radio for those. Hold to transmit shows only as a Stop while the radio sends.
+With the radio on this computer's cable you can transmit there too: Hold to transmit, FT8, JS8, text, CW, pictures, WSPR and TUNE work as in the app. A message or a tune goes on when you open another page of Dashboard's; a held key ends. All of it ends at Stop, when the page closes, and when Dashboard closes or hangs. With the radio at home you can't transmit, and Hold to transmit shows only as a Stop while the radio sends. <!-- TX -->
+
+Hold the key with a finger or the left mouse button. Inside Dashboard the keyboard starts no sending: the space bar doesn't transmit, and Enter in a send box or on a key sends nothing. Tap the key instead. In the app's own window they work. <!-- TX -->
+
+**TX lock** has a key at the foot of every page; on a phone's width inside Dashboard it stands beside Hold to transmit. To turn the lock off, tap it, read the question, and tap again within 3 seconds. A quick double tap counts as one. Turning it on first stops what is being sent. The app's own window has the same key. <!-- TX -->
+
+**Update**, with the radio on this computer's cable, writes the radio's firmware from the page. It backs up the radio first, then you tap Write. Leave the radio on until it says it's done: it goes on if you close the page or Dashboard, and carries on by itself when the cable is back. Pick the firmware with "Use another file": this page can't reach GitHub, and this too needs a Dashboard newer than its beta 8. The page refuses a firmware for another model, and it writes nothing while the radio sends or when its supply is too low. The page shows Update only for a radio whose firmware can be updated over the cable.
+
+Encryption keys don't work there. Use the app for those.
 
 **Files, with the radio on this computer's cable.** The same keys as in the app save and open the same files:
 
@@ -152,15 +178,11 @@ Transmitting, the firmware update, encryption keys and spots don't work there ye
 
 Dashboard asks where a saved file goes. This needs a Dashboard newer than its beta 8. With an older one these keys are hidden, and a line says so.
 
-A restore shows what it will change and waits for your tap. Nothing is written while the radio transmits, or while something left on may transmit by itself: the page says why. Open the file again after that. A settings file can't turn on there what lets the radio transmit by itself, such as VOX or a beacon: the page names what it left out. If the connection is lost, channel changes you haven't written are gone, and a line says how many.
+A restore shows what it will change and waits for your tap. If the connection is lost, channel changes you haven't written are gone, and a line says how many.
 
-Something left on at the radio may transmit by itself: the CW beacon, the APRS beacon, the KISS TNC, VOX or PTT by USB RTS. While one is on, nothing you change on this page goes to the radio. A line says which one it is. **Turn it off** in that line turns it off; then make your change again. These, and RS-232 CAT, can be turned off from Dashboard but not on.
+VOX, the CW and APRS beacons, the KISS TNC and PTT by USB RTS are settings of the radio: they stay on when you close the page or Dashboard. Dashboard's Stop turns the APRS beacon off if something is being sent, as Stop on the page does. Between two beacons it leaves the setting on: Dashboard also says stop before the computer sleeps. To end the beacon then, turn it off in Settings. <!-- TX -->
 
-On Dashboard's own Radio page you can still tune while one is on, but not to where it would begin to send: to FM with the APRS beacon or the KISS TNC on, to CW with the CW beacon on, or from CW or data to a voice mode with VOX on. Dashboard then says which one it is.
-
-Hold to talk on that page is refused while the radio would send on another frequency than the one shown, as with split, XIT or a repeater's shift. Send from the radio then.
-
-Writing channels, clearing or replacing stored things, restarting the radio, and changing TX lock, TX range or Watt protection need a finger on the key; the Enter key alone doesn't do it. A setting that is newer than the app in Dashboard can be read there but not changed.
+With split, XIT or a repeater's shift on, Hold to talk on Dashboard's own Radio page sends where the radio sends, not on the frequency shown. A note names both. <!-- TX -->
 
 ## Other programs: the hub and rigctld
 

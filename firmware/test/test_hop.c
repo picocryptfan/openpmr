@@ -162,6 +162,41 @@ static void t_cells(void)   /* test 7, first part */
     CHECK(hop_set_build(&set_x, &hs, mem_ok, &V171, &reg, TXP_MODE_FM, &bad) == HOP_OK, "TX lock: the set still builds");
 }
 
+/* stock-chan-gps (M11): the stored channels, in order */
+static uint32_t chans[1001];
+static uint32_t chan_of(void *ctx, uint16_t n) { (void)ctx; return chans[n]; }
+static void t_channels(void)
+{
+    hop_settings_t s;
+    uint16_t bad = 99;
+    char t[HOP_NOTE];
+    hop_settings_default(&s, 0);
+    s.set = HOP_SET_MEMORIES; s.pattern = HOP_PAT_STOCK;
+    for (unsigned i = 1; i <= 1000; i++) chans[i] = 145000000u + (i * 7u % 1000u) * 1000u;   /* not in order of frequency */
+    CHECK(hop_mem_build(&set_x, &s, chan_of, NULL, &V171, TXP_MODE_FM, &bad) == HOP_OK && set_x.n == 10 && !bad, "channels 1-10");
+    CHECK(hop_begin(&ha, &set_x, s.pattern, NULL) == HOP_OK, "in order: no key");
+    int order = 1;
+    for (uint64_t slot = 4000000u; slot < 4000030u; slot++) order &= hop_hz(&ha, slot) == chans[1u + slot % 10u];
+    CHECK(order, "1 to 10, then 1 again: the first at each whole second with 10 channels at 10 a second");
+    CHECK(hop_begin(&ha, &set_x, HOP_PAT_KEYED, NULL) == HOP_ERR_ARG, "keyed: never without a key");
+    s.mem_last = 1000;
+    CHECK(hop_mem_build(&set_x, &s, chan_of, NULL, &V171, TXP_MODE_FM, &bad) == HOP_OK && set_x.n == 1000 && set_x.hz[999] == chans[1000], "all 1000");
+    /* refused in words, with the channel's number */
+    s.mem_first = 5; s.mem_last = 12;
+    chans[7] = 0;
+    CHECK(hop_mem_build(&set_x, &s, chan_of, NULL, &V171, TXP_MODE_FM, &bad) == HOP_ERR_EMPTY && bad == 7, "empty: %u", bad);
+    hop_note(t, HOP_ERR_EMPTY, bad); CHECK(!strcmp(t, "channel 7 is empty"), "%s", t);
+    chans[7] = 145000000u; chans[9] = 435000000u;
+    CHECK(hop_mem_build(&set_x, &s, chan_of, NULL, &V171, TXP_MODE_FM, &bad) == HOP_ERR_FILTER_EDGE && bad == 9 && set_x.n == 0, "another band: %u", bad);
+    hop_note(t, HOP_ERR_FILTER_EDGE, 1000); CHECK(!strcmp(t, "channel 1000 needs other filters"), "%s", t);
+    s.mem_last = 5;
+    CHECK(hop_mem_build(&set_x, &s, chan_of, NULL, &V171, TXP_MODE_FM, &bad) == HOP_ERR_EMPTY && bad == 0, "one channel is no hop");
+    hop_note(t, HOP_ERR_EMPTY, 0); CHECK(!strcmp(t, "Too few channels"), "%s", t);
+    hop_note(t, HOP_ERR_KEY, 0); CHECK(!strcmp(t, "No hop key"), "%s", t);
+    s.set = HOP_SET_RANGE;
+    CHECK(hop_mem_build(&set_x, &s, chan_of, NULL, &V171, TXP_MODE_FM, &bad) == HOP_ERR_ARG, "a range is hop_set_build's");
+}
+
 static uint32_t stub_refuse_hz;
 static unsigned stub_calls;
 static txp_result_t stub(void *ctx, uint32_t hz)
@@ -233,6 +268,7 @@ int main(void)
     for (unsigned i = 0; i < 32u; i++) { master_a[i] = (uint8_t)(i + 1u); master_b[i] = (uint8_t)(i + 1u); }
     master_b[31] ^= 1u;
     t_settings();
+    t_channels();
     CHECK(range(&set_2m, 144000000u, 146475000u, 25, NULL, TXP_MODE_FM, NULL) == HOP_OK && set_2m.n == 100,
           "2 m, 100 channels: %u", set_2m.n);
     t_pattern();

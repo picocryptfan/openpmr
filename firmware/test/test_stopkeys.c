@@ -24,7 +24,7 @@ static const char *what = "";
 enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_CW = 2 };
 enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE };
-enum { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_STRAIGHT, CW_KEYER_MODE_ULTIMATE };
+enum { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_STRAIGHT, CW_KEYER_MODE_ULTIMATE, CW_KEYER_MODE_BUG };
 enum { TX_DISABLE_RXMODE = 1, PSK_MOD_OFF, PSK_MOD_INACTIVE, PSK_MOD_PREAMBLE, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, CW, RTTY, BPSK };
 typedef int psk_modulator_t;
 typedef float float32_t;
@@ -69,6 +69,7 @@ static void Pmr171Ptt_Press(void) {}
 static void Pmr171Vox_TxOffCmd(void) {}
 /* ptt-stops-send's stop, with nothing sent: test_pttstop_glue has the real one with a stop for an erase */
 static bool Pmr171PttStop_Press(void) { return false; }
+static bool Pmr171PttStop_PadWakes(void) { return false; }   /* its own test: test_pttstop_glue.c */
 static bool Pmr171PttStop_Taken(void) { return false; }
 static bool Pmr171PttStop_Carrier(void) { return false; }
 static bool Rtty_Modulator_Sending(void) { return false; }
@@ -236,7 +237,7 @@ static void wait_ms(uint32_t ms, bool passes)
 static void ready(uint8_t mode, uint8_t keyer)
 {
     memset(wire, 0, sizeof wire); wires();
-    ts.dmod_mode = mode; ts.cw_keyer_mode = keyer; ts.cw_rx_delay = 8;   /* a break of 401 blocks, 267 ms */
+    ts.dmod_mode = mode; ts.cw_keyer_mode = keyer; ts.cw_rx_delay = 8;   /* a break of 481 blocks, 321 ms */
     ts.ptt_req = ts.tx_stop_req = false; ts.txrx_mode = TRX_MODE_RX;
     CwGen_DropKeys();
     ps.dit_time = ps.pause_time = 90; ps.dah_time = 270; ps.space_time = 630; ps.space_timer = 0;   /* 20 words a minute */

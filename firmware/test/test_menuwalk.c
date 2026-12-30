@@ -357,7 +357,7 @@ static void test_table(void)
         }
     }
     CHECK(order && parents && unique);
-    CHECK(rows == ST_ROWS - 9u && groups == 13);   /* freqcal-hide: 75 hidden too */   /* am-fm-always: AM on Mode on no page */   /* fm-recall: FM on Mode on no page */   /* mode-rows: SAM on Mode on no page */   /* apps-join: Broadcast FM after A-CALL */   /* acall: A-CALL */   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
+    CHECK(rows == ST_ROWS - 11u && groups == 13);   /* the user's corrections: 178 and 379 hidden */   /* freqcal-hide: 75 hidden too */   /* am-fm-always: AM on Mode on no page */   /* fm-recall: FM on Mode on no page */   /* mode-rows: SAM on Mode on no page */   /* apps-join: Broadcast FM after A-CALL */   /* acall: A-CALL */   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
     for (unsigned r = 0; r < ST_ROWS; r++)
         CHECK(seen[r] == (st_table[r].models ? 1 : 0));
     CHECK(n == rows + groups && n == total);   /* menu-out: the table only, no "UHSDR menu" after it (walk_table: none after) */
@@ -510,7 +510,7 @@ static void test_ee(void)
     /* review of #347, point 2: what may transmit and which link may control, never this way: TX lock, TX range, Region,
      * the CAT sandbox (315 is CAT's IQ frequency, not it), RTS PTT, RS-232, USB to the PC, USB control */
     static const uint16_t never[] = { 169, 490, 433, 409, 438, 436, 817,
-        426, 673, 878, 437,             /* the SWR trip, watt protection, PA temperature limit, TX timer */
+        426, 673, 878, 637, 437,        /* the SWR trip, watt protection, PA temperature limit and throttle, TX timer */
         506, 507, 675, 678, 685,        /* VOX and its level, A-CALL's mode, the first and last slot's on */
         544, 548 };                     /* the APRS beacon, the KISS TNC */
     for (unsigned k = 0; k < sizeof never / sizeof never[0]; k++)
@@ -522,7 +522,7 @@ static void test_ee(void)
         }
     CHECK(st_table[ST_R_CAT_SANDBOX].group == st_table[ST_R_USB_CONTROL].group);
     /* ft817-supply: the calibrations (the voltmeter's, which the TX supply check reads, first) and the radio's model */
-    static const uint16_t cals[] = { 178, 387, 379, 382, 19, 20, 141, 142, 17, 18, 139, 140, 168, 358, 300, 301,
+    static const uint16_t cals[] = { 535, 536, 537, 538, 387, 382, 19, 20, 141, 142, 17, 18, 139, 140, 168, 358, 300, 301,
         414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425 };
     static const uint16_t model[] = { 434, 671, 524 };   /* and the FT8 TX watchdog, a send limit */
     for (unsigned k = 0; k < sizeof cals / sizeof cals[0]; k++) {
@@ -539,6 +539,7 @@ static void test_ee(void)
     }
     CHECK(st_find(178) == ST_R_VOLT_CAL && st_find(387) == ST_R_LOWV_AT);
     CHECK(ee(75, 0, false) == MW_ERR_BAD && ee_calls == 0);     /* frequency calibration: hidden, no row on this model */
+    CHECK(ee(178, 90, false) == MW_ERR_BAD && ee_calls == 0 && ee(379, 1, false) == MW_ERR_BAD && ee_calls == 0);   /* our copy of the factory's values: hidden, 535 to 538 go on top */
     /* the note: the refused pages have one, a kept row, a slot with no row and one with no slot have none */
     CHECK(mw_ee_note(ST_M_PMR171, 169) && mw_ee_note(ST_M_PMR171, 817) && mw_ee_note(ST_M_PMR171, 544));
     CHECK(!mw_ee_note(ST_M_PMR171, 177) && !mw_ee_note(ST_M_PMR171, 97) && !mw_ee_note(ST_M_PMR171, ST_KEY_NONE + 54));

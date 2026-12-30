@@ -41,7 +41,8 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | 100 % means 20 W (TX) | none: ours (watts-power) | off, on: CAT 0x28's percent as 0.2 W each | store 1014 (off) |
 | | Watt protection (TX) | none: ours (watt-protect) | 1-50 W, every band, always on; VHF/UHF at most 6 W | store 673 (20 W) |
 | | SWR trip (TX) | VSWR_PROTECTION_THRESHOLD | 2-10, never off | 3 |
-| | PA temp limit (TX) | none: ours (pa-temp-limit) | 40-70 C (the stock's was fixed at 70 C, clear at 64 C), never past the model's row; at it transmit stops, 5 C under it step 1, key-up again from 6 C under it | store 878 (70 C) |
+| | PA temp limit (TX) | none: ours (pa-temp-limit) | 40-70 C (the stock's was fixed at 70 C, clear at 64 C), never past the model's row; at it transmit stops, key-up again from 6 C under it | store 878 (70 C) |
+| | PA throttle from (TX) | none: ours (full-power; the stock never lowers the power for heat) | 40-65 C or off: 15 W at most from there, 10 W from 5 C on, 5 W from 10 C on, the lowest step from 5 C under the limit with any throttle; back 3 C lower; off: only the limit acts | store 637 (50 C; 66 is off) |
 | | 10 m and 6 m TX (TX) | none: ours (spur-guard) | off: no TX from 28.0 to 29.7 MHz, or from 50.0 to 54.0 MHz | store 1012 (off) |
 | | Tune power (TX) | TUNE_POWER_LEVEL | UHSDR's levels, keep current | keep current |
 | | Mic gain; line in gain; mic or line (TX) | MIC_GAIN; LINE_GAIN; "Mic/Line Select" | UHSDR's; line in gain also sets the TX gain of the source picked (line in right, USB audio, USB I/Q) | store |
@@ -57,10 +58,12 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | RF gain: the RF and IF panel's (ctl-rx) | `pmr171_rfg`, no store id of its own | 0-100 in 2; 0-48 with preamp B | 54 |
 | | Preamp: the RF and IF panel's Preamp A/B (preamp-row); B only limits RF gain | `pmr171_ab`, no store id of its own | A, B | A |
 | | AGC; AGC threshold | AGC_WDSP_MODE; AGC_WDSP_THRESH | UHSDR's 6; -20 to 120 dB | 2; store |
+| | NB; DSP mode: what the DSP panel turns on and off (app-noise) | bits of `ts.dsp.active`, no store id of their own | off, on; off, NR, auto notch, NR and auto notch, manual notch, TONE | off |
 | | NB level; NB time | NB_SETTING; PMR171_NB_TC | UHSDR's | 0; store |
 | | NR strength; NR type; LMS gain | DSP_NR_STRENGTH; PMR171_NR_TYPE; PMR171_LMS_GAIN | UHSDR's; spectral, leaky LMS; 1 to max | store; spectral; store |
-| | Notch width | PMR171_NOTCH_BW | 10-600 Hz | store |
+| | Notch frequency; Notch width | MANUAL_NOTCH; PMR171_NOTCH_BW | 200-5000 Hz; 10-600 Hz | 800 Hz; store |
 | | SSB edges; CW edges | PMR171_RX_EDGE_LO, _HI (656-657); PMR171_CW_EDGE_LO, _HI (658-659) | 0-1000, 1000-5000 Hz in 50; 0-1500, 200-2000 Hz | 300, 2700; 500, 1000 |
+| | Channel levels: a recalled channel sets the volume, squelch, gains and tone saved with it (the stock's "Factory Reset" switch) | PMR171_CHAN_LEVELS (510) | off, on | off |
 | | Band pull; keep out-of-band frequency | PMR171_BAND_PULL; "Save Out-Of-Band Freq." | off, on | store |
 | | Receive filter model | PMR171_RFPATH_MODEL (434), a TX row | 0-7 and not set; each id's name from the fork's model table (`Pmr171_ModelName`), none written in the table | the board's (6 on the PMR-171) |
 | | AGC hang | AGC_WDSP_HANG (378) | off, on | store |
@@ -78,7 +81,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | SAM fade leveler | SAM_FADE_LEVELER (371) | off, on | store |
 | | Dynamic tuning: on, the tuning step grows when the knob turns fast | FLAGS1 (170), `bit DYN_TUNE_ENABLE` | off, on | off |
 | | Smooth tuning: with dynamic tuning on, the step follows the knob speed smoothly | EXPFLAGS1 (427), `bit SMOOTH_DYNAMIC_TUNE` | off, on | off |
-| 5 Modes | CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay (in the table, settings-move-5) | CW_KEYER_SPEED (13), CW_KEYER_MODE (14), CW_KEYER_WEIGHT (388), SIDETONE_FREQ (80, TX), CW_SIDETONE_GAIN (15), PADDLE_REVERSE (88), CW_RX_DELAY (89, TX) | 5-48 wpm; iambic B, iambic A, straight key, ultimatic; 50-150 %; 400-2000 Hz in 10; 0 off to 15; off, on; 0-500 ms in 10 | store (iambic B) |
+| 5 Modes | CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay (in the table, settings-move-5) | CW_KEYER_SPEED (13), CW_KEYER_MODE (14), CW_KEYER_WEIGHT (388), SIDETONE_FREQ (80, TX), CW_SIDETONE_GAIN (15), PADDLE_REVERSE (88), CW_RX_DELAY (89, TX) | 5-48 wpm; iambic B, iambic A, straight key, ultimatic; 50-150 %; 400-2000 Hz in 10; 0 off to 15; off, on; 0-2000 ms in 40 | store (iambic B) |
 | | CW: decoder, threshold, practice, break-in | "CW decoder enable", "Signal threshold", PMR171_CW_PRACTICE (stored only), none yet | off, on; UHSDR's | store; off |
 | | FM: squelch, deviation, TX tone, RX tone, tone burst | `ts.fm_sql_threshold`, "FM Deviation", FM_SUBAUDIBLE_TONE_GEN, _DET, FM_TONE_BURST_MODE | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | store (12); store; off |
 | | FT8: decoding, TX watchdog, station (call and grid, text) | PMR171_FT8, PMR171_FT8_WD, PMR171_FT8_STATION (8 words) | UHSDR's; text | store; empty |
@@ -102,23 +105,27 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | Time (shown only when set by hand) | "RTC Hour", "RTC Min", "RTC Seconds" | 0-23, 0-59 | - |
 | | GPS; grid shown | PMR171_GPS (R?); PMR171_GPS_GRID | off, on | store |
 | | APRS beacon, SSID, path, symbol; KISS TNC | PMR171_APRS_INT, _SSID, _PATH, _SYM; PMR171_KISS_TNC | UHSDR's; off, on | store |
+| | Tone burst length, in group 5 (the stock's L-Time) | PMR171_BURST_TIME (508) | 50-300 in 10 ms units, shown as 500-3000 ms | 100 (1 s) |
+| | Squelch outside FM, in group 5 | PMR171_RXSQL (534) | off, 1-20 | off |
+| | GPS to computer: the module's sentences to the port that last sent CAT (the stock's GPS_TRANS) | PMR171_GPS_OUT (504) | off, on | off |
 | | GPS sets the clock: while there is a fix; the Clock source "from GPS" turns it on | PMR171_GPS_CLOCK (542) | off, on | on |
 | 8 Links | USB audio (R?); RS-232 CAT (R?) | PMR171_USB_SDR; PMR171_RS232 | audio, SDR; off, on at the stock baud | audio; on |
 | | PTT by the virtual RTS line | "PTT via virtual RTS" | off, on | store |
 | | CAT in sandbox: on, frequency changes by CAT do not switch bands or change the frequencies set by hand | FLAGS1 (170), `bit CAT_IN_SANDBOX`, no store id of its own | off, on | off |
 | 9 Radio | Fan on at; fan follows temperature | PMR171_FAN_TEMP; PMR171_FAN_AUTO | 30-70 °C; off, on | store (45 °C; on) |
 | | Tuner: on, auto, SWR matched, time, steps | "TUNER", "TUNER AUTO", "VSWR-TUNER", "TUNER TIME", "TUNER STEPS" | UHSDR's; 1.5-8.0 | store (3.0) |
-| | Hold TUNE: with the radio's own tuner off, a held TUNE works that tuner all the same, or sends about 7 W for an outside tuner, 3 s at most and never over the power set, on the bands with a power table (tune-outside, tune-watts) | PMR171_TUNE_HOLD (1013) | Radio's tuner, Outside tuner | store (Radio's tuner) |
+| | Hold TUNE: with the radio's own tuner off, a held TUNE works that tuner all the same, or sends a carrier for an outside tuner, about 1 W and then up to 7 W until it starts (Outside tuner W, 502: the most it may use), 10 s at most and never over the power set (tune-outside, tune-watts, tune-out-two) | PMR171_TUNE_HOLD (1013) | Radio's tuner, Outside tuner | store (Radio's tuner) |
 | | Tuner search: the stock's (bypass read first, then stops at the first SWR within 5 % of SWR matched) or ours (long, on towards 1.2) | PMR171_TUNER_SEARCH (877) | stock, long | store (stock) |
 | | Low voltage threshold | "Low Voltage Threshold" | UHSDR's | store |
 | | Tuner state (TX): what the tuner is doing now, read only | PMR171_TUNER_MATCH (571) | info: bypassed, a band's match, or none | none |
 | | Clear tuner memory (TX group): clears every saved tuner match after a second press; refused during TX and during a tune. The memory: 24 matches, one for each part of a band (±0.5 % of the frequency it was stored at), in ids 571-618, 2 each; 879 marks the form. Today's one match per band is carried over as that band's fallback | none (an action) | action | none |
 | 10 Crypt and hopping | Crypt on, key slot, receive, own id, target id (keys stay in the Keys app) | PMR171_CRYPT, _CRYPT_KEY, _CRYPT_RX, _OWN_ID, _TARGET_ID | off, on; 1-4; off, on; 1-255; 0-255 | store |
-| | Hop on, set, start, end, step, first and last channel, rate, pattern, time, hold | PMR171_HOP_* | off, on; a range, memories; start 0-999999 kHz (0 is the dial); end 0-999999 kHz (0 is 19 steps above the start); step 1-1000 kHz; first and last memory 1-1000; rate 1-50 a second (1, 2, 4, 5, 8, 10, 20, 25, 40, 50); keyed, stock order; auto, GPS only, bursts only; hold 5-300 s in 5 | off; a range; dial; auto; 25 kHz; 1; 10; 10; keyed; auto; 30 s |
+| | Hop on, set, start, end, step, first and last channel, rate, pattern, time, hold | PMR171_HOP_* | off, on; a range, stored channels; start 0-999999 kHz (0 is the dial); end 0-999999 kHz (0 is 19 steps above the start); step 1-1000 kHz; first and last channel 1-1000; rate 1-50 a second (1, 2, 4, 5, 8, 10, 20, 25, 40, 50); keyed, in order; auto, GPS only, bursts only; hold 5-300 s in 5 | off; a range; dial; auto; 25 kHz; 1; 10; 10; keyed; auto; 30 s |
 | 11 System | Firmware update (USB); import channels; clear old channel sets | today's SET row; CONFIG_PMR171_CHAN_IMPORT, _CHAN_SETS | actions, each with a confirm | - |
 | | About: firmware, based on, build, bootloader, CPU, flash, RF board | System Info's lines | info | - |
 | | Calibration: frequency, S-meter, voltmeter, per-band power and SWR trims | imported from the stock (PMR171_CALIB_IMPORTED) | info, read only (question 2) | - |
-| | Frequency calibration (TX), dBm calibration, voltmeter calibration (menu-out-fix: UHSDR's values the image still reads, ranges as its menu; in System, not a 12th group, whose id 0xD00C must stay unused) | FREQ_CAL (75), DBM_CALIBRATE (379), VOLTMETER_CALIBRATE (178) | -1499 to 1499 tenths of a ppm; -100 to 100 dB; 0-200 | store |
+| | RX frequency, TX frequency, Supply reading, S-meter correction: the user's own, on top of the factory's values, 0 is the factory's | PMR171_USER_RX_FREQ (535), _TX_FREQ (536), _VOLT (537), _DBM (538) | -200 to 200 tenths of a ppm; the same; -30 to 30 steps of about 0.1 %; -30 to 30 dB | 0 |
+| | Off the page: Frequency calibration (nothing here reads it), dBm calibration, voltmeter calibration: our copy of the factory's values, which CAT still reads | FREQ_CAL (75), DBM_CALIBRATE (379), VOLTMETER_CALIBRATE (178) | -1499 to 1499 tenths of a ppm; -100 to 100 dB; 0-200 | store |
 | | Frequency translation (TX; AM, FM and CW need it, so picking one turns it on at -12 kHz and off is refused in them), RX codec gain, TX start muting (TX) | FREQ_CONV_MODE (174), RX_CODEC_GAIN (9), TXRX_SWITCH_AUDIO_MUTE_DELAY (297) | off, +6, -6, +12, -12 kHz; 0-8, auto; 0-250 ms in 10 | store |
 | | ALC release, ALC input gain (TX; set only at the custom compressor level, as the menu) | ALC_DECAY_TIME (157), ALC_POSTFILT_TX_GAIN (158) | 0-20; 1-25 | store |
 | | Model check (TX): the answer when the saved model names another radio; a matching radio is never asked | PMR171_MODEL_ASK (671) | not asked (receive only until asked at the next start), PMR-171, TX at own risk, receive only | not asked |

@@ -27,7 +27,7 @@ Written 2 Dec 2026 (`web-settings`). Item ids are UHSDR's `CONFIG_`/`MENU_` enum
 |---|---|---|
 | CW: speed, keyer | Settings, Modes: CW speed (store 13), Keyer mode (14); UHSDR's items gone (settings-move-5) | page |
 | CW: pitch | Settings, Modes: CW pitch (80, a TX row, 400-2000 Hz in 10); UHSDR's item gone | page |
-| CW: weight, sidetone level, paddles reversed, TX to RX delay | Settings, Modes: Keyer weight (388, 50-150 %), Sidetone level (15, 0 off to 15), Paddles reversed (88), TX to RX delay (89, a TX row, 0-500 ms in 10); UHSDR's items gone | page |
+| CW: weight, sidetone level, paddles reversed, TX to RX delay | Settings, Modes: Keyer weight (388, 50-150 %), Sidetone level (15, 0 off to 15), Paddles reversed (88), TX to RX delay (89, a TX row, 0-2000 ms in 40); UHSDR's items gone | page |
 | CW: break-in | none: stored on the panel only, nothing behind it | no |
 | LSB, USB, AM: AGC | AGC WDSP Mode (MENU_AGC_WDSP_MODE) ? | page |
 | LSB and USB: compressor | TX Compressor (MENU_PMR171_TX_COMP, row 655; UHSDR's TX Audio Compress held at 0 while it is on) | page |

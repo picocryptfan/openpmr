@@ -260,7 +260,7 @@ int main(void)
             "pmr171_rfpath_diag.applied_hz = bpf_applied_hz(hz, pmr171_rfpath_diag.last_apply == (int32_t)RFP_OK);",
         };
         static const char *const hop[] = {
-            "RadioManagement_SetHWFiltersForTune(RadioManagement_Pmr171SignalHz(df.tune_new, TRX_MODE_RX));",
+            "path_to(RadioManagement_Pmr171SignalHz(df.tune_new, TRX_MODE_RX), df.tune_new);",
         };
         static const char *const txc[] = { "return txc_cw_offset(&in);" };
         fork_calls("../uhsdr/mchf-eclipse/drivers/ui/radio_management.c", rm, sizeof rm / sizeof rm[0]);

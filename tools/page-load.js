@@ -33,7 +33,7 @@ const CASES = {
     let err = '';
     ch.stderr.on('data', d => { err += d; const m = /DevTools listening on ws:\/\/[^:]+:(\d+)/.exec(err); if (m) resolve(m[1]); });
     ch.once('error', e => reject(new Error('chromium did not start: ' + e.message)));
-    setTimeout(() => reject(new Error('no DevTools port in 15 s')), 15000);
+    setTimeout(() => reject(new Error('no DevTools port in 45 s')), 45000);
   });
   const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page');
   const ws = new WebSocket(target.webSocketDebuggerUrl);

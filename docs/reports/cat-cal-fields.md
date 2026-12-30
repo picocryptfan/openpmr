@@ -16,7 +16,7 @@ Independent static RE of a stock image (UHSDR ForQ900-H7-V6-171, **V3.7.6**), co
 | 7 | 0x61 | `ts.freq_cal` | -1499..1499 | FREQ_CAL 75 (calib-format) |
 | 9 | 0x57 | store `+0x2b9` + band | - | setup-trace rows 547-562 |
 | 8 | 0x55 | store `+0x2a8` or `+0x2ca`, chosen by mode | - | not traced further |
-| 10 | 0x64 | variant A (`ts+0x5cf`) above 2: hf-power's table A (store `+0x404`), row = band, column = power step - 1 (store `+0x2e2`); the new cell is sent at once, as the cell value x 0.5 dB, to a serial step attenuator on PF0 data, PF1 clock, PF2 latch (meaning inferred). Variant A 0-2: store `+0x2dc` (s16; its role is not traced) | A above 2: 0..64; else -128..128 | hf-power (table A, role not stated); pin-map PF0-PF2 |
+| 10 | 0x64 | variant A (`ts+0x5cf`) above 2: hf-power's table A (store `+0x404`), row = band, column = power step - 1 (store `+0x2e2`); the new cell is sent at once, as the cell value x 0.5 dB, to a serial step attenuator on PF0 data, PF1 clock, PF2 latch (meaning inferred). Variant A 0-2: store `+0x2dc` (s16), the trim of the transmit I/Q balance, taken as a signed byte: -128 and 128 are both no trim (`stock-cmp-a.md`, mistake 4) | A above 2: 0..64; else -128..128 | hf-power (table A, role not stated); pin-map PF0-PF2 |
 
 ## Why ids 5, 6 and 7 are those fields
 

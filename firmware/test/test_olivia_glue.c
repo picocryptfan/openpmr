@@ -328,6 +328,7 @@ int main(void)
     reset(); keyup("HELLO"); CHECK(Pmr171Olivia_Send(2, OPROTO_TS_CLEAR, NULL, 0) == 0); dropped(__LINE__, 1);   /* any link's */
     reset(); keyup("HELLO"); ptt = true; dropped(__LINE__, 0);                       /* the radio's PTT */
     reset(); keyup("HELLO"); Pmr171Olivia_PttPress(); dropped(__LINE__, 0);           /* the EXTI's press */
+    reset(); keyup("HELLO"); Pmr171Olivia_LinkGone(0); CHECK(ov_on); Pmr171Olivia_LinkGone(1); CHECK(!ov_on); dropped(__LINE__, 1);   /* link-stops: another port's session, then its own, a new one in control */
     reset(); keyup("HELLO"); ctl = 0; dropped(__LINE__, 1);                          /* session end, control taken */
     reset(); keyup("HELLO"); ts.dmod_mode = DEMOD_LSB; dropped(__LINE__, 1);          /* the sideband flipped */
     reset(); ts.dmod_mode = DEMOD_LSB; keyup("HELLO"); CHECK(T && T->lsb == 1);        /* sent on LSB, tones turned over */

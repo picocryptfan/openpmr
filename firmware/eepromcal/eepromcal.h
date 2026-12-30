@@ -249,6 +249,9 @@ eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8
 #define EEPROMCAL_BK_CAL_ID   546u
 #define EEPROMCAL_BK_CAL_MAX  1499
 eepromcal_status_t eepromcal_bk_cal(const uint8_t *img, size_t len, int32_t *c);
+
+/* The factory's supply (id 178) and S-meter (id 379) values straight from the image, in their ranges. */
+eepromcal_status_t eepromcal_volt_dbm(const uint8_t *img, size_t len, uint16_t *volt, int16_t *dbm);
 /* txif-import: the TX IF, settings +0x4c, in Hz. Not a descriptor row: the stock's load (0x0804a370) reads it
  * with 0x08049a4e as id 74 (high 16 bits) and id 73 (low 16 bits). Valid: the stock's menu clamp. raw gets the
  * value as read (any status but BADARG and SHORT); hz only when OK. Out of range or 0xFFFFFFFF (never written):
@@ -258,6 +261,13 @@ eepromcal_status_t eepromcal_bk_cal(const uint8_t *img, size_t len, int32_t *c);
 #define EEPROMCAL_TX_IF_MIN   45000000u
 #define EEPROMCAL_TX_IF_MAX   200000000u
 eepromcal_status_t eepromcal_tx_if(const uint8_t *img, size_t len, uint32_t *raw, uint32_t *hz);
+/* The unit's trim of the transmit I/Q balance, store +0x2dc, the CAT 0x64 value: the stock (0x080349e0) sets the translated
+ * path's I gain to 1 + v and its Q gain to 1 - v, v = id 583 x 5 / 2731. *t: -127 to 127, 0 no trim. EEPROMCAL_OUT_OF_RANGE
+ * (*t 0) outside -128 to 128 or 0xFFFF (never written). -128 is the stock's own "off", and so is 128: its call (0x08047310)
+ * takes the low byte alone, signed. Both OK, 0. Read only. */
+#define EEPROMCAL_IQ_TRIM_ID  583u
+#define EEPROMCAL_IQ_TRIM_MAX 128
+eepromcal_status_t eepromcal_iq_trim(const uint8_t *img, size_t len, int16_t *t);
 /* txc-fm-digi: the BK4819 PA level by band for FM from 28 MHz, store +0x2a8 + k (setup-trace: slot k 0-2 ids
  * 521-523, 3-15 ids 532-544; 0-7, default 7), read by 0x0805f2e8 at 0x0804591c's band index. lvl[k]: 0-7, or
  * EEPROMCAL_FM_PA_UNSET above 7 (0xFFFF: never written). BADARG and SHORT as eepromcal_tx_if (every slot
@@ -346,27 +356,14 @@ uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range);
 /* 1 and *f from the rule above with s our step 1-25 (A 0-2: row / 100 x 0.55 x step / 25, the step
  * first held to eepromcal_hfp_stepmax; A 3 and up: B at the stock's S = step x sdiv / 25 rounded
  * down, 1 at least); 0 (TX values not known) for a model not traced, a range not 0 or 1, a step 0
- * or past 25, a band index with no slot, or the slot's value not loaded. The factor is then
- * scaled by eepromcal_drive_cap (cap-80m). */
+ * or past 25, a band index with no slot, or the slot's value not loaded. */
 /* tx-vu-4: the power factor after a move while keyed: never above what a key-up at the new frequency
  * gets. ret and at_new are the HF rule's answer there (1 with its factor, -1 not known: 0, no drive;
  * 0 not that rule: keyed as it is); the lower of keyed and at_new, never raised. */
 float eepromcal_hfp_move(float keyed, int ret, float at_new);
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
                          uint8_t range, uint8_t s, float *f);
-/* cap-80m: the per-band drive cap, keyed by the model id and board variant as the filters' tables are:
- * eepromcal_hfp_factor's answer, after its 0.55 ceiling, times this scale, on every mode and step. 1 (no
- * cap) for every band, model and variant not in the table; never above 1 and never below 0, so the cap
- * can only lower the drive. The PMR-171's one entry: band index 1, the 80 m slot of every plan (in the
- * ALL plan that slot runs 3.5-5.3515 MHz), sized for the strongest mode: sqrt(20 / 27) x 0.875 / 1.037.
- * Step 25 gave 27 W on 80 m FM (docs/reports/power-run-16dec.md); SSB, the digital modes and TUNE peak
- * at 1.037 against FM's 0.875 at the ALC knee (docs/reports/tx-power-b.md, +1.48 dB), so about 20 W
- * there and about 14 W on FM, taking power as the square of the drive (an assumption, not measured: the
- * radio rows in docs/reports/cap-80m.md check it). Held until photos show this unit's HF finals (the
- * owner, 16 Dec 2026; docs/reports/pa-safety.md). */
-#define EEPROMCAL_BI_80M      1u
-#define EEPROMCAL_CAP_80M     0.7262f   /* sqrt(20 / 27) x 0.875 / 1.037 = 0.72621 (fix-cap-80m) */
-float eepromcal_drive_cap(uint8_t model, uint8_t variant, uint8_t band_index);
+#define EEPROMCAL_BI_80M      1u     /* the 80 m slot of every plan */
 /* vu-pra: the V/UHF drive at our power step 1-25 (0 taken as 1): the stock's I/Q factor ts+0x44 as keyed on one unit
  * (docs/reports/vuhf-stock-readings.md), its lowest read at step 1, its highest at step 25, straight between: step 1 never
  * above the stock's lowest read drive, no step above its highest.  fix-333: no step above the stock's rule as inferred

@@ -40,6 +40,7 @@ static int var_ok = 1;
 int Pmr171RfPath_GetVariant(rfp_variant_t *v) { memset(v, 0, sizeof *v); v->a = 2; v->b = 6; return var_ok; }
 bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)d; (void)g; return false; }
 void HAL_Delay(uint32_t ms) { (void)ms; }
+void Pmr171Pll_DelayUs(uint32_t us) { (void)us; }
 uint32_t HAL_GetTick(void) { return 0u; }   /* vu-2m-drive */
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)reg; (void)val; (void)len; return 0; }
 int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed) { (void)reg; (void)v; (void)keyed; return 0; }

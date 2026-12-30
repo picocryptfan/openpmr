@@ -2,6 +2,7 @@
 # road between two computers, the sound), which the app and the connector both use, and connector/ (the radio for Dashboard).
 [workspace]
 members = ["link", "connector"]
+exclude = ["third-party"]
 default-members = [".", "link", "connector"] # a plain `cargo test` here runs every crate's tests
 
 [workspace.package]
@@ -33,6 +34,10 @@ tauri-plugin-dialog = "2"
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
 libc = "0.2"
+
+# The lookup library with five small changes of ours (third-party/mainline/OPENPMR.md)
+[patch.crates-io]
+mainline = { path = "third-party/mainline" }
 
 # Opus is C and does arithmetic all day: made fast in a test build too
 [profile.dev.package.opusic-sys]

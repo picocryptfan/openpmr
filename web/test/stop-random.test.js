@@ -27,7 +27,8 @@ const APP = new vm.Script(`(function () {
         .on('ptt', showPtt)
         .on('starts', e => txHub.changed(e))
         .on('error', cwRefused)
-        .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
+        .on('textstate', f => { if (f.target === 1) { if (cwSender.radio(f, performance.now())) cwHalt(true); cwShowQueue(); } })
+        .on('halt', () => cwHalt())
         .on('close', () => {
           txHub.lost(); for (const id of ['ptt', 'tune']) txHub.report(id, false); txHub.unkeyed();
           ui['ptt-why'].textContent = ''; window.pmrViews.closed(); showPttButton(); cwStop(); session = null;

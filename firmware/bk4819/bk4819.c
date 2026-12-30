@@ -105,9 +105,9 @@ bk4819_status_t bk4819_startup(const bk4819_t *bk)
 {
     bk4819_status_t r;
     (void)bk4819_write(bk, 0x00, 0x8000);  /* soft reset */
-    if (bk->wait_ms)
+    if (bk->wait_us)
     {
-        bk->wait_ms(bk->ctx, 10);
+        bk->wait_us(bk->ctx, 10);   /* 0x0805f70e: microseconds */
     }
     (void)bk4819_write(bk, 0x00, 0x0000);
     r = send_seq(bk, startup_seq, sizeof startup_seq / sizeof startup_seq[0]);

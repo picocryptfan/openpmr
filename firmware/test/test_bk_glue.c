@@ -40,6 +40,9 @@ void UiLcdHy28_Pmr171_PanelRelease(void)
     }
 }
 void Pmr171RfPath_Exp4Rx(uint32_t hz) { (void)hz; }
+static unsigned waited_us, front_at;
+void Pmr171Pll_DelayUs(uint32_t us) { waited_us += us; }
+void Pmr171Expander_FrontOn(void) { front_at = frames; }
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -61,6 +64,7 @@ int main(void)
     Pmr171Bk_RxChange(145000000u);
     CHECK(releases > 0);
     CHECK(frames > 10 && sel_low_bad == 0);
+    CHECK(waited_us == 10u && front_at == frames);   /* the reset's 10 us; the front end after the chip's last word */
     CHECK(bk_started == 1 && bk_missed == 0);
     CHECK(pmr171_diag.bk_seq == (1u << 16));
 

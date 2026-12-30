@@ -26,6 +26,7 @@ static void o_mode(uint8_t a, uint8_t b) { (void)a; (void)b; hits++; }
 static void o_ptt(bool tx) { keyed = tx; hits++; }
 static void o_flag(bool on) { (void)on; hits++; }
 static void o_u8(uint8_t v) { (void)v; hits++; }
+static void o_bcast(uint8_t w) { hits += w != CAT_BC_CLOSE; }   /* an unkey closes the broadcast radio: part of the stop */
 static void o_text(const uint8_t *t, uint8_t n) { (void)t; (void)n; hits++; }
 static void o_level(uint8_t c, int32_t v) { if (c == CAT_ATU && tuning) tuning = 0; (void)v; hits++; }
 static int o_chan_read(uint16_t i, uint8_t *o) { (void)i; memset(o, 0, 24); return 0; }
@@ -35,7 +36,7 @@ static uint8_t o_params(uint8_t *o) { memset(o, 0, 30); return 30; }
 static uint8_t o_meter(uint8_t *o) { o[0] = o[1] = 0; return 2; }
 static bool o_spectrum(uint8_t *o) { memset(o, 0, CAT_SPEC_POINTS); return true; }
 static int o_summary(uint16_t i, uint8_t *o) { (void)i; memset(o, 0, 26); return 0; }
-static void o_off(void) { offs++; hits++; }
+static void o_sleep(int on) { offs += on; hits++; }
 static bool o_in_tx(void) { return keyed != 0; }
 static uint32_t o_tick(void) { return 7; }
 static int32_t o_cal_get(uint8_t id) { (void)id; return 0; }
@@ -49,6 +50,7 @@ static int Pmr171Tuner_Busy(void) { return tuning; }
 /* ---- the Bluetooth glue's own text ---- */
 static bt_t bt;
 static uint8_t started = 1;
+static void cat_from(enum cat_iface port) { (void)port; }   /* its own test: test_gpsout.c */
 static uint32_t now = 100000, bt_in;
 static struct cat_ctx ctx;
 static int gone, kiss_closed, closed, mic_on;
@@ -143,9 +145,9 @@ static const struct cat_radio_ops ops = {
     .set_freq = o_freq, .set_mode = o_mode, .set_ptt = o_ptt, .select_vfo = o_flag, .set_split = o_flag, .set_band = o_u8,
     .set_level = o_level, .chan_read = o_chan_read, .chan_write = o_chan_write, .fill_status = o_status,
     .fill_params = o_params, .fill_meter = o_meter, .spectrum_read = o_spectrum, .chan_summary = o_summary,
-    .power_off = o_off, .in_tx = o_in_tx, .tick = o_tick, .now_ms = HAL_GetTick, .cal_get = o_cal_get, .cal_set = o_cal_set,
+    .sleep = o_sleep, .in_tx = o_in_tx, .tick = o_tick, .now_ms = HAL_GetTick, .cal_get = o_cal_get, .cal_set = o_cal_set,
     .vfo_copy = o_void, .vfo_ab_busy = o_vfo_busy, .set_clock = o_clock, .region = o_region, .hop_set = o_u8,
-    .spec_type = o_u8, .chan_mode = o_u8, .cw_text = o_text,
+    .spec_type = o_u8, .chan_mode = o_u8, .cw_text = o_text, .broadcast = o_bcast,
 #include BTCAT_OPS          /* the CAT glue's own .bt_allowed and .tune_busy lines */
 };
 
@@ -221,7 +223,7 @@ static void t_ask(void)
     CHECK(bt_mic_asking(&bt), "and the radio asks");
     CHECK(frame(CAT_CONNECT, NULL, 0) == 0 && hits == 0 && !keyed, "0x00 keys too: nothing");
     CHECK(frame(CAT_SET_FREQ, F, 8) == 0 && hits == 0 && freq_a == 0, "a frequency frame: nothing set");
-    CHECK(frame(CAT_POWER, ZERO, 1) == 0 && offs == 0, "a power-off frame: the radio stays on");
+    CHECK(frame(CAT_POWER, ZERO, 1) == 0 && offs == 0, "a sleep frame: the radio stays awake");
     CHECK(frame(CAT_STATUS, NULL, 0) == 1 && reply_cmd == CAT_STATUS, "status is still answered");
     CHECK(frame(CAT_IDENTIFY, NULL, 0) == 1 && reply_cmd == CAT_IDENTIFY, "and the identity");
     CHECK(frame(CAT_CHAN_READ, F, 2) == 1 && reply_cmd == CAT_CHAN_READ, "and a channel read");
@@ -230,7 +232,7 @@ static void t_ask(void)
     CHECK(frame(CAT_SET_FREQ, F, 8) == 1 && freq_a == 14074000u, "allowed: the frequency is set");
     CHECK(frame(CAT_PTT, ZERO, 1) == 1 && keyed, "allowed: the radio keys");
     CHECK(frame(CAT_PTT, ONE, 1) == 1 && !keyed, "and unkeys");
-    CHECK(frame(CAT_POWER, ZERO, 1) == 1 && offs == 1, "allowed: the radio switches off");
+    CHECK(frame(CAT_POWER, ZERO, 1) == 1 && offs == 1, "allowed: the radio sleeps");
     static const uint8_t press[] = { 4, 0, 0 }, rel[] = { 4, 0, 1 };
     bytes(press, 3);
     CHECK(mic_on && !bt_mic_asking(&bt), "one question: the mic keys on the allow a CAT frame asked for");
@@ -249,7 +251,7 @@ static void t_ask(void)
     line("CONNECTED\r\n");                 /* the next device, with no DISCONNECT from the last */
     CHECK(!keyed && gone == 1 && kiss_closed == 1, "a new connection ends the key-up the last one's allow let on");
     CHECK(frame(CAT_PTT, ZERO, 1) == 0 && !keyed, "and its own key-up asks");
-    CHECK(frame(CAT_POWER, ZERO, 1) == 0 && hits == 0, "as its power-off does");
+    CHECK(frame(CAT_POWER, ZERO, 1) == 0 && hits == 0, "as its sleep does");
 
     /* the mic's allow serves CAT, and our port's silence close ends it */
     fresh();

@@ -29,6 +29,7 @@ void Pmr171Keys_DialDone(int lo_written); /* dial-own: after the dial's read; ti
 #define PMR171_LINK_BUSY 1u   /* a link key down, or its event not yet given (a release's debounce, a double's wait) */
 #define PMR171_LINK_LONG 2u   /* the link's held key has given its long */
 uint8_t  Pmr171Keys_LinkScan(void);
+void     Pmr171Keys_LinkForget(void);      /* the app's key still on its way never acts; a hand's isn't touched */
 int      Pmr171Keys_TuneHeld(void);   /* tune-outside: 1 while the radio's own TUNE is held down */
 int32_t  Pmr171Keys_LinkSteps(void);       /* link-keys: the link's turns for the dial, taken */
 int32_t  Pmr171Keys_LinkStepsLeft(void);   /* and not yet taken */

@@ -238,6 +238,13 @@ STUB void UiDriver_SetSplitMode(bool on) { if (ts.txrx_mode != TRX_MODE_TX) spli
 STUB void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v);
 STUB void Pmr171ChanUi_RemoteB(uint32_t hz, uint8_t split);
 STUB int Pmr171ChanUi_SplitSet(void);
+/* stock-chan-gps (M16): the levels themselves are test_chanlevels's; here where they are applied, and what a save stores */
+static uint8_t pmr171_chan_levels;
+static uint16_t lv_idx; static unsigned n_lv; static int own_level;
+STUB void lv_apply(uint16_t idx) { (void)lv_own; lv_idx = idx; n_lv++; }
+static uint8_t lv_kept;   /* the channel in use written to, its levels in effect: they stay (test_chanlevels has lv_stay itself) */
+STUB bool lv_stay(uint16_t idx, uint16_t keep) { return lv_kept && keep != CHANUI_ON_NONE && idx == keep; }
+STUB int Pmr171ChanUi_OwnLevel(const volatile void *p, int32_t *v) { (void)p; *v = -7; return own_level; }
 #include CKG_FN
 #ifndef CKG_MOVE_TAKEN
 STUB void Pmr171ChanUi_MoveTaken(uint32_t hz, uint8_t taken, uint8_t back) { (void)hz; (void)taken; (void)back; }   /* 8d745dd6's glue has none */
@@ -1311,15 +1318,27 @@ static void k_digi_filter(void)   /* review-260h 3: a DIGI channel with its own 
     CHECK(chanui_filter(7) == 42);
     want_put(W_FULL, 7, 0, W_NO_MODE); tick();
     CHECK(cui.on == 7 && ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == 0 && ts.filter_path_mem[DEMOD_DIGI % FILTER_MODE_MAX][0] == 42);
+    CHECK(lv_idx == 7);                                             /* M16: its levels */
+    n_lv = 0; pmr171_chan_levels ^= 1u; tick(); CHECK(n_lv == 1 && lv_idx == 7); tick(); CHECK(n_lv == 1);   /* the setting, at once and once */
+    pmr171_chan_levels ^= 1u; tick();
+    /* the channel in use written to by the app or CAT: its levels stay as they are now; picked again, they are set */
+    n_lv = 0; lv_kept = 1; Pmr171ChanUi_ChanTouched(7); tick(); CHECK(n_lv == 0 && cui.on == 7 && !want.set);
+    want_put(W_FULL, 7, 0, W_NO_MODE); tick(); CHECK(n_lv == 1 && lv_idx == 7);
+    lv_kept = 0; Pmr171ChanUi_ChanTouched(7); tick(); CHECK(n_lv == 2);
     uint32_t hz = df.tune_new; uint8_t dm = ts.dmod_mode;
     save_pick(&hz, &dm);
     CHECK(save_own.digital == 3 && save_fmem(DEMOD_DIGI % FILTER_MODE_MAX, 0) == 31 && dm == DEMOD_FM);
     ConfigEntryDescriptor dd = { EEPROM_DIGI_MODE_CONF, &ts.digital_mode };   /* review-260i 5: WriteOwn's digital mode */
     wr_val = 9; UiConfiguration_WriteOwn(&dd);
     CHECK(wr_val == 3 && CKG_CLEAR_AFTER == 1);                     /* and the save's clear after the filter paths */
+    uint32_t live = 5;                                              /* M16: a level's row stores the radio's own, any other the live one */
+    ConfigEntryDescriptor le = { 99, &live };
+    wr_val = 9; UiConfiguration_WriteOwn(&le); CHECK(wr_val == 5);
+    own_level = 1; UiConfiguration_WriteOwn(&le); CHECK((int32_t)wr_val == -7); own_level = 0;
     save_own_in = false;
     want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE); tick();
     CHECK(cui.on == CHANUI_ON_NONE && ts.dmod_mode == DEMOD_FM && ts.digital_mode == 3);
+    CHECK(lv_idx == CHANUI_ON_NONE);                                /* M16: the radio's own back */
     CHECK(ts.filter_path_mem[DEMOD_DIGI % FILTER_MODE_MAX][0] == 31 && ts.filter_path_mem[DEMOD_FM % FILTER_MODE_MAX][0] == 32);
 }
 static void k_swap(void)   /* review-260i 1: an A/B swap on 5 (CAT 0x1B, the FT-817 select or toggle): RESTORE, then the swap */
@@ -1883,6 +1902,9 @@ static void r_mode(uint8_t m) { (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE)
 /* the stock CAT's own handlers (glue_set_freq, _mode, _band and sandbox_note, cut out by the Makefile) over the real glue */
 #define FLAGS1_CAT_IN_SANDBOX 0x800u
 #define BAND_MODE_160 0
+#define BAND_MODE_4 10   /* stock-gaps: 0x1D 14 to 16 */
+#define BAND_MODE_2200 14
+#define BAND_MODE_630 15
 struct cat_rsel { uint8_t mode; };
 static BandInfo band2 = { .band_mode = 2 };                        /* 2 m */
 static int mode_refused = -1;                                       /* a mode the radio has off */

@@ -136,7 +136,7 @@ test('the station at connect: found by label, the page field only when the read 
   assert.deepEqual(await F.readStation(s), { call: 'VE9ZZZ', grid: 'FN65' });
   await F.readStation(s);
   assert.equal(asked, 2, 'one menu read and one value, once a session');
-  assert.equal(await O.menuItem(s, 'decoder'), 272);
+  assert.equal(await O.oldDecoder(s), 272);
   assert.equal(asked, 2, 'the menu read is shared');
   assert.equal(await F.readStation(fake(O.Cap.SETTINGS, menu, () => { throw new Error('no reply'); })), null);
   assert.equal(await F.readStation(fake(O.Cap.SETTINGS, [], () => ({}))), null);

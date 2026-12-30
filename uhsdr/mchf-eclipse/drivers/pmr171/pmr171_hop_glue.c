@@ -2,7 +2,8 @@
  * (50 a second at most), so a retune lands under 1 ms after its edge, under 5 % of
  * the shortest dwell; no timer of its own is needed. Each retune writes only the
  * SPI4 PLL words (Pmr171Pll_Tune): the set is one hop cell (hop_set_build), so no
- * relay, band-pass or expander write changes, and the rfpath is not called. */
+ * relay, band-pass or expander write changes. The receive path goes to that cell once,
+ * when Hop starts, and back to the dial when it ends (path_to). */
 #include "uhsdr_board.h"     /* first: UHSDR's own bool and the chip family */
 #include "pmr171_hop_glue.h"
 #include <string.h>
@@ -10,6 +11,8 @@
 #include "radio_management.h"
 #include "pmr171_pll_glue.h"
 #include "pmr171_rfpath_glue.h"
+#include "pmr171_bk4819_glue.h"    /* pmr171_rx_after_lo */
+#include "pmr171_txcarrier_glue.h" /* Pmr171TxCarrier_RxCode */
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_oproto_glue.h"
 #include "hoprun.h"            /* UHSDR headers before the firmware ones, which take <stdbool.h> */
@@ -17,6 +20,7 @@
 #include "oproto.h"
 #include "pmr171_crypt_glue.h"     /* after hopsync.h: Pmr171Crypt_Clock */
 #include "uiapps.h"                /* ua_hop_t: the HFSS app's screen */
+#include "pmr171_chanui_glue.h"    /* the stored channels */
 
 uint8_t  pmr171_hop_on = 0, pmr171_hop_set = HOP_SET_RANGE, pmr171_hop_rate = HOP_DEF_RATE;
 uint8_t  pmr171_hop_pattern = HOP_PAT_KEYED, pmr171_hop_time = HOP_TIME_AUTO;
@@ -36,6 +40,8 @@ volatile uint8_t pmr171_hop_mute;              /* the hop's own mute: UHSDR's ts
 static uint8_t pend_rx;                         /* Hop set on in TX: started by Poll back in receive */
 static volatile int32_t lo_off;                 /* UHSDR's dial-to-LO offset in RX (translate, CW offset, RIT), added to each cell */
 static const char *note;
+static char note_buf[HOP_NOTE];
+static uint8_t have_key;                        /* the slot's key is in use: no burst is taken without one */
 
 #define PMR171_HOP_IRQn        CEC_IRQn         /* a spare vector: see PMR171_HOP_IRQHandler */
 #define PMR171_HOP_IRQHandler  CEC_IRQHandler
@@ -43,19 +49,35 @@ void PMR171_HOP_IRQHandler(void);
 
 static void wipe(void *p, size_t n) { volatile uint8_t *v = p; while (n--) *v++ = 0; }
 
+/* The receive path for a signal at sig, as a tune sets it (radio_management.c): the band filters, expander 4 and the
+ * receive chip, then expander 7's receive code by the dial. Main loop only, in receive */
+static void path_to(uint32_t sig, uint32_t dial)
+{
+    RadioManagement_SetHWFiltersForTune(sig);
+    if (pmr171_rx_after_lo != NULL) pmr171_rx_after_lo(sig);
+    Pmr171TxCarrier_RxCode(dial);
+}
+
 static void stop(void)
 {
     if (!running) return;
     running = 0;                                /* the ISR checks it first */
     if (retuned && ts.txrx_mode == TRX_MODE_RX) {   /* back to the dial's tune frequency; never in transmit */
         const uint32_t t = RadioManagement_Dial2TuneFrequency(df.tune_new, TRX_MODE_RX);
-        RadioManagement_SetHWFiltersForTune(RadioManagement_Pmr171SignalHz(df.tune_new, TRX_MODE_RX)); /* bandpath-fix: by the signal */
         Pmr171Pll_Tune(t);
+        path_to(RadioManagement_Pmr171SignalHz(df.tune_new, TRX_MODE_RX), df.tune_new); /* bandpath-fix: by the signal */
     }
     pmr171_hop_mute = 0;
     retuned = 0;
     hop_end(&hop);
     wipe(rkey, sizeof rkey);
+}
+
+/* A stored channel's receive frequency, n from 1; 0 empty */
+static uint32_t chan_hz(void *ctx, uint16_t n)
+{
+    (void)ctx;
+    return Pmr171ChanUi_RxHz(n);
 }
 
 void Pmr171Hop_Changed(void)
@@ -79,23 +101,28 @@ void Pmr171Hop_Changed(void)
     s.mem_first = pmr171_hop_mem_first; s.mem_last = pmr171_hop_mem_last;
     s.rate = pmr171_hop_rate; s.pattern = pmr171_hop_pattern; s.time = pmr171_hop_time; s.hold_s = pmr171_hop_hold;
     hop_err_t e = hop_settings_validate(&s);
-    if (e == HOP_OK && s.set == HOP_SET_MEMORIES) { note = "MEMORIES: NOT YET"; pmr171_hop_on = 0; return; }
     rfp_variant_t v;
     txp_settings_t txs;
     uint32_t bad = 0;
     if (e == HOP_OK && !Pmr171RfPath_GetVariant(&v)) e = HOP_ERR_VARIANT;
     Pmr171TxPolicy_GetSettings(&txs);
-    if (e == HOP_OK) e = hop_set_build(&set, &s, NULL, &v, &txs, Pmr171TxPolicy_Mode(ts.dmod_mode), &bad);
+    uint16_t bad_ch = 0;
+    if (e == HOP_OK) e = s.set == HOP_SET_MEMORIES ? hop_mem_build(&set, &s, chan_hz, NULL, &v, Pmr171TxPolicy_Mode(ts.dmod_mode), &bad_ch)
+                                                   : hop_set_build(&set, &s, NULL, &v, &txs, Pmr171TxPolicy_Mode(ts.dmod_mode), &bad);
     uint8_t m[32];
     struct keyslot_info ki;
-    if (e == HOP_OK && keyslot_load(Pmr171Crypt_Io(), pmr171_crypt_slot, m, &ki) != KEYSLOT_OK) e = HOP_ERR_KEY;   /* keyslot-fix: setting 1-4, slot 0-3 */
-    if (e == HOP_OK) e = hop_begin(&hop, &set, s.pattern, m);
-    if (e == HOP_OK && hs_rendezvous(m, set.n, rkey, &rdv) != 0) { hop_end(&hop); e = HOP_ERR_KEY; }
+    have_key = e == HOP_OK && keyslot_load(Pmr171Crypt_Io(), pmr171_crypt_slot, m, &ki) == KEYSLOT_OK;   /* keyslot-fix: setting 1-4, slot 0-3 */
+    if (e == HOP_OK && !have_key && s.pattern == HOP_PAT_KEYED) e = HOP_ERR_KEY;   /* in order needs none, as the stock */
+    if (e == HOP_OK) e = hop_begin(&hop, &set, s.pattern, have_key ? m : NULL);
+    rdv = 0;                                    /* with no key the first channel is where it waits for the time */
+    if (e == HOP_OK && have_key && hs_rendezvous(m, set.n, rkey, &rdv) != 0) { hop_end(&hop); e = HOP_ERR_KEY; }
     wipe(m, sizeof m);
-    if (e != HOP_OK) { note = hop_err_text(e); pmr171_hop_on = 0; return; }   /* Hop stays off */
-    kid = ki.id;
+    if (e != HOP_OK) { hop_note(note_buf, e, bad_ch); note = note_buf; pmr171_hop_on = 0; return; }   /* Hop stays off */
+    kid = have_key ? ki.id : 0;
     hoprun_init(&run, c, &hop, rdv);
     lo_off = (int32_t)(RadioManagement_Dial2TuneFrequency(df.tune_new, TRX_MODE_RX) - df.tune_new);
+    path_to(set.hz[0], set.hz[0]);              /* the dial may be on another band; every channel of the set shares this path */
+    retuned = 1;                                /* stop() puts the dial's back, a hop heard or not */
     HAL_NVIC_SetPriority(PMR171_HOP_IRQn, 15, 0);  /* the lowest, as PendSV: under audio DMA, the UARTs and SysTick */
     HAL_NVIC_EnableIRQ(PMR171_HOP_IRQn);
     running = 1;
@@ -247,7 +274,7 @@ void Pmr171Hop_Screen(struct ua_hop *h)
     {
         h->running = 1;
         h->n = set.n;
-        h->key_ok = 1;
+        h->key_ok = have_key;
         h->key_id = kid;
         __disable_irq();                        /* the retune interrupt moves these */
         const uint8_t have = run.have, parked = run.parked;
@@ -275,7 +302,7 @@ const char *Pmr171Hop_Ui(int what)
 
 void Pmr171Hop_FrameRx(const uint8_t *f, uint16_t n)
 {
-    if (!running || run.ch != rdv) return;      /* receive only: bursts heard on the rendezvous channel */
+    if (!running || !have_key || run.ch != rdv) return;   /* receive only: bursts heard on the rendezvous channel, under the key */
     const uint64_t now = Pmr171Crypt_TickUs();
     /* The tag's HMAC runs on a copy, interrupts on. Only the main loop writes the clock (here, TIME_SET, the RTC,
      * Pmr171Hop_Changed) and the retune interrupt only reads it, so the clock can't change between the copy and its

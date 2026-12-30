@@ -33,6 +33,9 @@ static bool zero_if;
 static bool RadioManagement_IsTxAtZeroIF(uint8_t m, uint8_t d) { (void)m; (void)d; return zero_if; }
 static void arm_scale_f32(const float32_t *a, float32_t s, float32_t *d, uint32_t n) { for (uint32_t i = 0; i < n; i++) d[i] = a[i] * s; }
 static void arm_add_f32(const float32_t *a, const float32_t *b, float32_t *d, uint32_t n) { for (uint32_t i = 0; i < n; i++) d[i] = a[i] + b[i]; }
+static int trim;   /* stock-gaps: the unit's own, id 583 */
+int Pmr171EepromCal_IqTrim(void);
+int Pmr171EepromCal_IqTrim(void) { return trim; }
 #include IQB_BAL
 #include IQB_PHASE
 #include IQB_FINAL
@@ -82,6 +85,33 @@ int main(void)
         for (int t = 0; t < 2; t++)
             CHECK(ts.tx_adj_gain_var[t].i == 1.0f && ts.tx_adj_gain_var[t].q == 1.0f && ads.iq_phase_balance_tx[t] == 0.0f, "no row: %u Hz", up[i]);
     }
+    /* stock-gaps: no row set, the unit's trim: 1 + v and 1 - v on the translated path alone, on every band, as the stock's. The
+     * two sides' mean stays 1, or a trim costs power (30 Dec 2026: a third of the watts asked for went out) */
+    static const int tr[] = { -127, -40, -1, 1, 40, 127 };
+    for (unsigned k = 0; k < sizeof tr / sizeof tr[0]; k++) {
+        const float v = (float)tr[k] * 5.0f / 2731.0f;
+        trim = tr[k];
+        for (unsigned i = 0; i < sizeof up / sizeof up[0]; i++) {
+            AudioManagement_CalcIqPhaseGainAdjust((float)up[i]);
+            CHECK(fabsf(ratio(IQ_TRANS_ON) - (1 + v) / (1 - v)) < 1e-4f, "trim %d: ratio %f", tr[k], (double)ratio(IQ_TRANS_ON));
+            CHECK(fabsf(ts.tx_adj_gain_var[IQ_TRANS_ON].i + ts.tx_adj_gain_var[IQ_TRANS_ON].q - 2.0f) < 1e-5f, "trim %d: the drive moved", tr[k]);
+            CHECK(ts.tx_adj_gain_var[IQ_TRANS_OFF].i == 1.0f && ts.tx_adj_gain_var[IQ_TRANS_OFF].q == 1.0f, "trim %d: the untranslated path moved", tr[k]);
+        }
+        ts.tx_power_factor = 0.55f;
+        for (int m = 0; m < 4; m++) {
+            zero_if = m & 1; ts.dmod_mode = zero_if ? DEMOD_CW : DEMOD_USB;
+            const float o = over(m & 2);
+            CHECK(fabsf(o - (zero_if ? 1.0f : 1.0f + fabsf(v))) < 1e-3f, "trim %d: %.4f of the factor", tr[k], (double)o);
+        }
+    }
+    zero_if = false; ts.dmod_mode = DEMOD_USB;
+    /* a phase row of the user's beside a trim: both, and nothing over the factor */
+    rows(IQ_BALANCE_OFF, IQ_BALANCE_OFF, IQ_BALANCE_OFF, 30, 30, 30);
+    trim = 127;
+    AudioManagement_CalcIqPhaseGainAdjust(14200000.0f);
+    ts.tx_power_factor = 0.55f;
+    CHECK(fabsf(ratio(IQ_TRANS_ON) - (2731.0f + 635.0f) / (2731.0f - 635.0f)) < 1e-4f && over(false) <= 1.0001f && over(true) <= 1.0001f, "a phase row and a trim: %.4f", (double)over(false));
+    trim = 100;   /* and from here on: a row set by the user stands alone */
     /* all set, 10 m's two points 36 apart: the last one's from 29.65 MHz up, both translations */
     rows(10, 20, 56, -5, 8, 30);
     for (unsigned i = 0; i < sizeof up / sizeof up[0]; i++) {

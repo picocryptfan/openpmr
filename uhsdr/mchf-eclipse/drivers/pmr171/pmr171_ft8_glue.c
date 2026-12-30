@@ -55,7 +55,8 @@ static bool run_lsb;                    /* sideband-free: the send's sideband, a
  * dig-send: without the scale the 32-bit samples were 96 dB under it */
 #define FT8_TX_LEVEL (16384.0f * AUDIO_BIT_SCALE_UP)
 static struct fx_run RUN;
-static int run_port = -1;               /* the link port that started it; -1 the panel */
+static int run_port = -1;               /* the link that started it, by FT8_SEND or by a KEY on the panel's screen; -1 a hand at the radio */
+int Pmr171UiKeys_KeyLink(void);         /* pmr171_uikeys_glue.c */
 static uint8_t panel_on;                /* a run the panel started, its end not yet told */
 #define FT8_PANEL_CQ_MAX 5u             /* the panel's CQ: calls before it stops */
 static struct fx_tx *volatile tx_buf;   /* set while the samples go out (the audio interrupt reads it) */
@@ -310,10 +311,15 @@ int Pmr171Ft8_Send(int port, uint8_t action, uint8_t parity, uint16_t hz, const 
     c.cq_max = port < 0 ? FT8_PANEL_CQ_MAX : 0u;   /* the link's: the watchdog bounds it */
     if (fx_run_start(&RUN, &c, open_mode == 2u ? FX_FT4 : FX_FT8, action, parity, hz, text, pmr171_ft8_wd, HAL_GetTick()))
         return OPE_BAD_VALUE;
-    run_port = port;
+    run_port = port < 0 && Pmr171UiKeys_KeyLink() ? Pmr171Oproto_KeyPort() : port;   /* link-stops */
     run_lsb = ts.dmod_mode == DEMOD_LSB;   /* the run's sideband: a flip stops it */
     panel_on = port < 0;
     return 0;
+}
+
+void Pmr171Ft8_LinkGone(int port)
+{
+    if (RUN.run != FXR_IDLE && port >= 0 && run_port == port) fx_run_stop(&RUN, FXR_S_LINK_LOST);
 }
 
 int Pmr171Ft8_PanelStop(void)

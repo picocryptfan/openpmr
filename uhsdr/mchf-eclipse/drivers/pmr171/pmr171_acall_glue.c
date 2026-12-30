@@ -43,6 +43,10 @@ static uint8_t sent_to = 1;              /* the text sender's target the run's t
 t9_t pmr171_t9_entry;   /* the JS8 screen's too (pmr171_js8_ui.c): never on the screen together, and each copies its text out */
 #define ed pmr171_t9_entry
 static int8_t ed_slot = -1;
+static int8_t by_port = -1;              /* link-stops: the port whose KEY started the run, -1 a hand: it ends with that link */
+int Pmr171UiKeys_KeyLink(void);          /* pmr171_uikeys_glue.c */
+int Pmr171Oproto_KeyPort(void);          /* pmr171_oproto_glue.c */
+int Pmr171Oproto_InControl(int port);
 static volatile uint8_t ptt_stop;        /* the operator's PTT, from its interrupt: the calls end at the next poll */
 static uint32_t presses;                 /* Pmr171Ptt_Presses at the run's start: a press since ends it, a tap between two polls too */
 static uint16_t ed_seen;
@@ -306,6 +310,12 @@ int Pmr171Acall_Ui(int code, unsigned row)
             note = "No UTC time yet: GPS has not set the clock";
             return 0;
         }
+        const int from = Pmr171UiKeys_KeyLink() ? Pmr171Oproto_KeyPort() : -1;
+        if (from >= 0 && !Pmr171Oproto_InControl(from)) {
+            note = acl_end_text(ACL_E_LINK);   /* its link went before its KEY acted */
+            return 0;
+        }
+        by_port = (int8_t)from;
         ptt_stop = 0;
         presses = Pmr171Ptt_Presses();
         const enum acl_end e = acl_start(&run, &cfg, (unsigned)(code - 0x10), &fl);
@@ -346,6 +356,7 @@ const char *Pmr171Acall_Fill(unsigned slot, char *out, size_t n)
 int Pmr171Acall_Running(void) { return acl_running(&run); }
 _Bool Pmr171Acall_Sending(void) { return acl_running(&run) != 0; }
 void Pmr171Acall_PttStop(void) { ptt_stop = 1; }
+void Pmr171Acall_LinkGone(int port) { if (port >= 0 && by_port == port) stop(ACL_E_LINK); }
 
 /* Every main-loop pass, beside the poll's four times a second: a short tap that ends a Hell run is seen while it's down, so its
  * event doesn't start another run. */
@@ -368,7 +379,8 @@ int Pmr171Acall_Poll(int on_screen)
         const int pressed = ptt_stop || Pmr171Ptt_Presses() != presses || Board_PttDahLinePressed() || Board_DitLinePressed();
         const bool key = at_dec && new_key(now);
         if (key) { key_ate = 1; ate_ms = now; }   /* it ends the run, below */
-        if (!on_screen) stop(ACL_E_LEAVE);
+        if (by_port >= 0 && !Pmr171Oproto_InControl(by_port)) stop(ACL_E_LINK);
+        else if (!on_screen) stop(ACL_E_LEAVE);
         else if (pmr171_txpr_trip_count != trip_at || pmr171_txr_count != txr_at) {   /* a protection or the TX timer took TX down, or a key-up was refused */
             const txr_reason_t why = pmr171_txpr_trip_count != trip_at ? txr_from_txpr((txpr_reason_t)pmr171_txpr_trip_last)
                                                                        : (txr_reason_t)pmr171_txr_last;

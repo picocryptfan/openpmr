@@ -1,11 +1,11 @@
-/* The SWR sweep view (Radio › SWR sweep): a sweep from a CSV file or the stand-in, its SWR or return loss curve with
- * the lowest point and the 2:1 band marked, saved sweeps drawn over it to compare antennas, and a CSV download.
- * Reading a sweep from the radio waits for its link message; nothing here sends anything to the radio. */
+/* The SWR sweep view (Radio › SWR sweep): the radio's own sweep of the band it is on, drawn point by point (one key starts
+ * it, the same key stops it: sweep.js Run), or one from a CSV file; its SWR or return loss curve with the lowest point and
+ * the 2:1 band marked, saved sweeps drawn over it to compare antennas, and a CSV download. Made-up data only in the demo. */
 (function () {
   const S = window.Sweep;
   const $ = id => document.getElementById(id);
   const st = S.store((() => { try { return window.localStorage; } catch (e) { return null; } })());
-  let cur = null;
+  let cur = null, run = null, session = null, seen = '', at = 0;
   const compare = new Set();
   const say = t => { $('sweep-note').textContent = t; };
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -21,14 +21,14 @@
     st.list().forEach((s, i) => { if (compare.has(s.id)) shown.push({ s, colour: css(OVER[i % OVER.length]), dash: [6, 4] }); });
     if (cur) shown.push({ s: cur, colour: css('--trace'), dash: [] });
     g.font = '12px ' + css('--sans'); g.fillStyle = css('--muted'); g.strokeStyle = css('--grid'); g.lineWidth = 1;
-    if (!shown.length) { g.fillText('No sweep shown yet: open a sweep file or show the stand-in.', L, H / 2); return; }
-    const lo = Math.min(...shown.map(x => x.s.points[0].hz)), hi = Math.max(...shown.map(x => x.s.points[x.s.points.length - 1].hz));
-    const top = kind === 'rl' ? 40 : 5, bot = kind === 'rl' ? 0 : 1;
+    if (!shown.length) { g.fillText('No sweep yet.', L, H / 2); return; }
+    const lo = Math.min(...shown.map(x => x.s.span ? x.s.span[0] : x.s.points[0].hz)), hi = Math.max(...shown.map(x => x.s.span ? x.s.span[1] : x.s.points[x.s.points.length - 1].hz));
+    const top = kind === 'rl' ? 40 : 10, bot = kind === 'rl' ? 0 : 1;
     const X = hz => L + (W - L - R) * (hi > lo ? (hz - lo) / (hi - lo) : 0.5);
-    const Y = v => { const c = Math.max(bot, Math.min(top, v)); return kind === 'rl' ? T + (H - T - B) * (c / top) : T + (H - T - B) * (1 - (c - bot) / (top - bot)); };
+    const Y = v => { const c = Math.max(bot, Math.min(top, v)); return kind === 'rl' ? T + (H - T - B) * (c / top) : T + (H - T - B) * (1 - Math.log10(c)); }; // SWR 1 to 10 on a log scale: 1 to 3 takes nearly half the height
     // grid and limits: SWR 1.5 and 2.0, or their return losses 14.0 and 9.5 dB
-    const ticks = kind === 'rl' ? [0, 10, 20, 30, 40] : [1, 2, 3, 4, 5];
-    for (const t of ticks) { g.beginPath(); g.moveTo(L, Y(t)); g.lineTo(W - R, Y(t)); g.stroke(); g.fillText(kind === 'rl' ? t + ' dB' : t.toFixed(1), 4, Y(t) + 4); }
+    const ticks = kind === 'rl' ? [0, 10, 20, 30, 40] : [1, 1.5, 2, 3, 5, 10];
+    for (const t of ticks) { g.beginPath(); g.moveTo(L, Y(t)); g.lineTo(W - R, Y(t)); g.stroke(); g.fillText(kind === 'rl' ? t + ' dB' : String(t), 4, Y(t) + 4); }
     for (const f of [0, 0.5, 1]) { const hz = lo + (hi - lo) * f; g.fillText(S.mhz(Math.round(hz)) + ' MHz', Math.min(X(hz), W - R - 80) - (f === 0.5 ? 40 : 0), H - 12); }
     g.strokeStyle = css('--muted'); g.setLineDash([2, 3]);
     for (const s of [S.LIMIT_15_1, S.LIMIT_2_1]) { const v = kind === 'rl' ? S.returnLoss(s).db : s / 100; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - R, Y(v)); g.stroke(); }
@@ -52,7 +52,7 @@
 
   function sum() {
     const r = cur ? S.calc(cur) : null, put = (id, t) => { $(id).textContent = t; };
-    $('sweep-save').disabled = $('sweep-csv').disabled = !cur;
+    $('sweep-save').disabled = $('sweep-csv').disabled = !cur || cur.points.length < S.POINTS_MIN || (!!run && run.runs());
     if (!cur) { for (const id of ['sweep-what', 'sweep-low', 'sweep-rl', 'sweep-b21', 'sweep-b15', 'sweep-unread']) put(id, '-'); return; }
     put('sweep-what', label(cur) + ', ' + when(cur.at) + ', ' + cur.points.length + ' points');
     if (!r.known) { put('sweep-low', r.why); for (const id of ['sweep-rl', 'sweep-b21', 'sweep-b15']) put(id, '-'); put('sweep-unread', String(r.unread)); return; }
@@ -109,5 +109,51 @@
     saved(); draw();
   });
   $('sweep-csv').addEventListener('click', () => { if (cur) download(Object.assign({}, cur, { name: $('sweep-name').value.trim() || cur.name })); });
-  saved(); show();
+
+  // the radio's own sweep
+  const demo = () => !!(session && session.t && session.t.radio && session.t.radio.demo);
+  function key() {
+    const can = !!run && run.can(), busy = !!run && run.busy();
+    $('sweep-go').textContent = busy ? 'Stop' : 'Sweep this band';
+    $('sweep-go').disabled = !can && !busy;
+    $('sweep-demo').hidden = !demo();
+    $('sweep-how').textContent = !run ? 'Connect the radio to sweep.' : can ? ''
+      : session.t && session.t.far ? 'A sweep transmits: start it at the radio or its own computer.' : 'Sweeping from here needs a newer firmware.';
+  }
+  // a new sweep takes the chart; one just ended stays there, and a saved or opened one until the next begins
+  function news() {
+    const id = run.st ? run.st.id + (run.runs() ? ' runs' : '') : '';
+    if (run.st && run.st.run && (run.runs() || seen === run.st.id + ' runs' || !cur || cur.span)) {
+      if (id !== seen && run.runs()) { at = Date.now(); $('sweep-name').value = ''; }
+      cur = run.sweep(at, demo());
+    }
+    seen = id;
+    key(); show();
+  }
+  $('sweep-go').addEventListener('keydown', e => { if (e.repeat) e.preventDefault(); });   // a held Enter presses it once
+  $('sweep-go').addEventListener('click', () => { if (run) { run.press(); key(); } });
+  const leave = () => { if (run) run.leave(); };
+  window.addEventListener('pagehide', leave, true);   // before the page closes its session (app.js)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
+  const views = window.pmrViews || {};
+  window.pmrViews = Object.assign({}, views, {
+    connected(s) {
+      const r = views.connected && views.connected(s);
+      session = s; seen = '';
+      run = new S.Run(s, { hub: window.pmrTxStop, say, change: news });
+      window.pmrTxStop.source('sweep', () => run !== null && run.stop());   // the one stop, and Esc
+      s.on('sweep', f => { if (run && session === s) run.frame(f, s.sweepSeq); });
+      s.on('error', f => { if (run && session === s) run.error(f); });
+      if (s.sweep) run.frame(s.sweep, -1);   // told before this page listened
+      key();
+      return r;
+    },
+    closed() {
+      if (views.closed) views.closed();
+      if (run && run.busy()) say('The link was lost: the radio ends the sweep.');
+      if (run) run.closed();
+      run = session = null; window.pmrTxStop.report('sweep', false); key(); show();
+    },
+  });
+  key(); saved(); show();
 })();

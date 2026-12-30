@@ -56,6 +56,8 @@ void UhsdrHwI2s_Codec_RestartDMA(void) { }
 int Pmr171Oproto_LinkState(int port, const char **client) { if (client) *client = NULL; return sim_link_bits[port & 1]; }
 int sim_prompt, sim_pk_calls;   /* prompt-any: a link's prompt asking, and the panel keys the link code was given */
 int Pmr171Oproto_KeyTunes(void) { return 0; }
+int Pmr171Oproto_KeyPort(void) { return 0; }
+int Pmr171Oproto_InControl(int port) { (void)port; return 0; }
 int Pmr171Oproto_PanelKey(int allow) { (void)allow; sim_pk_calls++; return sim_prompt; }
 int Pmr171Oproto_Asking(void) { return sim_prompt; }
 int Pmr171Bt_MicAsking(void) { return 0; }

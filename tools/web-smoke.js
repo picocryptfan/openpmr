@@ -8,8 +8,8 @@ const path = require('node:path');
 const out = path.resolve(process.argv[2] || path.join(__dirname, '..', 'build', 'web-smoke')); // never the repository root
 const browser = process.argv[3] || 'chromium';
 const page = 'file://' + path.resolve(__dirname, '../web/index.html');
-// The rows the demo radio lists: web/settings-table.js (made from settings.c by tools/settings-table.js), then the
-// demo's UHSDR tree; a group is not a row
+// The rows the demo radio lists: web/settings-table.js (made from settings.c by tools/settings-table.js);
+// a group is not a row
 const SETTINGS_ROWS = new (require('../web/demo.js').DemoRadio)().menuList().filter(i => i.kind !== 0).length;
 fs.mkdirSync(out, { recursive: true });
 const ch = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
@@ -103,8 +103,9 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
     const rows = await js("document.querySelectorAll('#set-tree tr[data-item]').length"), want = await js('new OprotoDemo.DemoRadio().menuList().filter(m => m.kind !== 0).length');
     check('the radio\'s menu reads into the Settings view', want > 0 && rows === want && rows === SETTINGS_ROWS, [rows, want, SETTINGS_ROWS, await text('#set-why')]);
   }
-  await js(`document.querySelector('#set-tree tr[data-item="11"] [data-act=up]').click(); document.activeElement.blur()`); await until(`document.querySelector('#set-tree tr[data-item="11"] [data-k=text]').textContent === '51%'`);
-  check('a step shows the value as the radio stores it', (await js(`document.querySelector('#set-tree tr[data-item="11"] [data-k=text]').textContent`)) === '51%', await text('#set-why'));
+  // NB level, 0 to 1
+  await js(`document.querySelector('#set-tree tr[data-item="16460"] [data-act=up]').click(); document.activeElement.blur()`); await until(`document.querySelector('#set-tree tr[data-item="16460"] [data-k=text]').textContent === '1'`);
+  check('a step shows the value as the radio stores it', (await js(`document.querySelector('#set-tree tr[data-item="16460"] [data-k=text]').textContent`)) === '1', await text('#set-why'));
   // off a phone the keys are drawn around the screen (#face), on a phone in the Front panel view (#pn-keys)
   await js(`document.querySelector('#pn-keys [data-key=BW], #face [data-key=BW]').click(); document.activeElement.blur()`); await until("/^Pressed BW/.test(document.getElementById('pn-why').textContent)");
   check('a front panel key reaches the radio', /^Pressed BW/.test(await text('#pn-why')), await text('#pn-why'));

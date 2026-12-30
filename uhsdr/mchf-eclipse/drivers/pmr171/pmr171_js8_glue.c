@@ -90,7 +90,8 @@ static uint32_t q_lost;
 volatile pmr171_js8diag_t pmr171_js8diag __attribute__((used)) = { .magic = PMR171_JS8DIAG_MAGIC };
 #ifndef PMR171_RX_ONLY
 static struct js8_run RUN;
-static int run_port = -1, auto_port = -1;   /* the link that started the message; the one that set the automatic replies */
+static int run_port = -1, auto_port = -1;   /* the link that started the message, by JS8_SEND or by a KEY on the radio's screen (-1 a hand there); the one that set the automatic replies */
+int Pmr171UiKeys_KeyLink(void);             /* pmr171_uikeys_glue.c */
 static uint8_t auto_bits;                   /* JS8_SEND action 4: held while the link that set them has control */
 static uint16_t last_hz = 1500u;            /* the last action 1-3's Hz: an automatic reply's */
 static uint32_t op_ms;                      /* the operator's last JS8_SEND: the watchdog of an automatic reply */
@@ -631,11 +632,18 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
     op_unbuilt = !RUN.n;
     op_ms = now;
     run_lsb = ts.dmod_mode == DEMOD_LSB;
-    run_port = port;
+    run_port = port < 0 && Pmr171UiKeys_KeyLink() ? Pmr171Oproto_KeyPort() : port;   /* link-stops */
     panel = port < 0;
     panel_cut = cut && !panel;
     last_hz = value;
     return 0;
+}
+
+void Pmr171Js8_LinkGone(int port)   /* a reply's link is auto_port */
+{
+    if (port < 0) return;
+    if (RUN.run != JS8R_IDLE && (RUN.autoreply ? auto_port : run_port) == port) js8_run_stop(&RUN, JS8R_S_LINK_LOST);
+    if (auto_bits && auto_port == port) { auto_bits = 0; st.set.autoreply = 0; }   /* as auto_link, before a new session is in control */
 }
 
 void Pmr171Js8_Me(char call[12], char grid[5]) { station(call, grid); }
@@ -849,7 +857,7 @@ void Pmr171Js8_SendTick(uint32_t now, int64_t off)
         .wait = wait,
         .utc_ms = (int64_t)now + off + drift, .ms = now, .tx_on = ts.txrx_mode == TRX_MODE_TX, .pending = ts.ptt_req,
         .audio_done = tx_done, .ptt = Pmr171PttStop_Taken(), .other = (o & 1u) != 0u,
-        .link_up = (uint8_t)((panel && !RUN.autoreply) || Pmr171Oproto_InControl(RUN.autoreply ? auto_port : run_port)), .other_tx = (o & 2u) != 0u,
+        .link_up = (uint8_t)(RUN.autoreply ? Pmr171Oproto_InControl(auto_port) : run_port < 0 || Pmr171Oproto_InControl(run_port)), .other_tx = (o & 2u) != 0u,
     };
     uint32_t lead = 0;
     const enum js8r_act act = js8_run_tick(&RUN, &in, &lead);

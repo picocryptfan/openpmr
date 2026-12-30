@@ -77,13 +77,14 @@ for p, i, l in left:
 # each comes off this list into a row, or into INTERNAL or a dropped-and-unread note, with its reason.
 INTERNAL = [
     'ZERO_LOC', 'NUMBER_OF_ENTRIES', 'VERSION_MAJOR', 'VERSION_MINOR', 'VERSION_RELEASE',
-    'AUDIO_GAIN', 'TX_POWER_LEVEL', 'DSP_MODE', 'VFO_MEM_MODE', 'MANUAL_NOTCH', 'MANUAL_PEAK', 'PMR171_RFG', 'PMR171_AB',
+    'AUDIO_GAIN', 'TX_POWER_LEVEL', 'DSP_MODE', 'VFO_MEM_MODE', 'MANUAL_PEAK', 'PMR171_RFG', 'PMR171_AB',
     'TScal0_High', 'TScal1_High', 'TScal2_High', 'TScal3_High', 'TScal4_High', 'TScal5_High',
     # power-steps-3: the one-time marker of how the store holds the power (0 levels, 1 steps 1-20, 2 steps 1-25)
     'PMR171_PWR_STEPS',
     # fix-318-3: which of 10 m's power table points are to be measured again, a mark the radio sets once and clears itself
     'PMR171_PWRTAB_MARK',
     'PMR171_HVOL_MARK',
+    'PMR171_FIRST_TX',    # stock-small: the day of the first transmission, stamped once by the radio and shown in ABOUT
     'Freq_Display_Font',
     'PMR171_APP_USE_0',
     'PMR171_APP_USE_1',

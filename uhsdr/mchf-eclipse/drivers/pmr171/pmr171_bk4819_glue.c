@@ -6,6 +6,8 @@
 #include "pmr171_full_pins.h"
 #include "pmr171_bk4819_glue.h"
 #include "pmr171_rfpath_glue.h"
+#include "pmr171_expander_glue.h"
+#include "pmr171_pll_glue.h"
 #include "bk4819.h"
 #include "pmr171_power_glue.h"
 
@@ -17,10 +19,10 @@ void UiLcdHy28_Pmr171_PanelRelease(void); /* closes a pixel write left open: PD7
 static uint8_t bk_started;  /* the start-up went out whole */
 static uint8_t bk_missed;   /* a write in this sequence was not sent */
 
-static void Pmr171Bk_Wait(void *ctx, unsigned ms)
+static void Pmr171Bk_Wait(void *ctx, unsigned us)
 {
     (void)ctx;
-    HAL_Delay(ms);
+    Pmr171Pll_DelayUs(us);
 }
 
 static const bk4819_t pmr171_bk = { Pmr171Bk_Send, Pmr171Bk_Wait, NULL };
@@ -91,6 +93,7 @@ void Pmr171Bk_RxChange(uint32_t hz)
     {
         bk4819_rx_on(&pmr171_bk);
     }
+    Pmr171Expander_FrontOn(); /* the stock's order: the front end last, once every chip is set */
     Pmr171Bk_Count();
 }
 

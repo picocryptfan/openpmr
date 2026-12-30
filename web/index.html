@@ -154,6 +154,8 @@ summary { cursor: pointer; font-weight: 600; }
 table.keys { border-collapse: collapse; margin-top: var(--s2); }
 .keys td { padding: var(--s1) var(--s4) var(--s1) 0; vertical-align: top; }
 kbd { font: 0.9rem var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px; padding: 0 var(--s1); background: var(--panel); }
+.wide { overflow-x: auto; }
+[data-more] { -webkit-mask-image: linear-gradient(to left, transparent, #000 2.5rem); mask-image: linear-gradient(to left, transparent, #000 2.5rem); }   /* more to the right (nav.js, more): it fades out there */
 table.mems { width: 100%; border-collapse: collapse; margin-top: var(--s2); font-variant-numeric: tabular-nums; }
 table.mems th, table.mems td { text-align: left; padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line); }
 table.mems td.hz { font-family: var(--mono); }
@@ -838,6 +840,11 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
   #app #dash { display: contents; } .dash-name small { display: none; }
   #app #strip .sheet { top: 100%; bottom: auto; border-width: 0 0 1px; border-radius: 0; box-shadow: 0 6px 12px rgb(0 0 0 / 0.25); }
   #app #strip #freq { color: var(--ink); font-family: var(--tall); font-size: min(2.25rem, 9vw); min-width: 0; }
+  #app :is(.txt-modes, .m-tabs, .js8-tabs, .cp-tabs) { flex-wrap: wrap; } #app #strip .sheet-btns #sb-power { padding-inline: 2px; font-family: var(--semi); }
+  /* inside another program: no band on top, and the TX lock's key beside the transmit key, on every page */
+  :root[data-held] main#app.shell, :root[data-held] body[data-view] main#app.shell { grid-template-rows: 0 auto auto auto minmax(0, 1fr) auto; }
+  :root[data-held] #app #dash .ptt-row, :root[data-held] #app .ptt-row { gap: 8px; } :root[data-held] #app .ptt-row #ptt { flex: 1 1 0; min-width: 0; }
+  :root[data-held] #app .ptt-row #ptt-why { flex: 0 0 4.75rem; } :root[data-held] #app .ptt-row #tx-lock { flex: 0 0 5.25rem; min-height: 52px; padding: 0 2px; border-width: 1px; }
 }
 /* look-build-3: the mode pages as drawn. FT8 and JS8: one list with its keys under it and the waterfall's strip at the
    foot, the contact or the traffic beside it with what is sent. Nothing over the page's own room: the lists give way. */
@@ -945,9 +952,10 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   .js8-heard :is(.m-cols, .hrow) { grid-template-columns: minmax(0, 1fr) 2.2em 2.9em 4.8em 3em; } .js8-heard :is(.m-cols, .hrow) > :nth-child(5) { display: none; }
   #strip > .slot { order: 20; flex: 1 1 100%; grid-column: 1 / -1; align-items: center; gap: var(--s2); font: 500 0.875rem var(--semi); }
   #app #dash #dash-utc { display: none; } #app .dash-top > span { padding: 0 var(--s2); } .dash-state > * { font-size: 1.0625rem; }
+  .dash-top #tx-lock { flex: none; max-width: 8em; }   /* its longest words take two lines before they push it and the battery off the screen */
   .bar a { flex-direction: column; gap: 1px; font-size: 0.8125rem; } .m-notes { display: block; } #app .js8-quick { grid-template-columns: repeat(3, minmax(0, 1fr)); } .js8-say { grid-template-columns: minmax(0, 1fr) 6rem; } .js8-say textarea { grid-column: 1 / -1; order: -1; }
 }
-#dash-ctl { align-self: stretch; margin: 0; padding: 0 var(--s3); min-height: 44px; border: solid var(--rule); border-width: 0 1px; background: none; color: var(--ink); font: 600 0.9375rem var(--semi); white-space: nowrap; } #dash-ctl[aria-expanded=true] { background: var(--fill); color: var(--on-fill); } body:not(.held) #dash-ctl { display: none; }
+:is(#dash-ctl, #tx-lock) { align-self: stretch; margin: 0; padding: 0 var(--s3); min-height: 44px; border: solid var(--rule); border-width: 0 1px; background: none; color: var(--ink); font: 600 0.9375rem var(--semi); white-space: nowrap; } #tx-lock { white-space: normal; line-height: 1.1; } #dash-ctl[aria-expanded=true] { background: var(--fill); color: var(--on-fill); } body:not(.held) #dash-ctl { display: none; }
 :root[data-held] #ft8 #ft8-tx { min-height: 2.6em; }   /* room for its two lines: the keys over it stand still as a send starts */
 /* look-build-4: inside another program, Dashboard (tools/radio-connector/design.md, "Pages of your own"). Its colours come
    first and ours fill in what it doesn't give; keys are 52 px high and 8 px apart but in the pads; nothing of ours is red
@@ -967,7 +975,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   :root[data-held] #app .scope-col .scope { grid-template-rows: minmax(0, 1fr) 3.25rem minmax(0, 2fr); } :root[data-held] .tape { height: 3.25rem; }
   :root[data-held] #app :is(button, select, summary, .button-like, nav a, .dash-foot a):not(.dec, .hrow, .pn-group *, .pad *, .wf-marks *) { min-height: 52px; }
   :root[data-held] #app :is(.dash-foot, .dash-tabs, .subtabs, .m-tabs, .m-tray, .ft8-acts, .ft8-msgs, .js8-quick, .js8-go, .cp-tabs, .cp-row, .row, .sheet-btns, .menu-grid, .nav-list, .pn-ring, .tune, .scr-sub) { gap: 8px; }
-  :root[data-held] #app .dash-foot { padding: 8px; } :root[data-held] #app .dash-foot :is(a, #dash-menu, #dash-ctl) { border: 1px solid var(--rule); } :root[data-held] #app .dash-foot #dash-ctl { flex: 0 1 auto; }
+  :root[data-held] #app .dash-foot { padding: 8px; } :root[data-held] #app .dash-foot :is(a, #dash-menu, #dash-ctl, #tx-lock) { border: 1px solid var(--rule); } :root[data-held] #app .dash-foot #dash-ctl { flex: 0 1 auto; }
   :root[data-held] #app #strip { min-height: 6rem; } :root[data-held] #app #strip .scr-sub { flex-direction: row; align-items: center; }
   :root[data-held] #app #strip :is(.sheet-btns, .scr-sub, .scr-status, .tune) { gap: 8px; } :root[data-held] #app .view:not(:has(> #ft8, > #js8)) :is(button, select, summary, .button-like):not(.wf-key, .pn-group *, .pad *) { margin: 4px; }
   :root[data-held] #app .view :is(input, textarea) { scroll-margin-top: 4rem; }
@@ -986,6 +994,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   :root[data-held] body:is([data-view="operate/receive"], [data-view="operate/panel"]):has(.view :is(textarea, input:not([type=checkbox], [type=radio], [type=range])):focus) main#app.shell { grid-template-rows: 0 auto 0 minmax(0, 1fr) 4.3125rem; }   /* the page takes the scope's room while you type */
   :root[data-held] body:has(.view :is(textarea, input:not([type=checkbox], [type=radio], [type=range])):focus) #app .scope-col { visibility: hidden; }
   :root[data-held] #js8 .m-send { order: -1; padding-top: 0; border-bottom: 1px solid var(--edge); }
+  :root[data-held] body[data-view^="settings/"] #app .col { border-top: 7px solid transparent; }   /* a row half scrolled away stays 8 px clear of Hold to transmit */
   :root[data-held] #app .col:has(:is(textarea, input):not([type=checkbox], [type=radio], [type=range]):focus) > .view:not(:has(> #ft8, > #js8)) { padding-bottom: 60vh; }   /* those two have their fields in the upper half already */
   :root[data-held] body:is([data-view="operate/cw"], [data-view="digital/keyboard"], [data-view="digital/pictures"]) #app .col:has(:is(textarea, input):not([type=checkbox], [type=radio], [type=range]):focus) > .view:not([hidden]) { flex: 0 0 calc(100% + 60vh); }   /* room to scroll under the page, not out of it */
 }
@@ -1004,29 +1013,29 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 @media (min-width: 40.0625rem) and (max-width: 48rem) and (orientation: landscape) { #app #strip .unit { display: none; } }
 @media (min-width: 40.0625rem) and (max-width: 44rem) and (orientation: landscape) { body[data-view] #app #strip > .slot { display: none !important; } }
 @media (min-width: 40.0625rem) and (max-width: 52rem) and (orientation: portrait) { #app #strip #smeter, body[data-view] #app #strip #smeter { order: 2; } #app #strip .tune { display: none; } }
-/* Inside Dashboard (app.js, inDash): it connects by itself and can't send yet; the transmit key shows only as a Stop.
+/* Inside Dashboard (app.js, inDash): it connects by itself. From away it can't send, and the transmit key shows only as a Stop.
    What the connector or the web view refuses there isn't drawn (nav.js AWAY has the pages): decoding from here,
-   everything that sends or writes, files in and out, dark or light. On this computer's cable (.dash-whole) only what
-   sends and the front panel's keys stay away: the second list is for listening and tuning alone. */
-.in-dash :is(#connect, #demo, #disconnect, #ptt:not(.on)) { display: none !important; }
+   everything that sends or writes, files in and out, dark or light. On this computer's cable (.dash-whole) all
+   of it is there: the lists with :not(.dash-whole) are for listening and tuning alone. */
+.in-dash :is(#connect, #demo, #disconnect), :root.in-dash:not(.dash-whole) #ptt:not(.on) { display: none !important; }
 :root:not(.in-dash) #sb-rx, .in-dash body:not([data-view="operate/receive"]) #sb-rx { display: none !important; } .dash-only { display: none; } .in-dash p.dash-only { display: block; }
-.in-dash :is(.no-dash, .side, .menu-foot, #face, .scr-status, #look-held,
-  #txt-rline, #txt-macros, #kbd-form, #kbd > p, #nbems > :not(h2, #nbems-partial, #nbems-got), #olivia-form, #olivia > p, #hell-tx, #cw-form, #cw > p, #cw-side,
-  .picd-send, #pn-turn, #js8-ask, #gh-access, body[data-view="operate/receive"] #nav-tabs) { display: none !important; }
-.in-dash :is(p:has(> #sat-fetch), #sat-fetched) { display: none !important; }
+.in-dash :is(.side, .menu-foot, #face, .scr-status, #look-held, #gh-access, body[data-view="operate/receive"] #nav-tabs) { display: none !important; }
+:root.in-dash:not(.dash-whole) :is(.no-dash, #txt-rline, #txt-macros, #kbd-form, #kbd > p, #nbems > :not(h2, #nbems-partial, #nbems-got), #olivia-form, #olivia > p, #hell-tx, #cw-form, #cw > p, #cw-side,
+  .picd-send, #pn-turn, #js8-ask) { display: none !important; }
+.in-dash :is(p:has(> #sat-fetch), #sat-fetched, #upd-stick, p:has(> #fw-github), p:has(> label > #fwn-on)) { display: none !important; }
 .in-dash label:has(> #look-theme) { display: none !important; }
+.in-dash .no-space, :root:not(.dash-whole) .space-off { display: none !important; }   /* the keyboard starts no transmission there (page.rs, page_ptt) */
 /* .saves: what saves or opens a file. There it works on the cable, in a Dashboard that says so (.dash-files, app.js onWhole);
    on the cable in an older one .no-files says what is missing. */
-:root.in-dash:not(.dash-files) .saves, :root:not(.dash-whole) .no-files, .dash-files .no-files { display: none !important; }
+:root.in-dash:not(.dash-files) :is(.saves, #upd-stock), :root:not(.dash-whole, .dash-writes) .no-files, .dash-files .no-files { display: none !important; }
 :root.in-dash:not(.dash-whole) :is(#rx-pre-lab, #dsp, #scan, #ft8-clock, #js8-rline, #olivia-ctl, #ch-write, #ch-world-open, #ch-tools > .ch-gap, #ch-tools > .ch-gap ~ *) { display: none !important; }
 :root.in-dash:not(.dash-whole) label:has(> :is(#rx-rfg, #ft8-mode)) { display: none !important; }
-.dash-whole p.dash-only, .dash-whole #ft8-send > :not(.m-set), .dash-whole #ft8-send .m-set > div > :not(.ft8-pair:has(#ft8-call), #ft8-station) { display: none !important; }
-#left-on { position: fixed; left: 0; right: 0; bottom: 4.3125rem; z-index: 40; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) var(--s3); background: var(--fill); color: var(--on-fill); font: 600 1rem/1.3 var(--semi); }
-#left-on[hidden] { display: none; } #left-on-say { flex: 1 1 16rem; } #left-on button { background: var(--on-fill); color: var(--fill); border-color: var(--on-fill); }
+.dash-whole p.dash-only { display: none !important; }
+
 @media (min-width: 40.0625rem) {
-  /* no transmit key, no side list: the strip and the page have the whole width; the key's column is there while it is a Stop */
+  /* no side list: the strip and the page have the whole width; from away the transmit key's column is there while it is a Stop */
   :root.in-dash[data-look] body main#app.shell { grid-template-columns: 0 minmax(0, 1fr) auto; }
-  .in-dash #app .ptt-row:not(:has(#ptt.on)) { display: none; } .in-dash #app .ptt-row { width: 13rem; }
+  :root.in-dash:not(.dash-whole) #app .ptt-row:not(:has(#ptt.on)) { display: none; } .in-dash #app .ptt-row { width: 13rem; }
   /* the web view there draws a list its own way, in its own colours: drawn here */
   .in-dash #app select:not(:disabled) { appearance: none; padding-right: 1.75rem; color: var(--ink); background: linear-gradient(45deg, transparent 50%, var(--ink) 50%) right 16px center / 6px 6px no-repeat, linear-gradient(-45deg, transparent 50%, var(--ink) 50%) right 10px center / 6px 6px no-repeat, var(--field); }
   /* Channels: a list to read, its choices in one row */
@@ -1045,7 +1054,35 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   .in-dash #app #sb-power:disabled { opacity: 1; color: var(--ink); }   /* a reading here, not a key */
   .in-dash #app :is(.txt-pane, .cp-pane) { border: 0; border-radius: 0; background: none; } .in-dash #app #strip #smeter { max-width: none; } :root[data-held]:not(.dash-whole) #app #strip .scr-sub:not(.split) > span { display: none; }   /* which VFO is no choice here; a split is said */
   :root.in-dash[data-look] #app #ft8:not([hidden]) { grid-template-columns: minmax(0, 1.5fr) minmax(18rem, 1fr); } .in-dash #app .m-tabs button:disabled { display: none; }   /* no Send box beside the list */
-  .in-dash #app #txt { grid-template-rows: auto auto auto minmax(0, 1fr) auto auto; } .in-dash #app .txt-state { padding: 0 var(--s3); } .in-dash #app #kbd-clear { align-self: flex-start; } .in-dash #app .cwd-main { grid-template-columns: minmax(0, 1fr); }
+  :root.in-dash:not(.dash-whole) #app #txt { grid-template-rows: auto auto auto minmax(0, 1fr) auto auto; } .in-dash #app .txt-state { padding: 0 var(--s3); } .in-dash #app #kbd-clear { align-self: flex-start; } :root.in-dash:not(.dash-whole) #app .cwd-main { grid-template-columns: minmax(0, 1fr); }
+  /* on the cable, where the page sends too: what is typed and the keys that send it stand in sight, the rest of a box scrolls */
+  .dash-whole #app :is(#txt-rline, #pic > :has(> * > #pic-band)), .dash-whole #app #pic .picd-send > h3 { display: none; }
+  .dash-whole #app :is(#txt .txt-pane, #pic .picd-box) { overflow-y: auto; }
+  .dash-whole #app #txt:is([data-mode=rtty], [data-mode=psk]) #kbd { display: grid; grid-template: minmax(4rem, 1fr) auto / auto minmax(0, 1fr); align-items: center; } .dash-whole #app #kbd > :is(pre, p) { grid-column: 1 / -1; align-self: stretch; }
+  .dash-whole #app #js8 .m-tray { flex-wrap: nowrap; } .dash-whole #app #js8 .m-tray button { padding: 0 var(--s1); } .dash-whole #app #js8 .m-tray select { min-width: 0; } .dash-whole #app #js8 .m-count { flex: 1 1 0; }
+  .dash-whole #app #ft8 .m-side { padding-top: 8px; } .dash-whole #app .js8-quick { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+/* there under 100rem: FT8's two halves alike, its ticks and Slot in one row; under 76rem what is sent in one column */
+@media (min-width: 40.0625rem) and (max-width: 100rem) { .dash-whole #ft8 .ft8-ticks .lab { gap: 6px; font-size: 0.875rem; white-space: nowrap; } .dash-whole #app #ft8-parity { padding-left: var(--s1); margin: 0; font-size: 0.875rem; } }
+@media (min-width: 76.0625rem) and (max-width: 100rem) { :root.in-dash.dash-whole[data-look] #app #ft8:not([hidden]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } :root[data-held].dash-whole #ft8 .m-send > .ft8-ticks { gap: 8px; } }
+@media (min-width: 40.0625rem) and (max-width: 64rem) {
+  .in-dash #app .js8-heard :is(.m-cols, .hrow) { grid-template-columns: minmax(4em, 1fr) 2.2em 2.9em 5em 3em; } .in-dash #app .js8-heard :is(.m-cols, .hrow) > :nth-child(5) { display: none; }
+}
+@media (min-width: 40.0625rem) and (max-width: 76rem) {
+  .dash-whole #app .ft8-rx { min-height: 6.5rem; }
+  :root[data-held].dash-whole #ft8 .m-send { grid-template-columns: minmax(0, 1fr); } :root[data-held].dash-whole #ft8 .m-send > :is(.m-head, .m-set:not([open]), .ft8-ticks, .ft8-acts, .m-set[open]) { grid-column: 1; grid-row: auto; } :root[data-held].dash-whole #ft8 .m-send > .ft8-ticks { gap: 8px; } :root[data-held].dash-whole #ft8 .m-send > .m-set:not([open]) { border-top: 0; }
+  :root[data-held].dash-whole #ft8 .m-head :is(h3, span) { white-space: nowrap; }
+}
+/* a narrow window there: the keys at the foot as wide as their words, FT8's and JS8's two halves alike, their tools in one row */
+@media (min-width: 40.0625rem) and (max-width: 60rem) {
+  :root[data-held] #app .dash-foot #dash-menu { flex: 0 0 4.5rem; } :root[data-held] #app .dash-foot :is(#dash-ctl, #tx-lock) { flex: 0 0 5.25rem; padding: 0 2px; white-space: normal; line-height: 1.1; }
+  :root[data-held] #app .dash-tabs a { flex: 1 0 auto; min-width: 48px; padding: 0 2px; }
+  :root.in-dash[data-look] #app :is(#ft8, #js8):not([hidden]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .dash-whole #app #ft8 .m-tray { flex-wrap: nowrap; padding: 0 var(--s2); } .dash-whole #app #ft8 .m-tray :is(button, select) { padding-left: var(--s1); } .dash-whole #app #ft8 .m-tray button { padding-right: var(--s1); } .dash-whole #app #ft8 .m-tray select { min-width: 0; }
+  .dash-whole #app :is(#ft8, #js8) .m-tray .m-count { display: none; }
+  .dash-whole #app .js8-quick { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .dash-whole #js8 .js8-say { order: -2; } .dash-whole #js8 .js8-go { order: -1; } .dash-whole #app #js8 :is(.m-tabs, .js8-tabs) { padding-left: 8px; }   /* what is typed stays in the upper half */
+  .dash-whole #app .ft8-act :is(.m-cols, .dec) { grid-template-columns: 3.9em 2em minmax(0, 1fr) auto; } .dash-whole #app .ft8-act :is(.m-cols, .dec) > :is(:nth-child(3), :nth-child(4), :nth-child(7)) { display: none; }
 }
 </style>
 </head>
@@ -1055,9 +1092,10 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   <div class="dash-top frame">
     <span class="dash-name">OpenPMR <small id="dash-link" aria-hidden="true"></small></span>
     <button type="button" id="dash-ctl" aria-controls="ctl" aria-expanded="false" title="Give control back">You have control</button>
+    <button type="button" id="tx-lock" aria-pressed="false" title="On, the radio does not transmit at all" hidden>TX lock off</button>
     <span class="dash-state"><span id="dash-bat"></span><b id="dash-local"></b><b id="dash-utc"></b></span>
   </div>
-  <div id="left-on" role="status" aria-live="polite" hidden><span id="left-on-say"></span><button type="button" id="left-on-off"></button><button type="button" id="left-on-close">Close</button></div>
+
   <div class="dash-foot frame">
   <nav id="dash-tabs" class="dash-tabs" aria-label="Dashboards"></nav>
   <button type="button" id="dash-menu" aria-controls="menu" aria-expanded="false" aria-haspopup="dialog" title="Menu (F9)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/></svg>Menu</button>
@@ -1226,9 +1264,11 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
     <h3>Noise reduction</h3>
     <label><input type="checkbox" id="dsp-nr"> NR</label>
     <label>NR type <select id="dsp-type"><option value="0">spectral</option><option value="1">LMS</option></select></label>
+    <label>NR strength <input type="number" id="dsp-strength" min="1" max="200"></label>
     <label>LMS gain <input type="number" id="dsp-gain" min="1" max="1000"></label>
     <h3>Noise blanker</h3>
     <label><input type="checkbox" id="dsp-nb"> NB</label>
+    <label>NB level <input type="number" id="dsp-level" min="0" max="15"></label>
     <label>NB time <input type="number" id="dsp-tc" min="0" max="1000" step="10"> ms</label>
     <h3>Notch</h3>
     <label><input type="checkbox" id="dsp-auto"> Auto notch</label>
@@ -1915,7 +1955,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 <section id="tmem" aria-label="Tuner memory" hidden>
   <h2>Tuner memory</h2>
   <p id="tmem-why" class="hint" role="status" aria-live="polite">The matches the radio's tuner has saved.</p>
-  <table class="mems"><thead><tr><th>Slot</th><th>Band</th><th>Frequency</th><th>Side</th><th>L bits</th><th>C bits</th><th>SWR</th><th></th></tr></thead><tbody id="tmem-rows"></tbody></table>
+  <div class="wide"><table class="mems"><thead><tr><th>Slot</th><th>Band</th><th>Frequency</th><th>Side</th><th>L bits</th><th>C bits</th><th>SWR</th><th></th></tr></thead><tbody id="tmem-rows"></tbody></table></div>
   <p><button type="button" id="tmem-read">Read again</button> <button type="button" id="tmem-clear-all">Clear all</button> <button type="button" id="tmem-clear-cancel" hidden>Cancel</button></p>
 </section>
 </div>
@@ -1930,7 +1970,8 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 <details id="keys-list" open>
   <summary>Keys</summary>
   <table class="keys">
-    <tr class="no-dash"><td><kbd>Space</kbd> held</td><td>Transmit while held; lets go when you release it</td></tr>
+    <tr class="no-space"><td><kbd>Space</kbd> held</td><td>Transmit while held; lets go when you release it</td></tr>
+    <tr class="space-off"><td><kbd>Space</kbd></td><td>Does nothing here: inside Dashboard, hold the transmit key with a finger or the mouse</td></tr>
     <tr><td><kbd>&uarr;</kbd> <kbd>&darr;</kbd></td><td>Tune up or down one step</td></tr>
     <tr><td><kbd>&larr;</kbd> <kbd>&rarr;</kbd></td><td>Smaller or larger step</td></tr>
     <tr><td><kbd>M</kbd></td><td>Next mode</td></tr>
@@ -1961,9 +2002,10 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   <p><button id="remote-code-make" type="button" disabled>Add a device</button></p>
   <p id="remote-code" role="status" hidden></p>
   <ul id="remote-list" class="remote-list" aria-label="Paired devices"></ul>
+  <div id="remote-away" hidden></div>
 </details>
 <footer>
-  <p>Transmit from this page stops when you release the button or <kbd>Space</kbd>, switch tabs, leave the page or lose the link. A program's key-up through the rigctld server goes on while the app is in the background, and ends when the program unkeys, disconnects or sends nothing for the time set under Other programs (2 min unless changed), or when the server stops. If the page stops sending its keep-alive, the radio unkeys within a second on its own.</p>
+  <p>Transmit from this page stops when you release the button<span class="no-space"> or <kbd>Space</kbd></span>, switch tabs, leave the page or lose the link. A program's key-up through the rigctld server goes on while the app is in the background, and ends when the program unkeys, disconnects or sends nothing for the time set under Other programs (2 min unless changed), or when the server stops. If the page stops sending its keep-alive, the radio unkeys within a second on its own.</p>
 </footer>
 </section>
 </div>
@@ -2080,7 +2122,8 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
     <p><label><input id="fwn-on" type="checkbox"> When the app connects, tell me (once a day at most) when newer</label> <select id="fwn-channel" aria-label="Which firmware to watch"><option value="stable">stable</option><option value="testing">testing</option></select> firmware is out on GitHub</p>
     <p id="fw-say" role="status" aria-live="polite"></p>
   </fieldset>
-  <p class="hint"><a href="#" id="dfu-other">Use another file</a> (a backup of yours, or another version). <input id="dfu-file" type="file" accept=".bin,application/octet-stream" hidden></p>
+  <p class="no-files hint">Saving and opening files here needs a newer Dashboard.</p>
+  <p class="saves hint"><a href="#" id="dfu-other">Use another file</a> (a backup of yours, or another version). <input id="dfu-file" type="file" accept=".bin,application/octet-stream" hidden></p>
   <div id="stick" hidden>
     <h3>Make an update stick</h3>
     <p class="hint">For a radio still on the stock firmware, or one that won't start: the radio's own bootloader installs <code>FW-NEW.bin</code> from a USB stick. The app writes the firmware chosen below to a stick, checks that the radio can read the stick (FAT32 or FAT16, no GPT, 512-byte sectors) and reads the file back. Only removable USB drives are listed, and only those of 64 GB or less that the radio can read get a button. A format asks again first, naming the drive and what is on it.</p>
@@ -2116,10 +2159,11 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 <div class="view" data-view="radio/sweep" hidden>
 <section id="sweep" aria-label="SWR sweep">
   <h2>SWR sweep</h2>
-  <p class="hint">SWR and return loss across a band, to tune an antenna or compare two. Reading a sweep from the radio comes later, once the radio can send one to this app. For now, open a sweep saved as CSV, or show the stand-in sweep, which is made up. This page sends nothing to the radio.</p>
+  <p class="hint">SWR and return loss across a band, to tune an antenna or compare two. Sweep this band transmits for a few seconds.</p>
   <div class="row">
+    <button id="sweep-go" type="button" disabled>Sweep this band</button> <span id="sweep-how" class="hint"></span>
     <label class="button-like saves">Open a CSV file <input id="sweep-file" type="file" accept=".csv,text/csv"></label>
-    <button id="sweep-demo" type="button">Show the stand-in sweep</button>
+    <button id="sweep-demo" type="button" hidden>Show the stand-in sweep</button>
     <label>Show <select id="sweep-kind"><option value="swr">SWR</option><option value="rl">Return loss</option></select></label>
   </div>
   <p class="no-files hint">Saving and opening files here needs a newer Dashboard.</p>

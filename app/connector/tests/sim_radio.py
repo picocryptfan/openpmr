@@ -7,6 +7,7 @@
 import binascii
 import ctypes
 import fcntl
+import functools
 import json
 import math
 import os
@@ -17,6 +18,7 @@ import struct
 import subprocess
 import sys
 import termios
+import threading
 import time
 import tty
 
@@ -28,6 +30,7 @@ CHAN_INFO_GET, CHAN_INFO, CHAN_READ, CHAN, CHAN_END, CHAN_SET = 0x63, 0x64, 0x65
 UPDATE_BEGIN, UPDATE_STATE, FLASH_READ, FLASH_DATA, UPDATE_GET = 0xB8, 0xB9, 0xBD, 0xBE, 0xBF
 MODEL = 6                                       # FW_MODEL_PMR171 (firmware/fwwriter/fwwriter.h)
 PTT, PTT_STATE, SPECTRUM, TEXT, SET_GET, SETTING, SET_VALUE = 0x30, 0x31, 0x40, 0x50, 0x83, 0x84, 0x86
+KEY = 0x32
 # How long a key-up outlives its last repeat, and a session its last frame, in seconds: OPROTO_PTT_TIMEOUT_MS
 # (firmware/oproto/oproto.h) and RTSRULE_IDLE_MS (firmware/rtsrule/rtsrule.h). run.py's "rules" holds them against those files.
 LAPSE, SILENT = 1.0, 5.0
@@ -54,6 +57,34 @@ def crc(data):
 def frame(kind, seq, payload=b""):
     body = struct.pack("<HBB", len(payload), kind, seq & 255) + payload
     return b"\xc3\x5a" + body + struct.pack("<H", crc(body))
+
+
+MORSE = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", (
+    ".- -... -.-. -.. . ..-. --. .... .. .--- -.- .-.. -- -. --- .--. --.- .-. ... - ..- ...- .-- -..- -.-- --.. "
+    "----- .---- ..--- ...-- ....- ..... -.... --... ---.. ----.").split()))
+UPDATES = 1 << 28 | 1 << 30 | 1 << 31           # HELLO_ACK: takes a firmware, its settings moved, takes the big ones
+
+
+def firm(size, name, seed, mark=0x40):
+    """A made-up firmware that the radio could start, for the PMR-171: its name is where Flash looks for it."""
+    b = bytearray(random.Random(seed).randbytes(size))
+    b[0:8], b[0x1C:0x20] = struct.pack("<II", 0x2408_0000, 0x0802_0401), struct.pack("<I", 0x4D504F00 | mark if mark else 0)
+    b[Flash.NAME:Flash.NAME + 1 + len(name)] = bytes([len(name)]) + name.encode()
+    return bytes(b)
+
+
+def own(does):
+    """What a test has the radio do is done in the radio's own thread. Two threads at one port that doesn't wait (O_NONBLOCK) lose
+    frames, as the second gets EAGAIN; and a STATE made before a key-up could go out after it, and say that nothing is sent."""
+    @functools.wraps(does)
+    def there(self, *a, **k):
+        if self.thread in (None, threading.current_thread()) or self.gone:
+            return does(self, *a, **k)
+        done, got = threading.Event(), []
+        self.todo.append(lambda: (got.append(does(self, *a, **k)), done.set()))
+        done.wait(5)
+        return got[0] if got else None
+    return there
 
 
 class Flash:
@@ -84,17 +115,24 @@ class Flash:
         self.mv, self.in_use, self.go_at, self.back_at, self.next = 14_000, 1, None, None, 0.0
         self.strays = b""                       # what came while a stock firmware ran, which would read it as commands
         self.pulled = False                     # the cable is out; the radio is on
+        self.asked = None                       # what happens at the radio just before it reads an UPDATE_BEGIN, once
         self.starts = 0
 
     def others(self):
-        return bytes(self.mem[:self.SECTOR]) + bytes(self.mem[12 * self.SECTOR:])
+        return self.bytes(0, self.SECTOR) + self.bytes(12 * self.SECTOR, 4 * self.SECTOR)
 
     def image(self, size):
-        return bytes(self.mem[self.SECTOR:self.SECTOR + size])
+        return self.bytes(self.SECTOR, size)
+
+    def bytes(self, at, n):                     # a slice of the array itself makes a list first, 1.4 million numbers for one read near its end
+        return ctypes.string_at(ctypes.addressof(self.mem) + at, n)
+
+    def show(self):
+        return {"runs": self.runs(), "writer": self.writer, "erased": list(self.erased), "kept": self.others() == self.kept}
 
     def runs(self):
         """What the flash holds: a release's name, "" for the stock's, None for nothing that starts."""
-        head = bytes(self.mem[self.SECTOR:self.SECTOR + self.NAME + 33])
+        head = self.bytes(self.SECTOR, self.NAME + 33)
         if head[:4] == b"\xff" * 4:
             return None
         return head[self.NAME + 1:self.NAME + 1 + head[self.NAME]].decode() if head[0x1D:0x20] == b"OPM" else ""
@@ -114,9 +152,16 @@ class Radio:
         self.streams, self.due, self.control, self.keyed, self.hand, self.last_ptt, self.heard = {}, {}, 0, False, False, 0.0, 0.0
         self.open, self.silent, self.seq, self.row = False, False, 0, 0
         self.gone = False                       # the cable is out
+        self.thread = None                      # its own, once it runs
+        self.full = False                       # nobody took its last frame within a second
         self.pace = 0.0                         # seconds it takes over each frame before it answers
         self.mute = set()                       # the kinds of frame that it never answers
         self.lapse = LAPSE                      # longer than the firmware's: to see what a program does by itself
+        self.sends, self.going = False, None      # whether a start keys it (FT8, JS8, a picture, a text, WSPR, the tuner), and which runs
+        self.wpm = 0                            # with a speed, it keys CW text as the firmware does: a queue, and TEXT_STATE
+        self.cw, self.cw_at, self.cw_off, self.cw_told, self.cw_had, self.cw_took = "", 0.0, None, 0.0, False, False
+        self.said = []                          # (time, character) of every one it keyed
+        self.ons = []                           # when it went on the air
         self.deaf = False                       # a key held down on the radio itself: no link's PTT off ends it
         self.off_first = 0                      # why it ended a link's key-up by itself: no PTT on counts until a PTT off (need_off in firmware/opctl)
         # its receive sound: what it hears, over and over; the frame it is at, the frames made, when the last one was
@@ -132,18 +177,28 @@ class Radio:
         self.todo = []                          # what a test has it do between two ticks, in its own thread
         self.cut_at = None                      # (what, done): the first is done once so many bytes of an image are written
 
+    @own
     def say(self, kind, payload=b"", seq=None):
         if self.silent or self.master is None:
             return
         self.seq += 1
-        try:
-            os.write(self.master, frame(kind, self.seq if seq is None else seq, payload))
-        except OSError:
-            pass
+        b, end = frame(kind, self.seq if seq is None else seq, payload), time.monotonic() + (0 if self.full else 1)
+        while b:                                # whole: a port that doesn't wait takes a part of a frame, or none, when it is full
+            try:
+                b = b[os.write(self.master, b):]
+            except BlockingIOError:
+                if time.monotonic() >= end:
+                    break
+                time.sleep(0.001)
+            except OSError:
+                return
+        self.full = bool(b)
 
+    @own
     def state(self, seq=None):
         self.say(STATE, struct.pack("<IIBBHHB", self.hz, self.tx or self.hz, self.mode, int(self.keyed), self.width, 0, 5), seq)
 
+    @own
     def setting(self, item, seq=None):
         self.say(SETTING, struct.pack("<HBiiiB", item, 1 if seq is not None else 3, *ROWS[item], 0), seq)
 
@@ -156,7 +211,10 @@ class Radio:
         if kind == UPDATE_BEGIN:
             if self.control != 2:
                 return self.say(ERROR, bytes([4, kind, seq, 0]), seq)
-            why = f.c.w_ask(p, len(p), f.mv, f.in_use)
+            if f.asked:
+                what, f.asked = f.asked, None
+                what()
+            why = f.c.w_ask(p, len(p), f.mv, f.in_use, self.keyed)
             if why < 0:
                 return self.say(ERROR, bytes([3, kind, seq, 0]), seq)
             if not why:                         # the stock's question waits for a finger on the radio: the order "yes"
@@ -169,9 +227,9 @@ class Radio:
         if kind == UPDATE_GET:
             return self.upd(1 if f.go_at else 0, 0, seq)
         at, n = struct.unpack("<IH", p)
-        if at + n > 9 * f.SECTOR:
+        if at + n > 11 * f.SECTOR:              # sectors 1 to 11, as the firmware (oproto.c, upd_span_ok)
             return self.say(ERROR, bytes([3, kind, seq, 0]), seq)
-        return self.say(FLASH_DATA, p[:4] + f.image(at + n)[at:], seq)
+        return self.say(FLASH_DATA, p[:4] + f.bytes(f.SECTOR + at, n), seq)
 
     def unplug(self):
         if self.master is not None:
@@ -179,19 +237,21 @@ class Radio:
             os.close(self.master)
             os.close(self.slave)
             self.master, self.who, self.buf = None, [], b""
-            self.flash.link.unlink(missing_ok=True)
-            self.flash.c.w_lost() if self.flash.writer else None
+            if self.flash:
+                self.flash.link.unlink(missing_ok=True)
+                self.flash.c.w_lost() if self.flash.writer else None
 
-    def plug(self):
-        """Its port again, under another name."""
+    def plug(self, link=None):
+        """Its port again, under another name; `link`, or the flash's, leads to it."""
         self.master, self.slave = os.openpty()
         tty.setraw(self.master, termios.TCSANOW)
         tty.setraw(self.slave, termios.TCSANOW)
         os.set_blocking(self.master, False)
         self.port = os.ttyname(self.slave)
         self.hang_up(True)
-        self.flash.link.unlink(missing_ok=True)
-        self.flash.link.symlink_to(self.port)
+        link = link or self.flash.link
+        link.unlink(missing_ok=True)
+        link.symlink_to(self.port)
 
     def restart(self):
         f = self.flash
@@ -216,7 +276,7 @@ class Radio:
             f.back_at = None
             self.plug()
         if f.go_at and now >= f.go_at:
-            why = f.c.w_go(f.mv, f.in_use)
+            why = f.c.w_go(f.mv, f.in_use, self.keyed)
             f.go_at = None
             if why:
                 return self.upd(2, why)
@@ -275,17 +335,56 @@ class Radio:
             self.flash.go_at = None             # its notice goes away with the link
         if not self.hand:
             self.key(False, 5, by=by)
-        self.open, self.control, self.streams, self.off_first = False, 0, {}, 0
+        self.cw, self.cw_off = "", None
+        self.open, self.control, self.streams, self.off_first, self.going = False, 0, {}, 0, None
 
+    @own
     def key(self, on, why=0, seq=None, by="asked"):
         if on != self.keyed:
             self.keyed = on
+            if on:
+                self.ons.append(time.monotonic())
             if not on:
                 self.offs.append((time.monotonic(), by))
                 if by in ("repeats", "radio", "hand"):
                     self.off_first = why
             self.say(PTT_STATE, bytes([on, why, 0]), seq)
             self.state()
+
+    def text_state(self, seq=None):
+        self.say(0x52, struct.pack("<BBHH", 1, self.wpm, len(self.cw), 128 - len(self.cw)), seq)
+
+    def text_stop(self, by, why=0):
+        """Its queue emptied, and off the air at once. Whoever stopped it isn't named: the queue is just empty (ct_poll in pmr171_cwtext_glue.c)."""
+        self.cw, self.cw_off = "", None
+        if self.keyed and not self.hand:
+            self.key(False, why, by=by)
+
+    def text_tick(self, now):
+        if self.cw_took and self.cw:            # the operator's key is still down: text that comes is dropped, and nothing says so
+            self.cw = ""
+        while self.cw and now >= self.cw_at:    # a character leaves the queue as it begins
+            c, self.cw = self.cw[0], self.cw[1:]
+            if not self.keyed:
+                self.cw_at = now
+                self.key(True)
+            m = MORSE.get(c, "")
+            dits = 4 if c == " " else sum(3 if x == "-" else 1 for x in m) + len(m) + 2
+            self.cw_at = max(self.cw_at, now - 0.1) + dits * 1.2 / self.wpm
+            self.said.append((now, c))
+            self.cw_off = self.cw_at + 0.5      # the break timer
+        if self.cw and now - self.cw_told >= 0.5:
+            self.cw_told, self.cw_had = now, True
+            self.text_state()
+        elif not self.cw and self.cw_had:
+            self.cw_had = False
+            self.text_state()
+        if self.cw_off and not self.cw and now >= self.cw_off:
+            self.text_stop("asked")
+
+    def locked(self):
+        """TX lock is on: it sends nothing, whoever asks and however."""
+        return bool(ROWS.get(16553, [0])[0])
 
     def take(self, kind, seq, p):
         time.sleep(self.pace)
@@ -338,6 +437,35 @@ class Radio:
             return self.say(CHAN_END, struct.pack("<H", min(first + n, len(self.chans))), seq)
         if kind == SET_GET and struct.unpack("<H", p)[0] in ROWS:
             return self.setting(struct.unpack("<H", p)[0], seq)
+        if self.wpm and kind == 0x53:
+            return self.text_state(seq)
+        if self.wpm and kind == 0x51 and p[0] == 1:
+            if p[1] & 2:
+                self.text_stop("asked")
+            if p[2:]:
+                if self.control != 2 or self.locked():
+                    return self.say(ERROR, bytes([9, kind, seq, 2] if self.control == 2 else [4, kind, seq, 0]), seq)
+                self.cw += p[2:].decode()
+            return self.text_state(seq)
+        if self.sends and kind in (0x96, 0x9E, 0xB1, 0xDA, 0xD7, 0x51) and p:
+            if not p[0] or kind == 0x51 and p[1:] == b"\2" or kind == 0x9E and p[0] == 4:
+                if self.going == kind and (kind, p[0]) != (0x9E, 4):
+                    self.going = None
+                    self.key(False, seq=seq)
+                    if kind == 0x96:
+                        self.say(0x97, bytes(31), seq)          # FT8_TX: its run is over
+            elif self.control != 2:
+                self.say(ERROR, bytes([4, kind, seq, 0]), seq)
+            elif self.locked():
+                self.say(ERROR, bytes([9, kind, seq, 2]), seq)
+            elif not self.keyed:
+                self.going = kind
+                if kind == 0x96:
+                    self.say(0x97, b"\1" + bytes(30), seq)
+                self.key(True, seq=seq)
+            return None
+        if kind == PTT and self.going:
+            return self.say(PTT_STATE, bytes([1, 0, 0]), seq)       # a run has its own stop
         if kind == PTT and not p[0]:
             self.off_first = 0
             if not self.keyed:
@@ -349,6 +477,8 @@ class Radio:
             return self.say(PTT_STATE, bytes([0, no, 0]), seq)
         if kind in (STATE_SET, SET_VALUE, PTT, CHAN_SET) and self.control != 2:
             return self.say(ERROR, bytes([4, kind, seq, 0]), seq)
+        if kind == PTT and self.locked():
+            return self.say(PTT_STATE, bytes([0, 1, 2]), seq)
         if kind == PTT:
             self.last_ptt = now
             return self.key(True, seq=seq)
@@ -400,6 +530,8 @@ class Radio:
                 if self.master is not None:
                     fcntl.ioctl(self.slave, termios.TIOCNXCL)
                 return
+        if self.master is None:                 # the cable is out
+            return
         # A program that is killed leaves its hold on the port (TIOCEXCL) as long as anybody has it open, which here is this
         # file. On a real port nobody else has it, and the hold goes with the program.
         fcntl.ioctl(self.slave, termios.TIOCNXCL)
@@ -419,7 +551,7 @@ class Radio:
             if self.open and not self.keyed and self.streams.get(7, (0, 0))[0]:
                 self.iq_no += 1
                 self.say(IQ, struct.pack("<HBBI8x", self.iq_no & 0xFFFF, 1, 0, self.hz) + WAVE)
-        if self.keyed and not self.hand and now - self.last_ptt >= self.lapse:
+        if self.keyed and not self.hand and not self.going and not self.cw_off and now - self.last_ptt >= self.lapse:
             self.key(False, 3, by="repeats")    # the radio ends a held key by itself
         if self.open and now - self.heard >= SILENT:
             self.drop("silence")
@@ -430,6 +562,8 @@ class Radio:
         if self.open and int(now) != self.second:
             self.second = int(now)
             self.say(SETTING, struct.pack("<HBiiiB", 4125, 3, self.second % 60, 0, 59, 0))
+        if self.wpm:
+            self.text_tick(now)
         for stream, (rate, points) in list(self.streams.items()) if self.open else ():
             if not rate or now < self.due.get(stream, 0):
                 continue
@@ -444,6 +578,7 @@ class Radio:
             if stream == 4:
                 self.say(TEXT, bytes([1, 1]) + b"NOBODY SENT THIS")
 
+    @own
     def order(self, line):
         word, _, rest = line.strip().partition(" ")
         if word == "knob":
@@ -465,6 +600,18 @@ class Radio:
                 self.say(ACCESS, bytes([0, 6]))
             self.hand = rest == "1"
             self.key(self.hand)
+        if word == "unsaid":
+            self.said, self.ons = [], []
+        if word == "lock":                      # TX lock, on its own keys: what it sends ends, and it says that the row changed
+            ROWS[16553] = [1, 0, 1]
+            self.text_stop("lock")
+            self.setting(16553)
+        if word == "wpm":
+            self.wpm = int(rest)
+        if word == "press":                     # its own PTT, while it sends by itself: the send ends, and the press keys nothing (pmr171_pttstop_glue.c)
+            self.cw_took = rest == "1"
+            if self.cw_took:
+                self.text_stop("press")
         if word == "take":                      # the operator takes control back while nothing is sent
             self.control, self.off_first = 0, 6
             self.say(ACCESS, bytes([0, 6]))
@@ -473,19 +620,40 @@ class Radio:
                 self.keyed = False
                 self.state()
                 self.keyed = True
+            if self.wpm:                        # with a text, the reason is the protection's own: 34 the TX timer, 33 SWR
+                self.say(PTT_STATE, bytes([0, 1, 34]))
+                return self.text_stop("radio", 1)
             self.key(False, 6, by="radio")
         if word == "decode":                    # one line of FT8, the last part of its slot
             self.say(FT8_LIST, struct.pack("<HBBBbhHBB", 100, 1, 1, 1, -9, 20, 1200, 0, len(rest)) + rest.encode())
         if word == "caps":                      # HELLO_ACK's two words, from the next session on
             self.caps, self.caps2 = map(int, rest.split())
+        if word == "flash":                     # it takes a firmware over the cable: the port's name in the settings, and a file with what it runs
+            link, image = map(pathlib.Path, rest.split())
+            self.flash = Flash(link.parent, image.read_bytes())
+            self.flash.link = link
+            link.symlink_to(self.port)
+            os.set_blocking(self.master, False)
+        if word == "mv":
+            self.flash.mv = int(rest)
+        if word == "slow":
+            self.flash.slow = float(rest)
+        if word == "cut":                       # the cable comes out once so many bytes more are written
+            self.cut_at = (self.pull, sum(self.flash.programmed) * 32 + int(rest))
+        if word == "in":                        # and in again
+            self.pull(False)
+        if word == "dump":
+            pathlib.Path(rest).write_bytes(self.flash.image(11 * Flash.SECTOR))
         if word == "show":                      # a line about itself, for a test in another process (webview.py)
-            print(json.dumps({"chans": {i: c.hex() for i, c in self.chans.items()}, "rows": {i: r[0] for i, r in ROWS.items()}, "hz": self.hz, "keyed": self.keyed, "offs": self.offs, "row": self.row, "iq_no": self.iq_no, "made": self.made, "streams": {str(k): v[0] for k, v in self.streams.items()}}), flush=True)
+            print(json.dumps({"asks": sum(k in (PTT, 0x51, 0x96, 0x9E, 0xB1, 0xDA, 0xD7, 0xDD) for _, k, _ in self.log), "flash": self.flash and self.flash.show(), "chans": {i: c.hex() for i, c in self.chans.items()}, "rows": {i: r[0] for i, r in ROWS.items()}, "hz": self.hz, "keyed": self.keyed, "ons": self.ons, "said": self.said, "cw": self.cw, "offs": self.offs, "row": self.row, "iq_no": self.iq_no, "made": self.made, "streams": {str(k): v[0] for k, v in self.streams.items()}}), flush=True)
         if word == "quiet":
             self.silent = rest == "1"
         if word == "pull":
             self.gone = True
 
     def run(self, orders=None):
+        self.thread = threading.current_thread()
+        told = b""                              # orders, read past Python's own buffer: select sees nothing of what is in there
         while not self.gone:
             ready = select.select(([] if self.master is None else [self.master]) + ([orders] if orders else []), [], [], 0.02)[0]
             while self.todo:
@@ -496,10 +664,12 @@ class Radio:
                 except OSError:
                     time.sleep(0.05)
             if orders in ready:
-                line = orders.readline()
-                if not line:
+                got = os.read(orders.fileno(), 65536)
+                if not got:
                     return
-                self.order(line)
+                *lines, told = (told + got).split(b"\n")
+                for line in lines:
+                    self.order(line.decode())
             self.tick()
         if self.master is not None:
             os.close(self.master)

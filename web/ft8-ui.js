@@ -257,7 +257,7 @@
     $('ft8-mode').disabled = $('ft8-clock').disabled = !(on && control());
     $('ft8-band').disabled = !control();
     const send = canSend() && control();
-    $('ft8-station-set').disabled = !(send || (on && control() && !!(window.pmrApp && window.pmrApp.wholeDash())));
+    $('ft8-station-set').disabled = !send;
     ['ft8-enable'].concat([1, 2, 3, 4, 5, 6].map(i => 'ft8-now-' + i)).forEach(id => { $(id).disabled = !send; });
     draw();
   }
@@ -335,9 +335,7 @@
       if (views.connected) views.connected(s);
       session = s; ft8 = null; state = s.state || null; meters = null;
       $('ft8').hidden = !s.has(O.Cap.FT8);
-      const own = !!(window.pmrApp && window.pmrApp.wholeDash());   // inside Dashboard on the cable: of the Send box, the own call and grid
-      $('ft8-send').hidden = !s.has(O.Cap.FT8_TX) && !own; tx = null;
-      if (own) { const d = document.querySelector('#ft8-send > .m-set'); d.open = true; d.querySelector('summary').textContent = 'My call and grid'; }
+      $('ft8-send').hidden = !s.has(O.Cap.FT8_TX); tx = null;
       sayTx('Not sending. Set the station, then each send is one tap.');
       $('ft8-station').textContent = 'Station not read yet: saving it reads it back.';
       $('ft8-state').textContent = '';

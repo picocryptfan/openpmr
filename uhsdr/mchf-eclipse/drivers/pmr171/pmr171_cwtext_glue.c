@@ -27,7 +27,11 @@ uint8_t pmr171_cw_beacon_dot = PMR171_CW_BEACON_DOT_DEFAULT;
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_keyer_glue.h"
 #include "pmr171_crypt_clear.h"
+extern volatile uint32_t pmr171_txpr_trip_count;   /* pmr171_txprotect_glue.c: every trip, the TX timer's too */
 uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): split's TX VFO, XIT */
+
+int  Pmr171UiKeys_KeyLink(void);       /* pmr171_uikeys_glue.c */
+void Pmr171UiKeys_Note(const char *s);
 
 #define CT_TARGET   1u      /* TEXT_SEND's CW keyer */
 #define CT_WAIT_MS  1500u   /* no TX this long after asking: the TX check refused it, the queue goes */
@@ -47,7 +51,16 @@ static volatile uint8_t any_drop;   /* acall: TX dropped under a send, cleared b
 static volatile uint8_t ct_dropped;  /* the interrupt saw TX drop under a send */
 static volatile uint8_t ct_keyed;    /* the send keyed an element since it asked for TX */
 static uint8_t ct_asked;             /* the send asked for TX and hasn't let it go */
+/* TEXT_STATE's count of stops, the PTT's and the paddles' presses with it: up at every stop of typed CW, with none there too,
+ * since an app holds the words still to come. Two at once may count as one; the number moves all the same. */
+static volatile uint8_t ct_stops;
+static uint8_t ct_told;              /* the count as the last push gave it */
+static uint8_t ct_new;               /* text came since a push told of a stop: the next one goes at once */
+static uint8_t ct_lock;              /* TX lock at the last look */
+static uint32_t ct_trips;            /* the protection's trips at the last look */
+static uint8_t ct_count(void) { return (uint8_t)(ct_stops + Pmr171Ptt_Presses()); }
 static const char *bc_start(bool next);
+#define BC_LINK "CW beacon off: its app is gone"
 static int dt_send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len);
 static void dt_state_msg(uint8_t target, struct oproto_msg *a);
 static int dt_poll(uint32_t now, struct oproto_msg *a);
@@ -73,6 +86,8 @@ static void ct_init(void)
     struct cwt_cfg c;
     ct_cfg(&c);
     (void)cwt_init(&snd, &c);
+    ct_lock = Pmr171TxPolicy_LockOn() != 0;
+    ct_trips = pmr171_txpr_trip_count;
     ct_inited = 1;
 }
 
@@ -103,12 +118,13 @@ static void ct_end(bool drop, bool keyer)
 }
 static void ct_cancel(bool drop) { ct_end(drop, true); }
 
-void Pmr171CwText_Cancel(void) { ct_cancel(true); }
+void Pmr171CwText_Cancel(void) { ct_stops++; ct_cancel(true); }
 
 int  Pmr171CwText_Cat(void) { return ct_owner == PMR171_CWT_CAT && (ct_state != CT_IDLE || cwt_sending(&snd)); }
 /* cat-cwtext: a program's TX off, any context */
 void Pmr171CwText_CatStop(void)
 {
+    ct_stops++;
     if (Pmr171CwText_Cat())
         ct_cancel(true);
 }
@@ -185,6 +201,7 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
     if (ok) ct_owner = port;         /* with its text: a program's stop can come in the USB interrupt right behind it */
     __set_PRIMASK(primask);
     if (!ok) return OPE_BUSY;        /* all of it or nothing */
+    ct_new = 1;
     if (port != -1) ct_app = 1;
     else if (!was) ct_app = 0;
     if (flags & OPROTO_TS_NOW) ct_held = 0;
@@ -214,6 +231,8 @@ void Pmr171CwText_State(uint8_t target, struct oproto_msg *a)
     a->u.text_state.wpm = cw ? ct_wpm() : 0u;
     a->u.text_state.queued = n;
     a->u.text_state.room = cw ? (uint16_t)(CWT_QUEUE - n) : 0u;
+    a->u.text_state.has_stops = cw;
+    a->u.text_state.stops = cw ? ct_count() : 0u;
 }
 
 static int ct_poll(uint32_t now, struct oproto_msg *a);
@@ -244,8 +263,13 @@ static int ct_poll(uint32_t now, struct oproto_msg *a)
     if (!ct_inited) return -1;
     if (ct_dropped) {
         ct_dropped = 0;
+        ct_stops++;
         bc_on = 0;                   /* a protection or a take-back ends the beacon too */
     }
+    const uint8_t lock = Pmr171TxPolicy_LockOn() != 0;
+    if ((lock && !ct_lock) || ct_trips != pmr171_txpr_trip_count) ct_stops++;   /* between two words as well */
+    ct_lock = lock;
+    ct_trips = pmr171_txpr_trip_count;
     if (bc_on && !cwt_sending(&snd) && ct_state == CT_RUN) {
         if (ts.txrx_mode != TRX_MODE_TX)
             bc_on = 0;               /* TX dropped before the interrupt saw it: the stop rule below */
@@ -271,10 +295,13 @@ static int ct_poll(uint32_t now, struct oproto_msg *a)
             || (ct_state == CT_RUN && ts.txrx_mode != TRX_MODE_TX)
             || (ct_state == CT_WAIT && ts.txrx_mode != TRX_MODE_TX && (int32_t)(now - ct_wait_ms) >= (int32_t)CT_WAIT_MS);
         if (stop) {
+            if (bc_on && ct_owner >= 0 && !Pmr171Oproto_InControl(ct_owner)) Pmr171UiKeys_Note(BC_LINK);
             ct_cancel(!op);
+            ct_stops++;
             bc_on = 0;
             any_drop = 1;            /* A-CALL's run ends, a TX that never came included */
         } else if (ct_app && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) {   /* Crypt came on: held or going out */
+            ct_stops++;
             ct_end(true, !DigiModes_TxBufferHasData() && !CwGen_SenderBusy());   /* a keyer memory's text isn't ours */
         } else if (ct_state == CT_IDLE && !ct_held) {
             struct cwt_cfg c;
@@ -300,7 +327,12 @@ static int ct_poll(uint32_t now, struct oproto_msg *a)
     if (ct_asked && ct_state == CT_IDLE && !cwt_sending(&snd))
         ct_release(true);            /* the send ended */
     if (ct_owner < 0) return -1;
-    if (snd.count || ct_state != CT_IDLE) {
+    const uint8_t stops = ct_count();
+    if (stops != ct_told && (ct_new || (int32_t)(now - ct_push_ms) >= (int32_t)CT_PUSH_MS)) {
+        ct_told = stops;             /* at once; a hand that keys on after it, twice a second at most */
+        ct_new = 0;
+        ct_had = snd.count || ct_state != CT_IDLE;
+    } else if (snd.count || ct_state != CT_IDLE) {
         if ((int32_t)(now - ct_push_ms) < (int32_t)CT_PUSH_MS) return -1;
         ct_had = 1;
     } else if (ct_had) {
@@ -337,7 +369,8 @@ static const char *bc_start(bool next)
     for (const char *p = call; *p; p++) code |= cwt_code(*p) != 0;
     if (!code) return "NO CALL";
     strcat(call, " ");               /* a word gap between passes */
-    const int owner = next ? ct_owner : Pmr171Oproto_MenuPort();   /* over the link: that port's */
+    int owner = next ? ct_owner : Pmr171Oproto_MenuPort();   /* over the link: that port's, */
+    if (!next && owner < 0 && Pmr171UiKeys_KeyLink()) owner = Pmr171Oproto_KeyPort();   /* by a setting or, link-stops, by its KEY */
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();                 /* the queue and bc_on together: the EXTI's press sees both or neither */
     if (next && !bc_on) {
@@ -646,6 +679,20 @@ void Pmr171Ptt_LinkPress(void)
     Pmr171Ptt_Press();
     if (macro)
         CwGen_AbortSending();
+}
+/* link-stops: port's session or control ended: its beacon and its typed text end, though a new session is in control by the
+ * next poll. A TX the operator's PTT or key has now is theirs */
+void Pmr171CwText_LinkGone(int port)
+{
+    if (port < 0) return;
+    const bool op = Board_PttDahLinePressed() || Board_DitLinePressed();
+    if (ct_owner == port && ct_inited && (bc_on || ct_state != CT_IDLE || cwt_sending(&snd))) {
+        if (bc_on) Pmr171UiKeys_Note(BC_LINK);
+        bc_on = 0;
+        ct_stops++;
+        ct_cancel(!op);
+    }
+    if (dt_on && dt_owner == port) dt_cancel(!op);
 }
 int Pmr171CwText_Busy(void) { return cwt_sending(&snd) || ct_state != CT_IDLE || dt_on || dt_state != CT_IDLE || Pmr171Hell_Sending(); }
 int Pmr171CwText_InQueue(void) { return dt_on && dt_state != CT_IDLE; }

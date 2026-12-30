@@ -65,6 +65,6 @@ The most measured on one PMR-171 (board variant 2, power range 1) into a dummy l
 
 <!-- TX -->
 
-The radio's watt limit is 20 W unless you raise it, so it may hold these down ([protections](06-protections.md)). On 80 m the drive is capped. At low steps, some bands put out far less than the step suggests. <!-- TX -->
+The radio's watt limit is 20 W unless you raise it, so it may hold these down ([protections](06-protections.md)). At low steps, some bands put out far less than the step suggests. <!-- TX -->
 
 <!-- source: tools/watts/readings.txt (sets A, B, D, E), firmware/rfpath/rfp_tune.c, firmware/txprotect/txprotect.c, docs/reports/hf-tx-plan.md, Guohetec's manual V2.1, PMR-171 Datasheet v1.0 (1 August 2023) -->

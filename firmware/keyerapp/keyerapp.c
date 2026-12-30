@@ -91,6 +91,7 @@ const char *ka_why_text(unsigned why)
     case KEYER_WHY_CAP:      return "loop done";
     case KEYER_WHY_OTHER:    return "another TX";
     case KEYER_WHY_LIMIT:    return "the key-up's limit";
+    case KEYER_WHY_LINK:     return "stopped by the app";
     default:                 return "none";
     }
 }

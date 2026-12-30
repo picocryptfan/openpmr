@@ -17,6 +17,7 @@ _Bool Pmr171Hell_Sending(void);          /* also in pmr171_pttstop_glue.h, with 
 _Bool Pmr171Hell_Keyed(void);            /* the send asked TX and holds it */
 void Pmr171Hell_TxHz(uint16_t *from_hz, uint16_t *to_hz);
 void Pmr171Hell_PttStop(void);
+void Pmr171Hell_LinkGone(int port);
 uint8_t Pmr171Hell_TxAudio(void);        /* the audio interrupt: 0 off, 1 silence, 2 the samples */
 uint32_t Pmr171Hell_TxFill(float *out, uint32_t n);   /* the audio interrupt: 48 kHz samples, fewer at the end */
 #endif

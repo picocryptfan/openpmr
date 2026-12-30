@@ -69,8 +69,8 @@ ROWS = {0x1000 + 49, 0x1000 + 59, U.ITEM + 404, U.ITEM + 667} | {U.ITEM + r for 
 #       the decoder, the RF gain, the CW decoder, the Olivia pair
 TX_LOCK = U.ITEM + U.TX_ITEMS["tx_lock"]
 SAFE = {(TX_LOCK, 1), (U.ITEM + 506, 0), (U.ITEM + 544, 0), (U.ITEM + 548, 0)}
-STOPS = {T.PTT, T.FT8_SEND, T.JS8_SEND, 0xB1, 0xD7, 0xD8, 0xDA}   # first byte 0: off or stop (0xB1 SSTV_SEND, 0xD7 TUNER_CTL,
-#                                                                   0xD8 SCAN_CTL, 0xDA WSPR_CTL)
+STOPS = {T.PTT, T.FT8_SEND, T.JS8_SEND, 0xB1, 0xD7, 0xD8, 0xDA, 0xDD}   # first byte 0: off or stop (0xB1 SSTV_SEND, 0xD7
+#                                                             TUNER_CTL, 0xD8 SCAN_CTL, 0xDA WSPR_CTL, 0xDD SWEEP)
 
 
 def passes(t, p, data):

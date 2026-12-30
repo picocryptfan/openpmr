@@ -58,6 +58,7 @@ enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_
 enum { TX_AUDIO_MIC = 0, TX_AUDIO_DIG, TX_AUDIO_DIGIQ };
 struct stub_ts {
     uint8_t txrx_mode, dmod_mode;
+    uint8_t low_power_config, powering_down;   /* stock-gaps: Low voltage cutoff */
     uint8_t tune;
     bool ptt_req;
     uint8_t power_level, power_temp, tune_power_level;

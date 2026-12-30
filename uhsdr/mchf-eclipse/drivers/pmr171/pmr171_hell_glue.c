@@ -255,6 +255,10 @@ void Pmr171Hell_PttPress(void)
 /* text held (typed, its Send not asked) isn't a send: a press keys, and drops the text */
 _Bool Pmr171Hell_Sending(void) { return hv_on && (hv_state != HV_IDLE || !hv_held); }
 void Pmr171Hell_PttStop(void) { if (hv_on) hv_cancel(true); }
+void Pmr171Hell_LinkGone(int port)          /* link-stops: port's session or control ended */
+{
+    if (hv_on && port >= 0 && hv_owner == port) hv_cancel(!(Board_PttDahLinePressed() || Board_DitLinePressed()));
+}
 /* window-guard: one tone, where it goes out now */
 void Pmr171Hell_TxHz(uint16_t *from_hz, uint16_t *to_hz)
 {

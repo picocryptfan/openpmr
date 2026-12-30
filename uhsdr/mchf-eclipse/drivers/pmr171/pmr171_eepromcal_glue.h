@@ -50,6 +50,8 @@ int Pmr171EepromCal_Loaded(void);
 extern txsw_cal_t pmr171_txcal;
 extern volatile uint8_t pmr171_txcal_status;     /* eepromcal_status_t of the last load */
 void Pmr171EepromCal_LoadTx(void);
+/* once the stored settings are read, after LoadTx: a factory value the user changed (178, 379) becomes a correction on top */
+void Pmr171EepromCal_UserCalMove(void);
 /* hf-power: 1 and *pf (when not NULL) by the stock's HF power rule (eepromcal_hfp_factor) for this
  * board at hz and our level's mW (0: full); -1 on the PMR-171's HF path with the rule's inputs not
  * known (HF key-ups refused as not known); 0 not that path (another model, an unknown board,
@@ -59,7 +61,8 @@ extern uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS];
 /* The point (0-5) of drive slot slot (the band index 0-16) for this board's model, or NULL: a slot with
  * no row, a model not in pwrtab's table. */
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point);
-/* fix-318-3: 10 m's points from before #318 marked to be measured again (pwrtab_remeasure_mark), once, at the load */
+/* fix-318-3: 10 m's points from before #318, and 80 m's from under its drive limit, marked to be measured again
+ * (pwrtab_remeasure_mark), each once, at the load */
 extern uint16_t pmr171_pwrtab_mark;
 void Pmr171EepromCal_PwrTabMark(void);
 int  Pmr171EepromCal_PwrPointRemeasure(uint8_t slot, uint8_t point);   /* 1: marked, not used until saved again */
@@ -119,6 +122,14 @@ extern uint8_t pmr171_pwr_by;               /* EEPROM_PMR171_PWR_BY, "Power set 
 /* watts-screen: the TX power as the screens show it now: *dw the watts in use, *asked the figure a protection holds it
  * under, 0 none. WATTSET_SHOW_STEP: as a step (no watts known here, or a step set with "Power set by" on Steps) */
 wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked);
+/* full-power: what keeps the power on hz under what is set, now or, in receive, for the next key-up: an OPROTO_HELD_*, 0 nothing.
+ * *deg_c: the PA's degrees when it is the heat, else 0. HeldWord: it in a word or two ("hot 52C"), NULL for nothing.
+ * HeldStep: a step as that hold leaves it */
+uint8_t Pmr171EepromCal_HeldBy(uint32_t hz, int8_t *deg_c);
+const char *Pmr171EepromCal_HeldWord(char *out, size_t n);
+uint8_t Pmr171EepromCal_HeldStep(uint8_t step);
+/* full-power: a hold in watts, 0.1 W, as the step that gives no more on hz; 0 no watts known there */
+uint8_t Pmr171EepromCal_DwStep(uint32_t hz, uint16_t dw);
 /* watts-about: 1 when hz is inside a band the power table was measured on at this radio's power range (wattstab_measured),
  * 0 where the watts are worked out from another band or range, and the screens say "about". PwrRead: at the next key-up's frequency, split and XIT in it. No drive */
 int Pmr171EepromCal_WattsRead(uint32_t hz);
@@ -137,6 +148,7 @@ const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, int chip, 
 uint8_t Pmr171EepromCal_FreshW(uint16_t dw);    /* a new store starts at dw: the step beside it, 0 nothing set */
 /* tune-outside: step's power as a tune's carrier at hz by the radio's own power table, 0.1 W, in steps too; 0 no points */
 uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step);
+uint16_t Pmr171EepromCal_SweepDw(uint32_t hz, uint8_t step);   /* sweep-fix: the step's CW watts for the SWR sweep, 0.1 W; 0 not known or a stray-signal range */
 /* wspr-send-2: a beacon's own power, dw at most (0.1 W), whatever power is set. It stands beside the power set, which
  * nothing here changes or saves, so there is nothing to put back: SendEnd, a crash or a restart ends it.
  * SendGives: what a key-up at hz in the mode now gives, by the band's power table, else at the highest step read on a
@@ -150,7 +162,8 @@ int Pmr171EepromCal_SendCut(uint32_t hz, uint16_t dw, uint8_t cap);
 /* tune-watts: the carrier for an outside tuner at dw (0.1 W), as a power set in watts gives it in CW: never over the power
  * set, Watt protection or a protection's step. It stands beside the power set too: nothing here changes or saves that.
  * OutGives: what it would give at hz, 0 where no watts table serves it; *held: what keeps it lower (tuner.h's TUN_OUT_*).
- * OutStart: TUNE's key-ups are it from here to OutEnd (0: nothing started). OutEnd: in receive. Main loop only. */
+ * OutStart: TUNE's key-ups are it from here to OutEnd (0: nothing started); while keyed too, when RadioManagement_TuneMove
+ * puts it on the air (tune-out-two). OutEnd: in receive. Main loop only. */
 uint16_t Pmr171EepromCal_OutGives(uint32_t hz, uint16_t dw, uint8_t *held);
 int Pmr171EepromCal_OutStart(uint32_t hz, uint16_t dw);
 void Pmr171EepromCal_OutEnd(void);
@@ -219,6 +232,8 @@ uint8_t Pmr171EepromCal_CouplingFactor(uint32_t tx_hz);   /* stock-cpl: the mete
 int Pmr171EepromCal_CouplingHeld(uint32_t freq_hz);   /* tx-vu-2: 1 when the chip gave the frequency's coupling factor at start-up (none from 60 MHz) */
 int Pmr171EepromCal_BkCal(int32_t *c);  /* 0: the BK4819 calibration (id 546, 0.1 ppm) loaded, in range */
 int Pmr171EepromCal_FmPaLevel(uint8_t band); /* txc-fm-digi: the band's FM PA level 0-7 (ids 521-523, 532-544), -1 not held */
+int Pmr171EepromCal_IqTrim(void);       /* the unit's transmit I/Q trim (id 583), -127 to 128; 0 none, or not loaded */
+extern volatile uint8_t pmr171_iq_trim_on; /* 1: a trim is in use, never which */
 int Pmr171EepromCal_TxIf(uint32_t *hz); /* 0: the TX IF (ids 74, 73, Hz) loaded, 45-200 MHz (txif-import) */
 
 #endif

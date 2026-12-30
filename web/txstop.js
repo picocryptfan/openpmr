@@ -17,7 +17,7 @@
 (function (root) {
   'use strict';
   const NAMES = { ptt: 'PTT', ft8: 'FT8', ft4: 'FT4', js8: 'JS8', cw: 'CW', olivia: 'Olivia', hell: 'Hellschreiber', text: 'RTTY or PSK', nbems: 'NBEMS',
-    sstv: 'SSTV', wspr: 'WSPR beacons', tune: 'the tune', remote: 'keyed elsewhere', beacon: 'the beacon',
+    sstv: 'SSTV', wspr: 'WSPR beacons', sweep: 'the SWR sweep', tune: 'the tune', remote: 'keyed elsewhere', beacon: 'the beacon',
     vox: 'VOX', kiss: 'KISS TNC', rts: 'PTT by USB RTS', key: 'the key press' };
   const NO_STOP = new Set(['beacon', 'vox', 'kiss', 'rts', 'key']);   // settings and keys: never on by name, 'remote' stops what they key
   const names = ids => ids.map(i => (i === 'remote' ? 'the radio' : NAMES[i])).join(', ');
@@ -248,7 +248,7 @@
     return () => { const e = last; last = null; return !!e && (off || e.isConnected === false || !!e.disabled); };
   }
 
-  const api = { Hub, NAMES, NO_STOP, QUIET_MS, CONFIRM_MS, keys, spaceKeys, lostKey, LOST: 'The key you were on has gone, so Space did nothing. Press Space again to transmit.' };
+  const api = { Hub, NAMES, NO_STOP, QUIET_MS, CONFIRM_MS, keys, spaceKeys, lostKey, NO_SPACE: 'Space does not transmit inside Dashboard. Hold the key with a finger or the mouse.', LOST: 'The key you were on has gone, so Space did nothing. Press Space again to transmit.' };
   root.PmrTxStop = api;
   if (typeof window !== 'undefined' && !window.pmrTxStop) window.pmrTxStop = new Hub();
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

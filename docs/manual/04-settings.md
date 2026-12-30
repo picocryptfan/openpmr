@@ -82,6 +82,7 @@ Most rows here are amber. VOX, the TX compressor and the TX bass, treble and EQ 
 | 100 % means 20 W | off, on: a program's power percent as watts, 0.2 W each, or as steps | off |
 | Watt protection | 1-50 W, one limit for every band, always on; VHF and UHF stop at 6 W at most | 20 W |
 | PA temp limit | 40-70 °C | 70 |
+| PA throttle from | 40-65 °C, off | 50 |
 | Power meter scale | 50-5000 % | 100 |
 | 10 m and 6 m TX ([what it's for](05-transmitting.md#tx-range-and-region)) | off, on | off |
 | SWR trip | 2-10, never off | 3 |
@@ -95,7 +96,7 @@ Most rows here are amber. VOX, the TX compressor and the TX bass, treble and EQ 
 | SSB TX filter; AM TX filter | off, on | on |
 | TX mutes line out | off, on | off |
 
-The PA key's Power panel has the power, Watt protection, TX range and Tune power rows. The Transmit page also holds the power table: Power table band picks a band, Power table point (1 to 6) a point, Point step (0 to 25, empty: unused) and Point watts hold what an outside meter read at that step, and Save point keeps it. A point saved before narrow FM on 10 m changed is marked to be measured again, and the radio doesn't use it until you save it again. <!-- TX -->
+The PA key's Power panel has the power, Watt protection, TX range and Tune power rows. The Transmit page also holds the power table: Power table band picks a band, Power table point (1 to 6) a point, Point step (0 to 25, empty: unused) and Point watts hold what an outside meter read at that step, and Save point keeps it. A point saved before narrow FM on 10 m changed, or on 80 m while that band had a drive limit, is marked to be measured again, and the radio doesn't use it until you save it again. <!-- TX -->
 
 ### 4 Receive
 
@@ -106,11 +107,13 @@ The PA key's Power panel has the power, Watt protection, TX range and Tune power
 | AGC; AGC hang; AGC slope | very long, long, slow, medium, fast, off; off, on; 0-200 | slow; off; 70 |
 | AGC decay (very long, long, slow, medium, fast); AGC hang decay | 100-5000 ms in 10 | 4000, 2000, 500, 250, 50 ms; 500 ms |
 | AGC threshold | -20 to 120 dB | 5 dB |
+| NB; DSP mode | off, on; off, NR, auto notch, NR and auto notch, manual notch, TONE | off; off |
 | NB level; NB time | 0-15; 0-1000 ms in 10 | 0; 0 |
 | NR strength; NR type; LMS gain | 1-200 in 5; spectral, leaky LMS; 1-1000 | 160; spectral; 50 |
-| Notch width; notch speed | 10-600 Hz; 0-40 | 80 Hz; 10 |
+| Notch frequency; notch width; notch speed | 200-5000 Hz; 10-600 Hz; 0-40 | 800 Hz; 80 Hz; 10 |
 | SSB edges; CW edges | 0-1000 and 1000-5000 Hz; 0-1500 and 200-2000 Hz | 300 and 2700; 500 and 1000 |
 | Band pull; keep out-of-band frequency | off, on | off; factory |
+| Channel levels ([what it does](03-keys-and-screens.md#levels-saved-with-a-channel)) | off, on | off |
 | Receive filter model | 0-7, not set | the board's (6 on the PMR-171) |
 | SAM lock range; step response; PLL bandwidth; fade leveler | 50-8000 Hz in 10; 1-100; 15-1000 Hz in 5; off, on | 2500 Hz; 65; 250 Hz; on |
 | Dynamic tuning; smooth tuning | off, on | off; off |
@@ -121,11 +124,13 @@ Preamp B only keeps RF gain at 48 or less. Back on A, RF gain stays where B left
 
 | Setting | Values | Default |
 |---|---|---|
-| CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay | 5-48 wpm; iambic B, iambic A, straight, ultimatic; 50-150 %; 400-2000 Hz; 0 (off) to 15; off, on; 0-500 ms in 10 | 20 wpm; iambic B; 100 %; 750 Hz; 5; off; 80 ms |
+| CW: speed, keyer, weight, pitch, sidetone level, paddles reversed, TX-to-RX delay | 5-48 wpm; iambic B, iambic A, straight, ultimatic, bug; 50-150 %; 400-2000 Hz; 0 (off) to 15; off, on; 0-2000 ms in 40 | 20 wpm; iambic B; 100 %; 750 Hz; 5; off; 320 ms |
+| Squelch, not FM: quiets the speaker in SSB, CW, AM and the data modes | off, 1-20 (3 to 22 dB over the noise) | off |
 | CW: decoder, practice | off, on | on; off |
 | CW: decoder threshold; decoder block | 1000-50000 in 500; 8-128 | 32000; 88 |
 | CW: break-in | shown, not a choice: semi | semi |
 | FM: squelch, deviation, TX tone, RX tone, tone burst | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | 12; factory; off |
+| Tone burst length (the stock's L-Time) | 500-3000 ms in 10 ms | 1000 ms |
 | FT8 TX watchdog; FT8 station (call and grid, text) | 1-30 min; text | 6 min; none |
 | JS8 INFO text (what INFO sends from the JS8 screen) | text, 30 characters | the radio's model and OPENPMR |
 | All JS8 speeds (hear Normal, Fast, Turbo and Slow at once; sending stays on the speed you picked) | off, on | on |
@@ -156,8 +161,13 @@ Range (the band, two channels, the channel list), from and to (1-1000), what to 
 | GPS; grid from GPS | off, on | on; on |
 | APRS beacon, SSID, path, symbol; KISS TNC | off or 1-60 min; 0-15; none, WIDE1-1, WIDE1-1,WIDE2-1; car, house, walker, bicycle, truck, boat; off, on | off; 9; WIDE1-1; car; off |
 | GPS sets the clock | off, on | on |
+| GPS to computer | off, on | off |
 
 GPS, FT8, FT4, WSPR, JS8 and logs always keep UTC.
+
+The radio finds out by itself which GPS part it has, and there is nothing to set. It listens for the plain GPS receiver first. If nothing comes for 5 seconds, it looks for the other part the stock knows, a cellular module with a GPS receiver in it, and tries a few times before it stops looking. From that module OpenPMR takes position and time only. It needs no SIM card, and the radio never tells it to call, send a message or open a data connection, so the stock's APRS over the cell network is not in OpenPMR. The module has not been tried on a radio yet.
+
+GPS to computer is the stock's GPS_TRANS: with a GPS module in the radio, each sentence it sends (GGA, RMC and VTG, about once a second) goes on to the port that last sent the radio CAT commands: USB, RS-232 or Bluetooth, and USB before any has. A mapping or clock program can read it there. No sentence is sent within 2 seconds of a CAT command, so none comes between a program's request and its answer. A program that asks more often than that gets no sentences on that port. Nothing is sent while the OpenPMR app has the port, or with KISS TNC on (RS-232 still gets them). Not tried on a radio yet.
 
 ### 8 Links
 
@@ -171,11 +181,20 @@ A program using the FT-817 commands, with USB control, can change settings, but 
 
 ### 9 Radio
 
-Fan on at (30-70 °C, default 45) and Fan follows temp (on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or 1.5 to 8.0; 2.0 by default), Tuner accepts SWR (1.5 to 8.0), Hold TUNE (Radio's tuner, the default, or Outside tuner), Tuner search (stock stops at the first match; long goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, Tuner state (read only) and Clear tuner memory. Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below Low voltage at, 3.0 to 15.6 V). Until it is on, nothing here protects the battery. [Chapter 5](05-transmitting.md#the-radios-own-tuner) says how the tuner behaves. <!-- TX -->
+Fan on at (30-70 °C, default 45) and Fan follows temp (on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or 1.5 to 8.0; 2.0 by default), Tuner accepts SWR (1.5 to 8.0), Hold TUNE (Radio's tuner, the default, or Outside tuner), Outside tuner W (the most its carrier may use: 1, 2.5, 5 or 7 W; 7 by default), Tuner search (stock stops at the first match; long goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, Tuner state (read only) and Clear tuner memory. Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below Low voltage at, 3.0 to 15.6 V). Until it is on, nothing here protects the battery. [Chapter 5](05-transmitting.md#the-radios-own-tuner) says how the tuner behaves. <!-- TX -->
 
 ### 10 Crypt and hopping
 
-Crypt on, key slot (1-4), receive, own id (1-255), target id (0-255). Hop on, set, start and end, step, first and last channel, rate (1 to 50 a second), pattern, hold. The keys themselves are in the Keys app. Hop sets from memories are refused for now, and so is transmitting while hopping. <!-- TX -->
+Crypt on, key slot (1-4), receive, own id (1-255), target id (0-255). Hop on, set, start and end, step, first and last channel, rate (1 to 50 a second), pattern, hold. The keys themselves are in the Keys app. Transmitting while hopping is refused for now. <!-- TX -->
+
+To hop through your stored channels as the stock does: Hop set "stored channels", Hop first channel and Hop last channel, and Hop pattern "in order", which needs no key. The radio then goes from the first to the last and starts again, by the clock, so that radios with the same channels, rate and time are on the same one. With as many channels as hops a second (10 and 10), the first channel comes at each whole second, as on the stock. Pattern "keyed" works with stored channels too.
+
+- Only the channels' receive frequencies are used. The mode stays the one you are in.
+- All of them must be on one band, as the stock's manual advises: the filter relays never switch while hopping. Otherwise Hop stays off and says which channel it is ("channel 9 needs other filters"). An empty channel in the run is refused the same way.
+- It needs the time, from the GPS, the app or a sync burst. Until it has it, the radio waits on one channel: in order with no key, the first.
+- A channel changed while it hops counts from the next time Hop is turned on.
+
+Built and tested on a computer, not yet tried on a radio or with a stock radio.
 
 ### 11 System
 
@@ -193,6 +212,8 @@ A-CALL mode (CW, RTTY, PSK31 or Feld Hell; the radio must be in that mode), A-CA
 
 Broadcast FM (off at power-up; PTT or any TX turns it off first), FM station (87.5 to 108.0 MHz in 100 kHz, default 93.8), FM volume (0 to 15, default 6). This is the RADIO app's receiver.
 
+A program can work this receiver by the stock's CAT commands: 0x02 with 0 (or 0x03) opens it, 0x02 with 1 (or 0x04) seeks up, 0x02 with 2 seeks down, and 0x07 with 1 closes it. A seek is answered when it ends, with command 0x02 and the frequency in 10 kHz units (two bytes, high byte first). A seek that finds nothing goes back to the station it started from. Over Bluetooth, the radio asks you first, as for any command that changes something.
+
 <!-- source: docs/settings-app.md §1, docs/tester-guide.md, docs/public/release-notes-test11.md, README.md -->
 
 ## Coming from the stock SET menu
@@ -203,6 +224,7 @@ Broadcast FM (off at power-up; PTT or any TX turns it off first), FM station (87
 | BACKLIGHT; AUTO-SLEEP | Display › Brightness; Screen sleep |
 | KEY-VOLUME | Sound › Key beep |
 | OUT-BAND-EN | Nothing to switch on: the dial leaves the bands unless Receive › Band pull is on |
+| Factory Reset (on some versions; it resets nothing) | Receive › Channel levels |
 | TX-EN | Transmit › TX lock, which works the other way round (on stops transmit). <!-- TX --> |
 | VSWR-THRESHOLD | Transmit › SWR trip, 2 to 10, never off. <!-- TX --> |
 | VSWR-TUNER | Radio › Auto tune at SWR (when a tune starts) and Tuner accepts SWR (what counts as matched). <!-- TX --> |
@@ -211,8 +233,8 @@ Broadcast FM (off at power-up; PTT or any TX turns it off first), FM station (87
 | FAN-EN-TEMP, FAN-AUTO | Radio › Fan on at, Fan follows temp |
 | HOUR, MINUTE, SECOND | Position and time › Time, with Clock set by hand |
 | DBM_EN | Display › Signal in dBm |
-| EX_SQL (squelch in every mode) | None. Squelch is for FM |
-| GPS_TRANS (passes GPS data to the computer) | None |
+| EX_SQL (squelch in every mode) | Modes › Squelch, not FM |
+| GPS_TRANS (passes GPS data to the computer) | Position and time › GPS to computer |
 | FW-VERSION; ABOUT | The ABOUT tile |
 | ABOUT › CALLSIGN | Modes › FT8 station |
 
@@ -238,3 +260,22 @@ Some of UHSDR's and the stock's settings are left out on purpose. Each is listed
 | Settings backup and restore, FT817 clone, EEPROM reset | Test aids or EEPROM writers. Our firmware never writes the serial EEPROM. The app's backup file does the job. |
 
 <!-- source: development/hidden-settings.md, docs/settings-app.md §1, firmware/settings/settings.c, CHANGELOG.md, pull requests #48, #61, #135, #188 -->
+
+## Squelch outside FM
+
+Settings › Modes › **Squelch, not FM** quiets the speaker and the headphones until something stands out of the band's noise. It learns the noise by itself, so one setting does on a quiet band and a noisy one: start at 6, turn it down if weak stations are cut, up if noise opens it. After a change of band, mode or filter it listens for half a second first. It stays open for most of a second after the last word. When the noise gets louder it closes again within about three seconds; a steady carrier keeps it open. A signal that sounds like noise itself, as some wide data modes do, is taken for noise: turn the squelch off for those.
+
+Only the speaker and the headphones go quiet. The decoders, the app and the sound sent to a computer over USB hear everything. FM has a squelch of its own, **FM squelch**.
+
+**Squelch** on the RF and IF panel, the app's Squelch and a CAT program's squelch command set the one of the mode you are in, so FM keeps its own. While the squelch is shut, FM's or this one, the top line shows **SQL** in amber where the AGC word is. On a full line it is after the power, or where the filter's width is.
+
+## Your own corrections
+
+Settings › System has four, each on top of the values the factory measured for your radio. Those are never written, and **factory** (0) puts them back.
+
+- **RX frequency**, in tenths of a ppm. Tune a station whose frequency you know, a time signal for example, on the highest band you can hear one. Take the frequency shown at zero beat, less the true one, in Hz, and divide by the true one in MHz: that is the ppm. 15 MHz shown as 15.000030 is 30 / 15 = 2 ppm, so set 20.
+- **TX frequency**, the same for transmit, measured on another radio or a counter you trust: the frequency set less the one measured. It moves in steps of 10 Hz. Receive and transmit are made by different parts, so each has its own.
+- **Supply reading**, in steps of about 0.1 %. Set it until the voltage shown matches a good meter at the radio's power plug. The low voltage cut-off and the transmit protection go by the corrected reading, so it moves 3 % at most.
+- **S-meter correction**, in dB. S9 is -73 dBm on HF.
+
+Power and SWR have no correction here.

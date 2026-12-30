@@ -24,7 +24,7 @@ typedef float float32_t;
 enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_CW = 2 };
 enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE };
-enum { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_STRAIGHT, CW_KEYER_MODE_ULTIMATE };
+enum { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_STRAIGHT, CW_KEYER_MODE_ULTIMATE, CW_KEYER_MODE_BUG };
 enum { TX_DISABLE_RXMODE = 1, PSK_MOD_OFF, PSK_MOD_INACTIVE, PSK_MOD_PREAMBLE, PSK_MOD_ACTIVE, PSK_MOD_POSTAMBLE, CW, RTTY, BPSK };
 static struct {
     uint8_t txrx_mode, dmod_mode, cw_keyer_mode, cw_rx_delay, cw_keyer_speed, cw_keyer_weight, cw_paddle_reverse;
@@ -70,6 +70,7 @@ static bool Pmr171PttStop_Drops(void) { return false; }
 static bool Pmr171PttStop_ProgramWaits(void) { return false; }
 static bool Pmr171PttStop_Carrier(void) { return false; }
 static bool Pmr171PttStop_Press(void) { return false; }
+static bool Pmr171PttStop_PadWakes(void) { return false; }   /* its own test: test_pttstop_glue.c */
 static bool Pmr171PttStop_Taken(void) { return false; }
 static bool Pmr171Oproto_PttActive(void) { return false; }
 static bool Pmr171Bt_PttActive(void) { return false; }
@@ -215,10 +216,10 @@ static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode)
     if (mode == TRX_MODE_TX) { tx_up = blk; muted = (int)(MUTE_MS * 1.5); }
 }
 static bool always;                        /* the radio that is always in TX: no main loop */
+static unsigned loop_c;                    /* blocks to the main loop's next look: it comes every 15 */
 static void run(double ms)
 {
-    static unsigned c;
-    for (double t = 0; t < ms; t += 2.0 / 3.0) { block(); if (!always && ++c % 15u == 0) RadioManagement_HandlePttOnOff(); }
+    for (double t = 0; t < ms; t += 2.0 / 3.0) { block(); if (!always && ++loop_c % 15u == 0) RadioManagement_HandlePttOnOff(); }
 }
 
 /* ---- a text in perfect time: a straight key's line, or a paddle held to the middle of the last element of each run */
@@ -314,7 +315,7 @@ static void same(const char *txt, uint8_t keyer, int wpm, int delay, double phas
         if (k && air[k].over == air[k - 1].over) CHECK(air[k].a - air[k - 1].a == ref[k].a - ref[k - 1].a);
     }
     const double tail = (double)(tx_dn - last_c) * 2 / 3, lag = (double)((last_c - b0) - (ref[nref - 1].b - ref0)) * 2 / 3;
-    const double air_cw = (delay * 50 + 1) * 2.0 / 3.0, hand_cw = air_cw + (keyer == CW_KEYER_MODE_STRAIGHT ? 0 : ps.pause_time * 2.0 / 3.0) - lag;
+    const double air_cw = (delay * 60 + 1) * 2.0 / 3.0, hand_cw = air_cw + (keyer == CW_KEYER_MODE_STRAIGHT ? 0 : ps.pause_time * 2.0 / 3.0) - lag;
     const double end = lag < 250 ? fmax(hand_cw, 0) : fmax(hand_cw, air_cw);
     CHECK(tail >= end + U_ms - 2 && tail <= end + U_ms + 13);
     CHECK(keyer == CW_KEYER_MODE_STRAIGHT || strncmp(sent, ref_sent, strlen(txt)) == 0);   /* the decoded text too */
@@ -347,7 +348,7 @@ static void taps(void)     /* a lone tap goes out and TX ends by itself; one no 
         ready(k, 20, d);
         if (ms) lone_tap(1, ms, 1500); else { line(1, true); line(1, false); run(1500); }
         CHECK(keyups == 1 && nair == (ms > 0) && ts.txrx_mode == TRX_MODE_RX && !keep.on);
-        if (ms) CHECK((double)(tx_dn - last_c) * 2 / 3 < (d * 50 + 1) * 2.0 / 3.0 + (k == 2 ? 0 : 60) + 30);
+        if (ms) CHECK((double)(tx_dn - last_c) * 2 / 3 < (d * 60 + 1) * 2.0 / 3.0 + (k == 2 ? 0 : 60) + 30);
         run(3000);
         CHECK(keyups == 1);
     }
@@ -618,6 +619,7 @@ static void left_on(void)
     for (uint8_t k = 0; k < 4; k += 2) for (int ms = 5; ms < 175; ms += 5) for (int again = 0; again < 2; again++) {
         snprintf(what, sizeof what, "a stop from an interrupt %d ms into the key-up, %s%s", ms, kname[k], again ? ", pressed again in it" : "");
         ready(k, 20, 8);
+        loop_c = 0;   /* the look is 10 ms after the press, or TX is up at 152 ms and 155 is no longer in the key-up */
         stop_at = now() + ms; hook = stop_hook;
         if (again) { t0 = now(); E[nE++] = (edge_t){ 0, 1, 1 }; E[nE++] = (edge_t){ 3, 1, 0 }; E[nE++] = (edge_t){ ms + 2, 1, 1 }; E[nE++] = (edge_t){ ms + 62, 1, 0 }; run(2000); }
         else lone_tap(1, 60, 2000);
@@ -769,7 +771,7 @@ static void words(void)
     static const uint8_t W[] = { 13, 20, 30 };
     /* master's receive time at the default delay (review-373's run); its 30 ms for the paddle at 30 wpm is of a text a dah short:
      * the space is 280 ms there, the delay with the paddle's pause 298 */
-    static const int M[2][3] = { { 370, 130, 0 }, { 270, 30, 0 } };
+    static const int M[2][3] = { { 370 - 60, 130 - 60, 0 }, { 270 - 60, 30, 0 } };   /* cw-tail: 40 ms a step for 33, 53 ms less at 8, counted in the main loop's 10 */
     for (int p = 0; p < 2; p++) for (int w = 0; w < 3; w++) {
         snprintf(what, sizeof what, "receive before the last word of TT T, %s, %d wpm", p ? "paddle" : "straight", W[w]);
         const double r = rx_between(p ? CW_KEYER_MODE_IAM_B : CW_KEYER_MODE_STRAIGHT, W[w], 8);
@@ -792,6 +794,158 @@ static void words(void)
         E[nE++] = (edge_t){ 0, 1, 1 }; E[nE++] = (edge_t){ 60, 1, 0 }; E[nE++] = (edge_t){ 60 + gap, 1, 1 }; E[nE++] = (edge_t){ 120 + gap, 1, 0 };
         run(gap + 2200);
         CHECK(nair == 2 && (double)(air[1].a - air[0].b) * 2 / 3 > 420);
+    }
+}
+/* a stop, and a paddle pressed for 30 ms as the switch to receive begins */
+static int again_l;
+static double again_up;
+static void again_hook(void)
+{
+    stop_hook();
+    if (unkey && again_up == 0) { again_up = now() + 30; line(again_l, true); }
+    if (again_up > 0 && now() >= again_up) { again_up = -1; line(again_l, false); }
+}
+/* cw-tail: a paddle touched inside the gap after an element. n: the elements of paddle l first, 5 of them well past the key-up */
+static const uint8_t PK[] = { CW_KEYER_MODE_IAM_B, CW_KEYER_MODE_IAM_A, CW_KEYER_MODE_ULTIMATE };
+static double el_ms(int l, int wpm) { return (l == 2 ? 1 : 3) * 1200.0 / wpm + 6; }     /* its edges make an element 6 ms longer, the gap shorter */
+static double gap_at(int l, int wpm, int n) { return (n - 1) * (el_ms(l, wpm) + 1200.0 / wpm - 6) + el_ms(l, wpm); }
+static void hold(int l, double from, double to) { E[nE++] = (edge_t){ from, (uint8_t)l, 1 }; E[nE++] = (edge_t){ to, (uint8_t)l, 0 }; }
+static void by_time(void)
+{
+    for (int i = 1; i < nE; i++) for (int j = i; j && E[j].t < E[j - 1].t; j--) { const edge_t e = E[j]; E[j] = E[j - 1]; E[j - 1] = e; }
+}
+/* n elements of paddle l, then more of the other and this in turn (last_wins: of the other), evenly spaced; TX ends the CW delay after, and that is all */
+static bool last_wins;
+static void keyed(int l, int wpm, int n, int more)
+{
+    by_time(); t0 = now(); run(5000);
+    CHECK(nair == n + more && keyups == 1 && ts.txrx_mode == TRX_MODE_RX && !keep.on);
+    for (int i = 0; i < nair && i < n + more; i++) {
+        const int p = i < n || ((i - n) % 2 && !last_wins) ? l : 3 - l;
+        CHECK(fabs((double)(air[i].b - air[i].a) * 2 / 3 - el_ms(p, wpm)) < 4);
+        if (i) CHECK(fabs((double)(air[i].a - air[i - 1].b) * 2 / 3 - (1200.0 / wpm - 6)) < 4);
+    }
+    /* 40 ms a step after the hand's last gap; the air is behind the hand by the key-up and the main loop's look */
+    CHECK(fabs((double)(tx_dn - last_c) * 2 / 3 - (8 * 40 + 1200.0 / wpm - 6 - S_ms - MUTE_MS - 6 + U_ms)) < 14 && ps.port_state == 0 && ps.cw_state == CW_IDLE);
+    later(1);
+}
+/* The bug: dits by the keyer, a dah as long as its paddle is down. want: each element's length in ms, its edges in it; gap:
+ * the gap after it, 0 a dit's, -1 not looked at */
+typedef struct { double ms, gap; } want_t;
+static void bug_sent(const want_t *w, int n, int wpm, const char *txt)
+{
+    by_time(); t0 = now(); run((nE ? E[nE - 1].t : 0) + 3000);
+    CHECK(nair == n && keyups == 1 && ts.txrx_mode == TRX_MODE_RX && !keep.on && ps.cw_state == CW_IDLE && ps.hand[0].n == 0 && ps.port_state == 0);
+    for (int i = 0; i < n && i < nair; i++) {
+        CHECK(fabs((double)(air[i].b - air[i].a) * 2 / 3 - w[i].ms) < 4);
+        if (i && w[i - 1].gap >= 0) CHECK(fabs((double)(air[i].a - air[i - 1].b) * 2 / 3 - (w[i - 1].gap > 0 ? w[i - 1].gap : 1200.0 / wpm - 6)) < 4);
+    }
+    CHECK(txt == NULL || strcmp(sent, txt) == 0);
+}
+static void bug(void)
+{
+    static const uint8_t W[] = { 12, 20, 30 };
+    for (int w = 0; w < 3; w++) for (int rev = 0; rev < 2; rev++) {
+        const int wpm = W[w];
+        const double u = 1200.0 / wpm, dit = u + 6;
+        const int I = rev ? 1 : 2, A = rev ? 2 : 1;   /* the dit's line and the dah's */
+#define BUG(...) snprintf(what, sizeof what, __VA_ARGS__), ready(CW_KEYER_MODE_BUG, wpm, 8), ts.cw_paddle_reverse = (uint8_t)rev
+        static const double H[] = { 15, 40, 100, 180, 333, 700, 2500 };
+        for (int h = 0; h < 7; h++) {
+            BUG("bug: a dah held %.0f ms, %d wpm", H[h], wpm);
+            hold(A, 0, H[h]);
+            bug_sent((want_t[]){ { H[h] + 6, -1 } }, 1, wpm, H[h] < 2 * dit ? "E " : "T ");
+        }
+        BUG("bug: dits held, %d wpm", wpm);
+        hold(I, 0, 3.5 * 2 * u);
+        bug_sent((want_t[]){ { dit, 0 }, { dit, 0 }, { dit, 0 }, { dit, 0 } }, 4, wpm, "H ");
+        /* a dah pressed anywhere in the second dit or its gap, the dit's paddle let go or not: whole, after the gap */
+        for (double at = 2 * u + 4; at < 4 * u - 8; at += u / 3) for (int on = 0; on < 2; on++) for (int h = 0; h < 3; h++) {
+            const double len = (double[]){ 0.6, 3, 7 }[h] * u;
+            BUG("bug: a dah of %.0f ms at %.0f ms, over a dit, %d wpm, dits %s", len, at, wpm, on ? "still held" : "let go");
+            hold(I, 0, on && at + len > 4 * u + 20 ? at + len - 10 : 2 * u + 2); hold(A, at, at + len);
+            bug_sent((want_t[]){ { dit, 0 }, { dit, 0 }, { len + 6, -1 } }, 3, wpm, NULL);
+        }
+        BUG("bug: a dah over a dit, then a dit tapped before the air has sent the dah, %d wpm", wpm);
+        hold(I, 0, u / 2); hold(A, 0.3 * u, 2.8 * u); hold(I, 3.4 * u, 3.7 * u);   /* the dah goes out from 2 u to 4.5 u */
+        bug_sent((want_t[]){ { dit, 0 }, { 2.5 * u + 6, 0 }, { dit, -1 } }, 3, wpm, "R ");
+        BUG("bug: two dahs, the second pressed before the air has sent the first, %d wpm", wpm);
+        hold(I, 0, u / 2); hold(A, 0.3 * u, 3.3 * u); hold(A, 4.3 * u, 7.3 * u);
+        bug_sent((want_t[]){ { dit, 0 }, { 3 * u + 6, 0 }, { 3 * u + 6, -1 } }, 3, wpm, "W ");
+        BUG("bug: dahs, a hand's gap of 1.7 dits inside a letter, of 3 between two, %d wpm", wpm);
+        hold(A, 0, 3 * u); hold(A, 4.7 * u, 8 * u); hold(A, 11 * u, 13.8 * u);
+        bug_sent((want_t[]){ { 3 * u + 6, 1.7 * u - 6 }, { 3.3 * u + 6, 3 * u - 6 }, { 2.8 * u + 6, -1 } }, 3, wpm, "MT ");
+        BUG("bug: a contact that bounces, %d wpm", wpm);
+        for (int k = 0; k < 3; k++) { hold(A, 1.5 * k, 1.5 * k + 0.8); hold(A, 200 + 1.5 * k, 200 + 1.5 * k + 0.8); }
+        hold(A, 4.5, 199.5);
+        bug_sent((want_t[]){ { 206, -1 } }, 1, wpm, NULL);
+        for (int d = 200; d < 900; d += 93) {
+            BUG("bug: a stop %d ms into a held dah, %d wpm", d, wpm);
+            hold(A, 0, 1500); t0 = now(); stop_at = t0 + d; hook = stop_hook; run(3000); hook = NULL; stop_at = 1e18;
+            CHECK(nair <= 1 && !stuck() && !keep.on && ps.hand[0].n == 0);
+            later(1);
+        }
+        /* someone else's stop in a dah's closing edge, the paddle up already, and a dit that asks for TX before receive is back */
+        for (int d = 0; d < 40; d++) for (int g = 1; g < 24; g += 4) {
+            BUG("bug: a stop %d ms after a dah of 400, a dit %d ms after that, %d wpm", d, g, wpm);
+            hold(A, 0, 400); hold(I, 400 + d + g, 412 + d + g); t0 = now(); stop_at = t0 + 400 + d; hook = stop_hook; run(3000); hook = NULL; stop_at = 1e18;
+            CHECK(!stuck() && ps.cw_state == CW_IDLE);
+        }
+    }
+}
+static void gaps(void)
+{
+    static const uint8_t W[] = { 12, 20, 30 };
+    for (int k = 0; k < 3; k++) for (int w = 0; w < 3; w++) for (int l = 1; l <= 2; l++) for (int n = 1; n <= 5; n += 4) for (int rev = 0; rev < 2; rev++) {
+        const int wpm = W[w];
+        const uint8_t a = (uint8_t)(rev ? 3 - l : l), o = (uint8_t)(3 - a);   /* the lines, the paddles reversed or not */
+        const double g = gap_at(l, wpm, n), gap = 1200.0 / wpm - 6, mid = g - el_ms(l, wpm) / 2;
+#define ROW(...) snprintf(what, sizeof what, __VA_ARGS__), ready(PK[k], wpm, 8), ts.cw_paddle_reverse = (uint8_t)rev
+        for (double at = 2; at + 5 < gap; at += gap / 6) for (double len = 2; at + len + 2 < gap; len += gap / 4) {
+            ROW("a tap of %.0f ms %.0f ms into the gap after %d of paddle %d, %s, %d wpm", len, at, n, l, kname[PK[k]], wpm);
+            hold(a, 0, mid); hold(o, g + at, g + at + len); keyed(l, wpm, n, 1);
+        }
+        for (double at = 2; at + 3 < gap; at += gap / 6) {
+            ROW("one paddle let go %.0f ms into the gap after %d of paddle %d, %s, %d wpm", at, n, l, kname[PK[k]], wpm);
+            hold(a, 0, g + at); keyed(l, wpm, n, 0);
+            ROW("a squeeze let go %.0f ms into the gap after %d of paddle %d, %s, %d wpm", at, n, l, kname[PK[k]], wpm);
+            hold(a, 0, g + at); hold(o, mid, g + at); keyed(l, wpm, n, k < 2);   /* iambic: one more, A too; ultimatic: none */
+        }
+        ROW("a squeeze let go in the last of %d of paddle %d, %s, %d wpm", n, l, kname[PK[k]], wpm);
+        hold(a, 0, mid + 10); hold(o, mid, mid + 10); keyed(l, wpm, n, k == 0);   /* what B is for */
+        ROW("a squeeze held on for 3 more after %d of paddle %d, %s, %d wpm", n, l, kname[PK[k]], wpm);
+        last_wins = k == 2;                                                        /* iambic: in turn */
+        const double E1 = el_ms(3 - l, wpm), E2 = last_wins ? E1 : el_ms(l, wpm), up = g + gap + E1 + gap + E2 + gap + 10;
+        hold(a, 0, up); hold(o, mid, up); keyed(l, wpm, n, k == 0 ? 4 : 3);        /* let go in the 3rd: B sends one more */
+        last_wins = false;
+        for (int d = 1; d < 60; d += 7) {
+            ROW("a stop %d ms after a tap in the gap after %d of paddle %d, %s, %d wpm", d, n, l, kname[PK[k]], wpm);
+            hold(a, 0, mid); hold(o, g + 3, g + 9); by_time();
+            t0 = now(); stop_at = t0 + g + 9 + d; hook = stop_hook; run(2000); hook = NULL; stop_at = 1e18;
+            CHECK(nair <= n + 1 && !stuck() && !keep.on);
+            later(1);
+            if (g + 9 + d < S_ms + MUTE_MS + 30) continue;   /* TX is up for it */
+            ROW("a stop %d ms after a tap in the gap after %d of paddle %d, %s, %d wpm, pressed again as TX goes off", d, n, l, kname[PK[k]], wpm);
+            hold(a, 0, mid); hold(o, g + 3, g + 9); by_time();
+            again_l = a; again_up = 0;
+            t0 = now(); stop_at = t0 + g + 9 + d; hook = again_hook; run(2500); hook = NULL; stop_at = 1e18;
+            /* the tap was keyed before the stop: the next over has the new press's own element or, that over before the hand's gap is, none */
+            CHECK(again_up == -1 && keyups == 2 && !stuck() && !keep.on && (nair < 2 || air[nair - 2].over == 1));
+            CHECK(nair == 0 || air[nair - 1].over == 1 || fabs((double)(air[nair - 1].b - air[nair - 1].a) * 2 / 3 - el_ms(l, wpm)) < 4);
+        }
+    }
+    /* the letters and the space between words, from a hand that taps in the gaps and one that doesn't */
+    for (int k = 0; k < 3; k++) for (int w = 0; w < 3; w++) for (int tap_ = 0; tap_ < 2; tap_++) {
+        const int wpm = W[w], rev = 0; const double u = 1200.0 / wpm;
+        ROW("A N, %s, %d wpm, %s", kname[PK[k]], wpm, tap_ ? "tapped in the gaps" : "in time");
+        const double b = 12.5 * u;   /* A is 5 units, the space 7.5: the keyer writes it at 7 */
+        hold(2, 0, u / 2); hold(1, tap_ ? u + 10 : 2 * u, tap_ ? u + 20 : 3 * u);
+        hold(1, b, b + u); hold(2, b + (tap_ ? 3 * u + 10 : 4 * u), b + (tap_ ? 3 * u + 20 : 4.5 * u));
+        t0 = now(); run(b + 25 * u + 3000);
+        CHECK(nair == 4 && strcmp(sent, "A N ") == 0);
+        ROW("TEST TEST EE, %s, %d wpm", kname[PK[k]], wpm);
+        t0 = now(); run(script("TEST TEST EE", u, true) + 20 * u + 3000);
+        CHECK(strcmp(sent, "TEST TEST EE ") == 0);
     }
 }
 static int report(void)
@@ -846,6 +1000,8 @@ int main(int c, char **v)
     stop_after_a_save();
     while_it_waits();
     words();
+    gaps();
+    bug();
     printf("cw keep: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

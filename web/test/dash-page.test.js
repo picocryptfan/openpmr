@@ -115,36 +115,32 @@ test('on the cable the page is no far end, a stop reaches everything, and a radi
   }
 });
 
-test('a change held back by something left on says what it is and what turns it off', async () => {
-  const { door, con } = made({ whole: true }), s = new Session(new PageTransport(door, doc())), left = [];
-  s.on('left', l => left.push(l));
+test('a press says nothing but its PTT on, and a page that stood still sends no late repeat', async () => {
+  const { door, con } = made({ whole: true }), s = new Session(new PageTransport(door, doc())), got = [], heard = con.heard;
   await s.open();
-  const heard = con.heard;
-  let detail = 0xE8;
   con.heard = m => {
-    if (typeof m !== 'string') return heard.call(con, m);
-    for (const f of new O.Decoder().feed(Uint8Array.from(Buffer.from(m, 'base64')), 0)) if (f.type === T.SET_VALUE) con.frame(T.ERROR, f.seq, { code: O.Err.BUSY, about_type: f.type, about_seq: f.seq, detail });
+    if (m && typeof m === 'object' && !m.open && !('shown' in m) && !('got' in m)) got.push(m);
+    if (typeof m === 'string') for (const f of new O.Decoder().feed(Uint8Array.from(Buffer.from(m, 'base64')), 0)) if (f.type === T.PTT) got.push(f.payload[0]);
+    return heard.call(con, m);
   };
-  const rows = [4127, 16928, 16932, 16890, 16793];   // hub.rs STARTS_TX, in its order
-  for (detail = 0xE8; detail <= 0xEC; detail++) await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), /on and may transmit by itself, so nothing was changed/);
-  assert.deepEqual(left.map(l => [l.item, l.key]), rows.map(r => [r, 'Turn it off']));
-  detail = 0xE5;
-  await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), e => e.held === true && /sending/.test(e.message));   // held: a restore stops at it
-  assert.equal(left[5].stop, true);
-  detail = 0xE4;
-  await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), /Not known yet/);
-  assert.equal(left[6].key, undefined);
-  detail = 0xEB;   // the page's clock goes by itself every 30 s: its refusal is nobody's change, so no line
-  const n = left.length;
-  con.frame(T.ERROR, 9, { code: O.Err.BUSY, about_type: T.TIME_SET, about_seq: 9, detail });
-  assert.equal(left.length, n);
-  detail = 0;   // the radio's own "busy" is no such thing
-  await assert.rejects(s.request(T.SET_VALUE, { item: 1, value: 1 }, [T.SETTING]), e => !e.held && /The radio refused/.test(e.message));
-  assert.equal(left.length, 7);
+  s.has = () => true;
+  let now = Math.ceil(s.now());   // whole: 250 ms on is 250
+  s.now = () => now;
+  assert.equal(s.pttOn(), true);
+  assert.equal(s.pttOn(), false);
+  now += 250; s.pttTick();
+  await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(got, [1, 1]);
+  now += 2000; s.pttTick(); s.pttTick(); now += 250; s.pttTick();
+  await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual([got.slice(2), s.keep.held], [[0], false]);
+  s.pttOn();
+  await new Promise(r => setTimeout(r, 5));
+  assert.deepEqual(got.slice(3), [1]);
   await s.close();
 });
 
-test('what a page on the cable shows: all but what sends, the update, keys, spots and the connection', () => {
+test('what a page on the cable shows: all but the encryption keys and the connection, and the update while it can be written', () => {
   const had = global.radioPage;
   global.radioPage = { send() {} };
   try {
@@ -156,9 +152,31 @@ test('what a page on the cable shows: all but what sends, the update, keys, spot
     N.onDash(() => told++);
     N.dash(true); N.dash(true);
     assert.equal(told, 1);
-    assert.deepEqual(gone(), ['digital/wspr', 'operate/spots', 'radio/connection', 'radio/keys', 'radio/update']);
+    assert.deepEqual(gone(), ['radio/connection', 'radio/keys', 'radio/update']);
     assert.ok(bar().includes('settings/radio') && bar().includes('digital/pictures'));
+    N.writer(true); N.writer(true);
+    assert.equal(told, 2);
+    assert.deepEqual(gone(), ['radio/connection', 'radio/keys']);
+    N.writer(undefined, true); N.writer(false);
+    assert.ok(!N.away('radio/update'), 'during the update nothing else can be written, and its page stays');
+    assert.equal(told, 2);
+    N.writer(undefined, false);
+    assert.ok(N.away('radio/update'));
+    assert.equal(told, 3);
     N.dash(false);
     assert.equal(gone().length, 11);
+    N.writer(true);
+    assert.ok(!N.away('radio/update'), 'no session: the radio waits in its own writer');
+    N.writer(false);
   } finally { global.radioPage = had; }
+});
+
+test("the words of `by` that Dashboard's two nets hang on stay as they are, in the connector and in design.md", () => {
+  const fs = require('node:fs'), path = require('node:path'), read = f => fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8');
+  const said = read('app/connector/src/main.rs').match(/s\["by"\] = if ([^{]*)\{ "([^"]*)" \} else if self\.set\.home \{ "([^"]*)" \} else \{ "([^"]*)" \}/);
+  assert.ok(said);
+  assert.deepEqual(said.slice(2), ['this screen', 'the radio at home', 'the radio itself']);
+  assert.match(said[1], /self\.key\.is_some\(\).*self\.page_runs\(\)/, 'Dashboard\u2019s own key and the page\u2019s sends are both by this screen');
+  const words = read('tools/radio-connector/design.md').match(/The words of `by` are part of this.*/)[0];
+  for (const w of [...said.slice(2), 'this device', 'Dashboard']) assert.ok(words.includes('`' + w + '`'), w);
 });

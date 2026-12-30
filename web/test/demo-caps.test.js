@@ -45,15 +45,16 @@ test('a key set, a list, Crypt on and off, a clear: the Keys page works on the d
   assert.ok(!JSON.stringify(r.keySlots).includes('7,7,7'), 'the master is not kept');
   send(T.KEY_LIST, {});
   assert.equal(take(T.KEY_LIST).length, 2);
-  // Crypt key 3, Crypt on: CRYPT_STATE carries the slot and its id
-  send(T.SET_VALUE, { item: 141, value: 3 }); send(T.SET_VALUE, { item: 140, value: 1 });
+  const CRYPT = 0x4000 + 619, SLOT = 0x4000 + 620, HOP = 0x4000 + 624;   // the radio's rows
+  // Key slot 3, Crypt on: CRYPT_STATE carries the slot and its id
+  send(T.SET_VALUE, { item: SLOT, value: 3 }); send(T.SET_VALUE, { item: CRYPT, value: 1 });
   let c = take(T.CRYPT_STATE).pop();
   assert.deepEqual([c.on, c.slot, c.id], [1, 2, id]);
-  send(T.SET_VALUE, { item: 140, value: 0 });
+  send(T.SET_VALUE, { item: CRYPT, value: 0 });
   assert.equal(take(T.CRYPT_STATE).pop().on, 0);
-  send(T.SET_VALUE, { item: 142, value: 1 });
+  send(T.SET_VALUE, { item: HOP, value: 1 });
   const h = take(T.HOP_STATE).pop();
-  assert.deepEqual([h.on, h.rate, h.synced], [1, 10, 1]);
+  assert.deepEqual([h.on, h.rate, h.synced], [1, 5, 1]);
   send(T.KEY_CLEAR, { slot: 2 });
   assert.equal(K.keyListParse(take(T.KEY_LIST).pop().raw)[2].present, false);
   send(T.KEY_CLEAR, { slot: 9 });

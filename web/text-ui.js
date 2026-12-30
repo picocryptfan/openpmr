@@ -65,7 +65,7 @@
     } else {
       const v = Number($('dec-mode').value), n = kids($('dec-list')).filter(e => e.getAttribute && mode.types.includes(e.getAttribute('data-type'))).length;
       out.push("The radio's decoder: " + (selected('dec-mode') || '-'), n + (n === 1 ? ' record' : ' records'));
-      if (!mode.dec.includes(v)) out.push('set Decoder to ' + (mode.id === 'dsc' ? 'DSC HF or DSC VHF' : mode.name) + ' to receive it');
+      if (!mode.dec.includes(v)) out.push('set Decoder to ' + mode.name + ' to receive it');
     }
     if (mode.pane !== 'nbems') out.push(NOT_SENT);
     return out.join(' · ') + '.';

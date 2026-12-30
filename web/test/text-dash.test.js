@@ -93,12 +93,12 @@ test('the decoder state line: what each mode reports, what the radio does not se
   const p = await start();
   assert.match(p.$('txt-state').textContent, /^RTTY from the radio's decoder · send queue empty · speed, SNR, AFC and squelch: not sent by the radio yet\.$/);
   await click(p, 'NavTex');
-  assert.equal(p.$('dec').hidden, false, 'the demo has the DECODER setting');
+  assert.equal(p.$('dec').hidden, false, 'the mode picks the decoder');
   assert.match(p.$('txt-state').textContent, /The radio's decoder: .* · 0 records · set Decoder to NavTex to receive it · speed, SNR, AFC and squelch: not sent/);
   await pick(p, '1');
   assert.doesNotMatch(p.$('txt-state').textContent, /set Decoder/, 'NavTex on: nothing to pick');
   await click(p, 'DSC');
-  assert.match(p.$('txt-state').textContent, /set Decoder to DSC HF or DSC VHF/);
+  assert.match(p.$('txt-state').textContent, /set Decoder to DSC to receive it/);
   p.window.pmrViews.closed(); await settle();
   assert.equal(p.$('txt-state').textContent, 'DSC: not connected.');
 });

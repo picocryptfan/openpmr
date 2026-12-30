@@ -3,7 +3,8 @@
  * osc_si5351a.c (docs/reports/kept-parts.md, row H5), with the same register writes, after
  * 2, 9 and 15, which that driver never wrote, and with both PLLs reset (rx-lines).
  *
- * On this radio the Si5351 is not the LO and is never retuned: at start-up it gets the
+ * On this radio the Si5351 is not the LO and is never retuned: at start-up, at each unkey and,
+ * in part, before each receive tune (Pmr171Osc_RxAgain), as the stock, it gets the
  * stock's receive state, CLK0 26 MHz and CLK1 22 MHz from PLL B, CLK2 powered down
  * (docs/hardware-reference.md, Si5351; the plan is firmware/si5351). A frequency change
  * or a PPM change through the interface writes nothing, and the tuning limits are the
@@ -11,6 +12,7 @@
  * old driver. */
 #include "pmr171_osc_glue.h"
 #include "pmr171_expander_glue.h" /* the Si5351 sits on the PH7/PH8 soft bus */
+#include "pmr171_pll_glue.h"
 #include "pmr171_tune_glue.h"
 #include "si5351_plan.h"
 
@@ -90,4 +92,22 @@ void Pmr171Osc_Init(void)
         }
     }
     osc = pmr171_osc_present ? &osc_pmr171 : NULL;
+}
+
+void Pmr171Osc_RxAgain(void)
+{
+    si5351_plan_t plan;
+    if (!pmr171_osc_present || si5351_rx_again_plan(PMR171_SI5351_XTAL_HZ, &plan) != 0)
+    {
+        return;
+    }
+    for (uint8_t i = 0; i < plan.n; i++)
+    {
+        /* no answer: again, 3 tries in all. The BK4819's 26 MHz comes from here, so the next key-up's carrier rests on it */
+        for (unsigned t = 0; t < 3u && Pmr171Si5351_Write(plan.w[i].reg, plan.w[i].val, plan.w[i].len) != 0; t++) { }
+        if (i == 0)
+        {
+            Pmr171Pll_DelayUs(SI5351_AGAIN_WAIT_US);
+        }
+    }
 }

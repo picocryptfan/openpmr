@@ -75,7 +75,7 @@ SWD_RUN = os.path.join(TOOLS, "swd", "run.py")
 CAT_SYNC = b"\xA5" * 4
 TX_STATE = 0x34                  # OP_TX_STATE: pushed at 5 Hz while keyed to a link that takes METERS
 SET_DESC = 0x87
-DIAG_GET, PEEK, SCREEN_GET = 0xD0, 0xD3, 0xD5   # firmware/oproto/oproto.h; the last two answer in a development image only
+DIAG_GET, PEEK, SCREEN_GET, RELAY_TRY = 0xD0, 0xD3, 0xD5, 0xDE   # firmware/oproto/oproto.h; the last three answer in a development image only
 HAM_HZ = rx.HAM_HZ
 LINK_TO_CAT = dict(rx.CAT_MODES)                     # link STATE mode -> CAT mode (firmware/cat/cat_proto.h)
 CAT_TO_LINK = {c: s for s, c in LINK_TO_CAT.items()}
@@ -243,6 +243,8 @@ def link_guard(data: bytes, tx: bool, spare=frozenset(), text=b"") -> int:
         return mtype                         # reads only: tools/swd/usbpeek.py (run.py --usb)
     if mtype == SCREEN_GET and len(p) == 8:
         return mtype                         # and tools/swd/usbscreen.py
+    if mtype == RELAY_TRY and len(p) == 12:
+        return mtype                         # a development image only, and no key-up goes while it holds
     if mtype == T.CONTROL and len(p) == 1 and p[0] <= 1:
         return mtype
     if mtype == T.SUBSCRIBE and p and p[0] in (Stream.STATE, Stream.METERS, Stream.SPECTRUM):
@@ -4913,7 +4915,7 @@ K1_MIN_LEFT_S = 0.5    # K1 skips the meter read when less than this is left of 
 K4_BREAKIN_S = 0.4     # K4's reserve for the break-in delay when the radio's TX to RX delay can't be read
 K4_MARGIN_S = 0.1      # K4 keeps this much of the hold past its text and break-in: the keyer's rise and tick rounding
 CW_DELAY, CW_DELAY_MAX = 89, 50   # settings row "TX to RX delay" (firmware/settings/settings.c:281), stored 0-50
-CW_TICK_HZ = 1500      # the keyer's tick; its break-in is the stored delay x 50 + 1 ticks (uhsdr cw_gen.c:403, 424)
+CW_TICK_HZ = 1500      # the keyer's tick; its break-in is the stored delay x 60 + 1 ticks (cw_gen.c, CwGen_GetBreakTime)
 K2_WATCH_S = 2.0       # K2 watches this long after each short TUNE press for a key-up
 CW_BANDS = {"40m": 7030000}           # K4's default: in 40 m's CW end (BAND=HZ for any other)
 CW_MIN_S, CW_MAX_S = 3.0, 4.0         # K4's TX on, text and break-in: at least the owner's 3 s; cw_text's default top
@@ -4956,7 +4958,7 @@ def cw_text(wpm, lo=CW_MIN_S, hi=CW_MAX_S):
 
 def k4_breakin(ctx, k, name):
     """The CW keyer's break-in delay in s, from the settings row TX to RX delay by SET_GET (capability bit 10): the
-    stored 0-50 times 50, plus 1, ticks of 1500 a second. None when the image lists no settings, the read fails or
+    stored 0-50 times 60, plus 1, ticks of 1500 a second. None when the image lists no settings, the read fails or
     the row's range isn't 0-50: K4 then keeps K4_BREAKIN_S of the hold for it."""
     what = f"{name}: SET_GET {CW_DELAY}, TX to RX delay (stored, 0-50)"
     if not (ctx.caps or 0) >> 10 & 1:
@@ -4972,7 +4974,7 @@ def k4_breakin(ctx, k, name):
     if (lo, hi) != (0, CW_DELAY_MAX) or not lo <= v <= hi:
         ctx.rec("link", what, f"0-{CW_DELAY_MAX}", f"{v} ({lo}-{hi})", None, f"a {K4_BREAKIN_S} s reserve")
         return None
-    brk = (v * 50 + 1) / CW_TICK_HZ
+    brk = (v * 60 + 1) / CW_TICK_HZ
     ctx.rec("link", what, f"0-{CW_DELAY_MAX}", v, True, f"break-in {brk * 1000:.0f} ms")
     return brk
 
@@ -5485,8 +5487,9 @@ def row_R12(ctx):
                                   good, "the byte must match; its value is logged, not checked")), n + 1
         ctx.rec("cat", "0xF0 identify", "", "" if ident is None else ident.hex(), None, "logged")
         b0 = c.status()["raw"]
-        for cmd, data, answers in ((0x02, b"\x00", True), (0x02, b"\x01", False), (0x02, b"\x02", False),
-                                   (0x03, b"", True), (0x04, b"", False), (0x05, b"\x01", True)):
+        for cmd, data, answers in ((0x02, b"\x01", False), (0x02, b"\x02", False), (0x04, b"", False),   # closed: no seek
+                                   (0x05, b"\x01", True), (0x02, b"\x00", True), (0x03, b"", True),
+                                   (0x07, b"\x01", True)):   # opened, and an unkey closes it
             got = c.send(cmd, data, timeout=0.6)
             ok, n = ok + bool(ctx.rec("cat", f"0x{cmd:02X} broadcast FM", data.hex(),
                                       "reply" if got is not None else "none", (got is not None) == answers)), n + 1

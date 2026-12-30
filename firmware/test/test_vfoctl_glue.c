@@ -43,6 +43,10 @@ static const int *RadioManagement_PowerLevels(void) { return levels; }
 static uint16_t pmr171_pwr_w;
 static uint16_t Pmr171EepromCal_PwrSetDw(uint32_t hz) { return hz >= 118000000u ? 25u : pmr171_pwr_w; }     /* vu-watts: 2 m and 70 cm hold their own */
                              /* watts-power */
+static uint32_t tick, held_asked, held_hz;             /* full-power: what holds the power, asked four times a second */
+static uint8_t held_by;
+static uint32_t HAL_GetTick(void) { return tick; }
+static uint8_t Pmr171EepromCal_HeldBy(uint32_t hz, int8_t *c) { held_asked++; held_hz = hz; *c = held_by == OPROTO_HELD_HEAT ? 57 : 0; return held_by; }
 static uint8_t RadioManagement_PowerStepSet(void) { return 0; }
 static uint8_t RadioManagement_PowerStepUse(uint8_t s) { return s; }
 static uint8_t RadioManagement_PowerStepTopIn(int fm) { (void)fm; return 0; }
@@ -120,6 +124,16 @@ int main(void)
     split = 0; xit_hz = 0;
     fill_state(&s);
     CHECK(s.tx_hz == 14349000u);
+
+    /* full-power: STATE says what holds the power at the frequency a key-up keys; asked again after 250 ms or a move */
+    CHECK(s.held == OPROTO_HELD_NO && held_hz == 14349000u);
+    held_by = OPROTO_HELD_HEAT; held_asked = 0; tick += 249u;
+    fill_state(&s); CHECK(s.held == OPROTO_HELD_NO && held_asked == 0u);
+    tick += 1u;
+    fill_state(&s); CHECK(s.held == OPROTO_HELD_HEAT && s.held_c == 57 && held_asked == 1u);
+    held_by = OPROTO_HELD_NO; xit_hz = 100;
+    fill_state(&s); CHECK(s.held == OPROTO_HELD_NO && s.held_c == 0 && held_hz == 14349100u);
+    xit_hz = 0;
 
     /* review-app-next-1, finding 2: on the air df.tune_new is the TX frequency itself (XIT and the clamp taken at the
      * key-up; in split the TX VFO), so STATE says it as it is, and so does the check of a link's PTT that comes over

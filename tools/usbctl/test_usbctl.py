@@ -1745,10 +1745,10 @@ class KRadio(XRadio):
         self.slow_meter, self.late_key, self.late_at, self.late_reason = 0, 0, None, None
 
     def break_s(self):
-        """The keyer's break-in as cw_gen.c keys it: the stored delay x 50 + 1 ticks of 1500 a second."""
+        """The keyer's break-in as cw_gen.c keys it: the stored delay x 60 + 1 ticks of 1500 a second."""
         if self.brk is not None:
             return self.brk
-        return (self.settings[89][0] * 50 + 1) / 1500 if 89 in self.settings else 0.3
+        return (self.settings[89][0] * 60 + 1) / 1500 if 89 in self.settings else 0.3
 
     def rigctl(self, argv, **kw):
         args = argv[7:]
@@ -2013,7 +2013,7 @@ def test_cw_text_keys_3_to_4_s(wpm):
 
 def test_cw_text_lands_in_k4s_window_at_every_speed():
     for wpm, delay in ((w, d) for w in range(5, 61) for d in range(0, 51)):
-        brk = (delay * 50 + 1) / 1500
+        brk = (delay * 60 + 1) / 1500
         tail = 3 * fw_unit(wpm)                        # the letter gap after the last element keys too
         lo, hi = 3.0 - brk - tail, 3.75 - brk - U.K4_MARGIN_S - tail
         text, secs = U.cw_text(wpm, lo, hi)

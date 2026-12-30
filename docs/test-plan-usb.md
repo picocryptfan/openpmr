@@ -42,7 +42,7 @@ Class: **R** receive-only rows may send it; **O** only with someone at the radio
 | ATU on, off | none | 0x21 0/1 | SET_VALUE | 0x2E | R |
 | VOX | none | none | SET_VALUE 506 on | SET_GET | O: USB audio over its level keys TX |
 | Text, FT8, JS8, SSTV, packet send | none | none | TEXT_SEND, FT8_CTL, FT8_SEND (others answer RX_ONLY in this image) | TEXT_STATE, FT8_STATE | O: they key TX |
-| Power off | `set_powerstat 0` | 0x0C d0 0 | none | the link drops | N: nothing over USB turns it back on |
+| Sleep | `set_powerstat 0`, then `1` | 0x0C d0 0, then 1 | none | the screen goes dark and comes back; 0x0B is answered all through | R |
 | Region write | none | 0x54 d0 != 0 | SET_VALUE 433 | 0x54 query | O: changes the regional TX range |
 | Model write | none | 0x67 (the reported byte only) | SET_VALUE Model check 671 | 0x53 | N: model tables are the radio's identity |
 | Calibration write | none | 0x55-0x64 with d0 != 0 (id 1 is the band's TX power table, live) | power table rows, Power meter scale 876 | 0x55-0x64 query | N |
@@ -150,7 +150,7 @@ Before anything is set, a keyed row also refuses with TX on or the power set in 
 
 | Row | Sends | Read back by | Passes when |
 |---|---|---|---|
-| R13 | CAT 0x1D d0 1-13, then 0, 14, 255 | 0x0B VFO A; the probe's dial with `--elf` | each of 1-13 lands inside its band (160 m to 6 m, 2 m, 70 cm); 0, 14, 255 change nothing; frequency and mode put back |
+| R13 | CAT 0x1D d0 1-13, then 0, 17, 255 | 0x0B VFO A; the probe's dial with `--elf` | each of 1-13 lands inside its band (160 m to 6 m, 2 m, 70 cm); 0, 17, 255 change nothing (14 to 16 go by the region: 4 m, 2200 m, 630 m); frequency and mode put back |
 | R14 | CAT 0x22 d0 0-5, 6, 9 | 0x0B d16 (5 - code); 0x2E byte 14 logged | d16 is 5 - min(d0, 5); the start span put back |
 | R15 | `rigctl G TOGGLE` | rigctl's answer; 0x0B d3-d11 | the answer is "Feature not available" and A, B and the VFO are unchanged |
 

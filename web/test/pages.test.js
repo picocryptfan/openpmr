@@ -13,7 +13,7 @@ const { DemoRadio, DemoTransport } = require('../demo.js');
 const flush = () => new Promise(r => setImmediate(r));
 async function connected(caps) {
   const clock = { t: 1000 };
-  const radio = new DemoRadio();
+  const radio = new DemoRadio({ tree: require('./fixtures/old-tree.js') });   // with UHSDR's old menu under the table
   if (caps !== undefined) radio.caps = caps;
   const s = new Session(new DemoTransport({ radio, now: () => clock.t, auto: false }), { name: 'node test', now: () => clock.t });
   await s.open();

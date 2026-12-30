@@ -128,7 +128,7 @@ test('against the demo radio: station, a CQ walked to the end, stop and the refu
   await s.close(); await ro.s.close();
 });
 
-test('against the demo radio: the DECODER setting and its records', async () => {
+test('against the demo radio: the decoder the mode picks, and its records', async () => {
   const { radio, s, run } = await demo();
   s.askControl(); await flush(); radio.operatorAccept(); await flush();
   const recs = new D.Records();
@@ -139,7 +139,9 @@ test('against the demo radio: the DECODER setting and its records', async () => 
   assert.equal((await D.setDecoder(s, 1)).text, 'NavTex');
   await run(5000);
   assert.equal(recs.list[0].type, 'navtex'); assert.ok(recs.list[0].done); assert.match(recs.list[0].text, /MADE-UP/);
-  await D.setDecoder(s, 3);
+  await assert.rejects(D.setDecoder(s, 0), /pick another mode/);
+  radio.state.rx_hz = 156525000;   // DSC from 30 MHz: channel 70
+  assert.deepEqual([(await D.setDecoder(s, 3)).value, radio.menu.find(m => m.item === O.MODE_ROW).value], [2, 15]);
   await run(21000);
   assert.equal(recs.list[0].type, 'dsc'); assert.equal(recs.list[0].vhf, 1); assert.equal(recs.list[0].from, '1111111110');
   await s.close();

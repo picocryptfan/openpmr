@@ -31,8 +31,12 @@
   const R = window.PmrRelink; // the radio found again after it changes program (relink.js)
   // Inside Dashboard its connector has the radio (link.js, PageTransport): the page connects by itself, and again whenever
   // the radio, the line or the connector was gone. It can't send from there yet.
-  const inDash = PageTransport.supported(), LATER = 'Transmit from here comes later.';
-  const wholeDash = () => inDash && !!(session && session.t.whole);   // on the cable: all but what sends
+  const inDash = PageTransport.supported(), LATER = 'This page can’t transmit from here.', TX_LOCK = 16553;
+  // What the person did last: a key of the keyboard (link.js, barred), or a finger or the mouse
+  let byKeys = false;
+  document.addEventListener('keydown', () => { byKeys = true; }, true);
+  document.addEventListener('pointerdown', () => { byKeys = false; }, true);
+  const wholeDash = () => inDash && !!(session && session.t.whole);   // on the cable: all but the encryption keys and the update
   if (inDash) document.documentElement.classList.add('in-dash');
   if (!inDash && !native && !SerialTransport.supported()) {
     ui['no-serial'].hidden = false;
@@ -73,7 +77,7 @@
   const rxMay = key => !!session && (session.has(O.Cap.SETTINGS) || (!!session.t.far && (key === 'vol' || key === 'sql')));
   const rxHold = {}, rxLater = {};   // fix-78: the control being dragged, and the push that came meanwhile
   function rxShow(f) {
-    const s0 = S.rxShown(f), s = S.rxHeld(rxHold, s0), e = s && rxEl[s.key];
+    const s0 = S.rxShown(f, state && state.mode), s = S.rxHeld(rxHold, s0), e = s && rxEl[s.key];
     if (s0 && !s) rxLater[s0.key] = f;
     if (!e || !e.input) return;
     e.input.min = s.min; e.input.max = s.max; e.input.value = s.value;
@@ -88,8 +92,10 @@
   }
   function rxRead(key) {
     if (!rxMay(key)) return;
-    const c = S.rxCtl(key);
-    session.request(O.T.SET_GET, { item: c.item }, [O.T.SETTING]).then(rxShow).catch(() => {});
+    const c = S.rxCtl(key, state && state.mode);
+    session.request(O.T.SET_GET, { item: c.item }, [O.T.SETTING]).then(rxShow).catch(() => {
+      if (key === 'sql') rxEl.sql.out.textContent = '-';   // an older radio has none outside FM
+    });
   }
   for (const c of S.RX_ALL) if (rxEl[c.key].input) {
     rxEl[c.key].input.oninput = () => { rxHold[c.key] = true; };
@@ -103,7 +109,7 @@
   for (const c of S.RX_ALL) if (rxEl[c.key].input) rxEl[c.key].input.onchange = e => {
     rxHold[c.key] = false; rxLater[c.key] = null;
     if (!control()) { rxRead(c.key); return; }
-    const p = S.rxSet(c.key, +e.target.value);
+    const p = S.rxSet(c.key, +e.target.value, state && state.mode);
     session.request(p.type, p.fields, [O.T.SETTING]).then(rxShow).catch(err => { say(c.name + ': ' + (err.message || err)); rxRead(c.key); });
   };
   // freedv-out: a radio without FreeDV isn't offered it
@@ -111,6 +117,7 @@
   function readRow() {   // the row again whenever STATE's mode moves: the radio may not push it
     if (!session) return;   // a blur as the link drops can land here with no session
     if (rxFor !== session) { rxFor = session; preWas = null; document.getElementById('rx-pre-lab').hidden = true; for (const c of S.RX_ALL) rxRead(c.key); { const at = session; S.goneRead(at, gone => { if (at === session) goneShow(gone); }); } }
+    else if (S.sqlMoved(rowAt, state.mode)) rxRead('sql');
     rowAt = state.mode;
     if (!session.has(O.Cap.SETTINGS)) { modeRow = null; return; }
     session.request(O.T.SET_GET, { item: O.MODE_ROW }, [O.T.SETTING]).then(rowSaid).catch(() => rowSaid(null));
@@ -181,23 +188,25 @@
     }
     cwSender.radio(null);
     session = new Session(transport, { name: browserName() });
+    session.byKeys = type => byKeys && !(type === O.T.PTT && pttHeld && pttHeld.talk);
     if (rxKey) rxKey.clear();
     const faults = new Set(); // each failing handler is reported once a session
     startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
-    session.on('state', s => { const was = state; state = s; retuned(was); showState(); })
+    session.on('state', s => { const was = state; if (was && was.flags & 1 && !(s.flags & 1) && cwSender.offAir(performance.now())) cwHalt(true); state = s; retuned(was); showState(); })
       .on('meters', showMeters)
       .on('txstate', f => { showTxState(f); txHub.keyed(); })
       .on('spectrum', f => { spectrum = f; drawSpectrum(f); })
       .on('access', showAccess)
-      .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); powerByIs(f); rxShow(f); })
+      .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); powerByIs(f); rxShow(f); lockIs(f); })
       .on('ptt', showPtt)
       .on('starts', e => txHub.changed(e))
       .on('drops', showDrops)
       .on('crypt', showSecure)
       .on('hop', showSecure)
-      .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
+      .on('textstate', f => { if (f.target === 1) { if (cwSender.radio(f, performance.now())) cwHalt(true); cwShowQueue(); } })
+      .on('halt', () => cwHalt())
+      .on('barred', why => { say(why); if (ui['ptt-why']) ui['ptt-why'].textContent = why; })
       .on('error', cwRefused)
-      .on('left', showLeft)
       .on('error', controlRefused)
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
       .on('held', ({ text }) => {   // cat-unkey-3: the page asks again by itself; Disconnect stops that
@@ -207,6 +216,12 @@
           + 'which ends the other program\'s transmission too, except in CW.');
       })
       .on('close', ({ why }) => closed(why));
+    transport.quiet = !!opts.quiet;
+    transport.onLooks = t => {   // a radio at home that isn't on this network: up to a minute, and Disconnect ends it
+      ui.connect.hidden = ui.demo.hidden = true;
+      ui.disconnect.hidden = false;
+      if (!opts.quiet) say(t + ' Disconnect stops it.');
+    };
     hush = !!opts.quiet; // a quiet try that fails closes its session without "Disconnected."
     if (!opts.quiet) say('Connecting to the ' + transport.label + '...');
     try {
@@ -295,7 +310,10 @@
   // app-replug: after a dropped link, the page reconnects by itself (R.rejoin) until the radio is back or the user
   // presses Disconnect, Connect or Demo; auto is that wait ({ stopped }) while it runs
   let auto = null;
-  const stopAuto = () => { if (auto) auto.stopped = true; };
+  const stopAuto = () => {
+    if (auto) auto.stopped = true;
+    if (session && session.t.far) session.t.halt();   // a try that runs is waited for (userTakes): over at once
+  };
   let hush = false;
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   let quietOver = false; // it said that there is no point in trying again (a radio at home)
@@ -306,7 +324,6 @@
     for (const id of ['ptt', 'tune']) txHub.report(id, false);
     txHub.unkeyed();   // no more TX_STATE: Keyed elsewhere ends, and an end held for the radio to unkey goes through
     const farWhy = session && (session.t.far || inDash) ? session.t.why : '';
-    showLeft(null);
     if (window.pmrHome) window.pmrHome.count(null);
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin asks for it again
     const again = why === 'lost' && !hush && !demo && R.findable(lastPort);   // app-replug: back by itself when the radio is back
@@ -325,7 +342,8 @@
     chLink(null);
     ui.access.hidden = ui.operator.hidden = true;
     cwStop();
-    session = null; demo = null; modeRow = null; rowAt = -1; wanted = null;   // a dropped link drops its pending setting too, so it isn't sent to the next session
+    session = null; demo = null; modeRow = null; rowAt = -1; wanted = null; lockIs(null);   // a dropped link drops its pending setting too, so it isn't sent to the next session
+    talks();
     enableControls();
     if (inDash) { say((farWhy || 'The radio is gone.') + ' This page connects by itself when it is back.'); setTimeout(inDashOn, 300); return; }
     if (!hush) say(why && why.startsWith('home: ') ? why.slice(6) : why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again, farWhy));
@@ -385,34 +403,57 @@
     window.pmrHome.count(null);
     ui['access-text'].textContent = session.refusal(f.about_type, f).message;
   }
-  // Inside Dashboard on the cable: a change held back because something was left on that may send by itself. One line says
-  // which, with the key that turns it off; it goes when that is done, at its Close, or with the radio.
-  let left = null, leftTimer = 0;
-  function showLeft(l) {
-    clearTimeout(leftTimer); left = l;
-    $('left-on').hidden = !l;
-    if (!l) return;
-    $('left-on-say').textContent = l.text;
-    $('left-on-off').textContent = l.key || ''; $('left-on-off').hidden = !l.key;
-    if (!l.key) leftTimer = setTimeout(() => showLeft(null), 8000);
-  }
-  $('left-on-close').onclick = () => showLeft(null);
-  $('left-on-off').onclick = async () => {
-    const l = left, s = session;
-    if (!l || !s) return;
-    try {
-      if (l.stop) { if (!s.stopAny()) throw new Error('No stop went out: stop it at the radio.'); }
-      else await s.request(O.T.SET_VALUE, { item: l.item, value: 0 }, [O.T.SETTING]);
-      if (s === session) showLeft({ text: l.done });
-    } catch (e) { if (s === session) showLeft(Object.assign({}, l, { text: 'Not turned off: ' + (e.message || e) })); }
-  };
   // look-build-3: with control and nothing wrong, the note on control takes no room: "You have control" in the strip on
   // top opens it, with its keys. Any other access shows the note by itself, as before.
   // S.dock (strip.js) marks the page held.
   function openNote(on) { document.body.classList.toggle('ctl-open', on); $('dash-ctl').setAttribute('aria-expanded', String(on)); }
   $('dash-ctl').onclick = () => openNote(!document.body.classList.contains('ctl-open'));
   // Inside another program there is no strip on top: the key that opens the note is in the bar below
-  if (window.PmrLook && window.PmrLook.page) window.PmrLook.page.told(() => { const foot = document.querySelector('.dash-foot'), k = $('dash-ctl'); if (window.PmrLook.page.held() && foot && k.parentNode !== foot) foot.append(k); });
+  if (window.PmrLook && window.PmrLook.page) window.PmrLook.page.told(() => { const foot = document.querySelector('.dash-foot'), k = $('dash-ctl'); if (window.PmrLook.page.held() && foot && k.parentNode !== foot) {
+    foot.append(k);
+    // on a phone's width there is no bar like that: the lock stands beside the transmit key, which is on every page
+    const phone = window.matchMedia('(max-width: 40rem)'), put = () => (phone.matches ? document.querySelector('.ptt-row') : foot).append($('tx-lock'));
+    put(); phone.addEventListener('change', put);
+  } });
+  // The radio's own TX lock, on every page: what it says, and a key that turns it. Shown where this page may transmit.
+  // Off asks for a second tap within 3 s, as Settings asks before a TX row.
+  let locked = null, sure = 0, sureAt = 0;
+  function lockIs(f) {
+    if (f && f.item !== TX_LOCK) return;
+    clearTimeout(sure); sure = 0;
+    locked = f ? !!f.value : null;
+    const k = $('tx-lock');
+    k.hidden = locked === null || !session || !session.has(O.Cap.PTT);
+    k.textContent = locked ? 'TX lock on' : 'TX lock off';
+    k.setAttribute('aria-pressed', String(!!locked));
+    k.disabled = !control();
+  }
+  function askLock() {
+    const s = session;
+    if (!s || !s.connected || !s.has(O.Cap.PTT)) return lockIs(null);
+    s.request(O.T.SET_GET, { item: TX_LOCK }, [O.T.SETTING]).then(f => { if (s === session) lockIs(f); }).catch(() => { if (s === session) lockIs(null); });
+  }
+  $('tx-lock').onclick = () => {
+    const s = session, value = locked ? 0 : 1;
+    if (!s || locked === null || (!value && sure && Date.now() - sureAt < 500)) return;   // a double tap is one tap
+    if (!value && !sure) {
+      sureAt = Date.now();
+      $('tx-lock').textContent = 'Tap again: TX lock off';
+      sure = setTimeout(() => { if (locked !== null) lockIs({ item: TX_LOCK, value: +locked }); }, 3000);
+      return;
+    }
+    // On: what is sent ends first, as the radio takes no TX row while it sends. A send that this page doesn't know of shows as BUSY.
+    let stopped = false, more = value ? 5 : 0;
+    const stop = () => { if (!stopped) { stopped = true; oneStop(); } };
+    if (value && txHub.current()) stop();
+    const set = () => s.request(O.T.SET_VALUE, { item: TX_LOCK, value }, [O.T.SETTING]).then(f => { if (s === session) lockIs(f); }).catch(e => {
+      if (s !== session) return;
+      if (more-- > 0 && e.code === O.Err.BUSY) { stop(); setTimeout(() => { if (s === session) set(); }, 300); return; }
+      lockIs({ item: TX_LOCK, value: +!!locked });
+      say('TX lock was not changed: ' + (e.message || e));
+    });
+    set();
+  };
   function showAccess({ access, reason, wait }) {
     ui.access.hidden = access === O.Access.CONTROL;
     ui.ask.hidden = access !== O.Access.LISTEN;
@@ -425,11 +466,13 @@
     if (access === O.Access.CONTROL) {
       const sends = session.has(O.Cap.PTT);   // a page that may only listen and tune says so, and nothing about control
       $('dash-ctl').textContent = sends || wholeDash() ? 'You have control' : 'Listen and tune';
-      ui['ptt-why'].textContent = inDash ? LATER : sends ? 'You have control.' : 'Listen and tune.';
+      ui['ptt-why'].textContent = inDash && !sends ? LATER : sends ? 'You have control.' : 'Listen and tune.';
       ui.giveback.hidden = false; ui.access.hidden = false;
-      ui['access-text'].textContent = sends ? 'You have control of the radio.' : wholeDash() ? 'You can change everything here but what transmits: that is started at the radio or in the OpenPMR app.' : 'You can listen and tune here. This page can’t transmit.';
+      ui['access-text'].textContent = sends ? 'You have control of the radio.' : 'You can listen and tune here. This page can’t transmit.';
     }
     if (access !== O.Access.CONTROL) { releasePtt(); cwStop(); }
+    askLock();
+    talks();
     if (session && session.t.far) window.pmrHome.count({ access, reason, wait });
     showOperator();
     enableControls();
@@ -760,8 +803,13 @@
   // The keep-alive ticks from a worker: a hidden tab slows page timers to once a second (§6.3).
   function startTicker() {
     if (ticker) return;
+    const tick = () => {
+      const s = session, held = s && s.keep.held;
+      if (s) s.pttTick();
+      if (held && !s.keep.held) { pttHeld = null; txHub.report('ptt', false); }   // it came a second late and let go
+    };
     if (inDash) {   // no worker from a blob: address there, and nothing to hold: PING may come late
-      const t = setInterval(() => session && session.pttTick(), 250);
+      const t = setInterval(tick, 250);
       ticker = { stop: () => clearInterval(t) };
       return;
     }
@@ -770,10 +818,10 @@
       const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
       const wk = new Worker(url);
       URL.revokeObjectURL(url);
-      wk.onmessage = () => session && session.pttTick();
+      wk.onmessage = tick;
       ticker = { stop: () => wk.terminate() };
     } catch (e) {
-      const t = setInterval(() => session && session.pttTick(), 50);
+      const t = setInterval(tick, 50);
       ticker = { stop: () => clearInterval(t) };
     }
   }
@@ -859,7 +907,13 @@
   // press while another send is on is its stop; else the pointer is held and pressPtt asks, refused as it refuses.
   function bindPtt(b) {
     pttKeys.add(b);
-    b.addEventListener('pointerdown', e => { if (e.button !== 0) return; if (stopFirst()) { e.preventDefault(); return; } b.setPointerCapture(e.pointerId); pttHeld = { b, id: e.pointerId }; pressPtt(); e.preventDefault(); });
+    const hold = e => { b.setPointerCapture(e.pointerId); pttHeld = { b, id: e.pointerId }; pressPtt(); e.preventDefault(); };
+    b.addEventListener('pointerdown', e => { if (e.button !== 0) return; if (stopFirst()) { e.preventDefault(); return; } hold(e); });
+    // The web view that never saw the mouse's button let go (another page of Dashboard's came over it), or has another button
+    // down, tells the next press as a move with that button's number, and its end too. A move alone has no number (-1).
+    // The hold that was cut off so still has the pointer (its capture): a press anywhere in the page comes here, and counts on the key alone.
+    const over = e => { const t = document.elementFromPoint(e.clientX, e.clientY); return !!t && b.contains(t); };
+    b.addEventListener('pointermove', e => { if (e.button !== 0) return; if (!(e.buttons & 1)) pttPointerEnd(e); else if (!pttHeld && over(e) && !stopFirst()) hold(e); });
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, releasePtt);
     b.addEventListener('contextmenu', e => e.preventDefault());
   }
@@ -877,6 +931,26 @@
   const leavePage = () => { if (!pttClient) releasePtt(); };
   window.addEventListener('blur', leavePage);
   document.addEventListener('visibilitychange', () => { if (document.hidden) leavePage(); });
+  // Dashboard's space bar (design.md, "Pages of your own"): held for 0.25 s it calls ontalk(true), at its end ontalk(false),
+  // and counts it as a finger for the connector. A finger coming down on Hold to transmit, by the same path; it starts once
+  // each hold, whatever ended it. Not while something has the focus that takes the space as a word or a choice.
+  let talking = false;
+  function onTalk(on) {
+    if (!on) { talking = false; if (pttHeld && pttHeld.talk) releasePtt(); return true; }
+    if (talking) return false;
+    talking = true;
+    if (document.hidden || document.querySelector('dialog[open]')) return false;   // where no finger reaches the key either
+    const a = document.activeElement;
+    if (a && (a.isContentEditable || /^(TEXTAREA|SELECT)$/.test(a.tagName) || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|range|file)$/.test(a.type)) || /^(listbox|textbox|combobox)$/.test(a.getAttribute('role') || ''))) return false;
+    if (pttHeld) return false;   // a finger has the key
+    if (stopFirst()) return true;
+    pttHeld = { b: ui.ptt, id: null, talk: true };
+    pressPtt();
+    if (session && session.keep.held) return true;
+    pttHeld = null;
+    return false;
+  }
+  function talks() { if (inDash) PageTransport.door().ontalk = wholeDash() && control() && session.has(O.Cap.PTT) ? onTalk : null; }
 
   // --- keys -----------------------------------------------------------------------------------------------
   document.addEventListener('keydown', e => {
@@ -884,7 +958,7 @@
     const tag = e.target.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     const k = e.key;
-    if (k === ' ') { if (!PmrTxStop.spaceKeys(e.target)) return; e.preventDefault(); if (e.repeat) return; if (keyWent()) stopSay(PmrTxStop.LOST); else pressPtt(); return; }
+    if (k === ' ') { if (!PmrTxStop.spaceKeys(e.target)) return; e.preventDefault(); if (e.repeat) return; if (keyWent()) stopSay(PmrTxStop.LOST); else if (session && session.t.whole) stopSay(PmrTxStop.NO_SPACE); else pressPtt(); return; }
     if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); tune(k === 'ArrowUp' ? 1 : -1); return; }
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
       e.preventDefault();
@@ -1109,10 +1183,9 @@
     for (const b of out.stored) chWork[b.index] = clone(b);
     chErrors(out.errors.map(x => 'Channel ' + x.index + ': ' + x.error));
     chShow();
-    if (out.stopped && !out.stored.length) { chSay(out.stopped + ' Your changes are still in the table.'); return; }
+
     chSay('Wrote ' + out.stored.length + ' channel' + (out.stored.length === 1 ? '' : 's')
-      + (out.errors.length ? '; the radio refused ' + out.errors.length + ', listed below with the reason.' : '.')
-      + (out.stopped ? ' Then it stopped, as the radio sends or may send by itself. The rest is still in the table.' : ''));
+      + (out.errors.length ? '; the radio refused ' + out.errors.length + ', listed below with the reason.' : '.'));
   }
   ch.write.addEventListener('click', () => {
     const list = C.changed(chStored, chWork);
@@ -1137,9 +1210,10 @@
     save('channels-chirp.csv', r.text, 'text/csv'); chErrors(r.lost);
     chSay(r.lost.length ? 'Exported for CHIRP. Its CSV can’t hold everything: what was left out is listed below.' : 'Exported for CHIRP.');
   });
-  ch.backup.addEventListener('click', () => {
-    save('channels-backup.json', window.pmrViews ? window.pmrViews.withSettings(C.backup(chStored, chRadio)) : C.backup(chStored, chRadio), 'application/json'); // settings beside the channels, once read
-    chSay('Saved a backup of the channels the radio holds' + (C.changed(chStored, chWork).length ? '; edits not yet written are not in it.' : '.'));
+  ch.backup.addEventListener('click', async () => {
+    const file = C.backup(chStored, chRadio), w = window.pmrViews ? await window.pmrViews.withSettings(file) : { file, note: '' };
+    save('channels-backup.json', w.file, 'application/json'); // settings beside the channels, once read
+    chSay('Saved a backup of the channels the radio holds' + (C.changed(chStored, chWork).length ? '; edits not yet written are not in it.' : '.') + w.note);
   });
   // for the repeater list import and the world's lists (repeaters-ui.js, world-ui.js): the table, the radio's limits, the confirm step and the write
   window.pmrChannels = { work: () => chWork, info: () => chInfo, pending: () => C.changed(chStored, chWork).length, showPlan, write: chWrite, say: chSay, errors: chErrors };
@@ -1176,7 +1250,8 @@
   const cwLoad = () => { try { return Object.assign({}, cwDefaults, JSON.parse(localStorage.getItem(CW_KEY) || '{}')); } catch (e) { return Object.assign({}, cwDefaults); } };
   const cwSave = () => { try { localStorage.setItem(CW_KEY, JSON.stringify(cwSet)); } catch (e) { /* storage off: kept for this visit */ } };
   const cwSay = t => { $('cw-why').textContent = t; };
-  const cwSet = cwLoad(), cwSender = new Cw.Sender(w => (session ? session.textSend(w, 1) : false));
+  const cwSet = cwLoad(), cwSender = new Cw.Sender(w => (session ? session.textSend(w, 1) : false),
+    () => { if (session && session.has(O.Cap.TEXT_STATE)) session.send(O.T.TEXT_STATE_GET, { target: 1 }); });
   let cwTimer = null, cwAudio = null, kochSent = '', kochPlaying = null;
   function cwSpeed() { cwSender.setSpeed(cwSet.wpm, cwSet.eff); if (demo) { demo.cwWpm = cwSet.wpm; demo.cwEff = cwSet.eff; } }
   function cwEnable() {
@@ -1191,7 +1266,16 @@
     txHub.report('cw', !!(cwSender.queued || cwSender.sending(now)));
   }
   function cwStop() { cwSender.lost(); cwShowQueue(); }
-  function cwRefused(f) {   // the last word this page sent for the keyer, refused: the rest is not sent, and the button lets go
+  // stop-empties: the sending was stopped somewhere else, so the words held here go too. The clear that follows ends one
+  // that was already on its way to the radio. all: the radio dropped its text, so there is something to say in any case.
+  function cwHalt(all) {
+    if (!session || !(cwSender.holds(performance.now()) || (all && cwSender.sending(performance.now())))) return;
+    const bare = cwSender.bare, n = cwSender.clear();   // the radio says it holds nothing: a clear would take an element from the paddle that made the stop
+    if (!bare && session.connected && session.has(O.Cap.TEXT_SEND)) cwSender.cleared(session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }), performance.now());
+    cwShowQueue();
+    cwSay('The sending was stopped' + (n ? ': ' + n + (n === 1 ? ' word was' : ' words were') + ' not sent.' : '.'));
+  }
+  function cwRefused(f) {   // a word this page sent for the keyer, refused: the rest is not sent, and the button lets go
     if (!session || f.about_type !== O.T.TEXT_SEND || f.code !== O.Err.TX_REFUSED || f.about_seq !== session.textSeq) return;
     cwStop();
     cwSay('The radio refused: it is not in CW, or TX lock or the TX range stops it here.');
@@ -1200,6 +1284,8 @@
   function cwQueue(text) {
     if (!control()) { cwSay('Ask for control first: sending CW transmits.'); return false; }
     if (!session.has(O.Cap.TEXT_SEND)) { cwSay('This radio takes no text to send.'); return false; }
+    const no = session.bars(O.T.TEXT_SEND, { target: 1, flags: O.TS.NOW, text });
+    if (no) { cwSay(no); return false; }
     if (!cwSender.add(text)) return false;
     txHub.again('cw');
     cwSender.tick(performance.now());
@@ -1229,7 +1315,8 @@
   txHub.source('cw', () => {   // the one stop: clears the queue, and the radio's too
     if (!session || !session.connected) { cwStop(); return false; }
     const n = cwSender.clear(), cancel = session.has(O.Cap.TEXT_STATE);   // no control needed
-    const sent = !cancel || session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }) >= 0; // the radio drops what it holds too
+    const seq = cancel ? session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }) : -1, sent = !cancel || seq >= 0; // the radio drops what it holds too
+    cwSender.cleared(seq, performance.now());
     cwShowQueue();
     cwSay(!sent ? 'The radio did not take the clear: stop it at the radio.' : cancel ? 'Cleared, and the radio stopped sending.'
       : n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');
@@ -1281,13 +1368,20 @@
   cwEnable();
   $('sb-rx').onclick = () => $('sb-rx').setAttribute('aria-expanded', String(document.body.classList.toggle('rx-open')));   // inside Dashboard: Receive's controls, under the waterfall while open
   if (inDash) {
-    for (const id of ['connection', 'home-radio', 'dfu', 'sweep', 'no-serial', 'no-secure']) { const e = $(id); if (e) e.hidden = true; }   // the connector has the radio's port; no update, no restore, no carrier from here
+    for (const id of ['connection', 'home-radio', 'stock-backup', 'sweep', 'no-serial', 'no-secure']) { const e = $(id); if (e) e.hidden = true; }   // the connector has the radio's port, and a stock radio's backup wants one of its own
     ui['ptt-why'].textContent = LATER;
     $('js8-count').after($('js8-band'), $('js8-autoflag'));   // of the decoder's row these two are left: they stand with the list's keys
     // Dashboard's back key: an open menu closes, then the page goes back a step, and from the first page it leaves
     const been = [];
     let here = window.location.hash, back = false;
     window.addEventListener('hashchange', () => { if (!back && here && here !== window.location.hash && !here.endsWith('/connection')) been.push(here); back = false; here = window.location.hash; });
+    // the radio's firmware can be written now, or no longer; with its own writer there no session says that files work
+    PageTransport.onWrites = on => {
+      const c = document.documentElement.classList;
+      c.toggle('dash-writes', on);
+      if (!c.contains('dash-whole')) c.toggle('dash-files', on && window.radioPage.files === true);
+      window.PmrNav.writer(on);
+    };
     PageTransport.door().onback = () => {
       const menu = $('dash-menu');
       if (menu && menu.getAttribute('aria-expanded') === 'true') { menu.click(); return true; }

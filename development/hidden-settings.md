@@ -60,7 +60,7 @@ Dropped menu entries (UHSDR's labels, no store id or one with no row; `docs/sett
 
 Not settings: the firmware keeps them itself. Each has no row on purpose (menu-out-fix-2, -4, -7, 8 Dec).
 - `ZERO_LOC`, `NUMBER_OF_ENTRIES`, `VERSION_MAJOR`, `VERSION_MINOR`, `VERSION_RELEASE`: the store's own bookkeeping (zero location, entry count, version).
-- `AUDIO_GAIN`, `TX_POWER_LEVEL`, `DSP_MODE`, `VFO_MEM_MODE`, `MANUAL_NOTCH`, `MANUAL_PEAK`, `PMR171_RFG`, `PMR171_AB`: state the panel's own keys and knobs set (volume, power, DSP mode, memory mode, manual notch and peak, RF gain, A/B). Volume, RF gain and Preamp (A/B, preamp-row) now also have rows of their own with no store id (ctl-rx), which read and set the same values, so the app can set them.
+- `AUDIO_GAIN`, `TX_POWER_LEVEL`, `DSP_MODE`, `VFO_MEM_MODE`, `MANUAL_PEAK`, `PMR171_RFG`, `PMR171_AB`: state the panel's own keys and knobs set (volume, power, DSP mode, memory mode, the TONE filter's frequency, RF gain, A/B). Volume, RF gain and Preamp (A/B, preamp-row) now also have rows of their own with no store id (ctl-rx), which read and set the same values, so the app can set them. So do the two halves of `DSP_MODE`, "NB" and "DSP mode" (app-noise); the manual notch's frequency has a row by its own store id (356).
 - `TScal0_High`, `TScal1_High`, `TScal2_High`, `TScal3_High`, `TScal4_High`, `TScal5_High`: the six touch panel calibration words; no touch panel.
 - `SPECTRUM_MAGNIFY`, `SPECTRUM_DB_DIV`, `SPECTRUM_SIZE`, `Scope_Graticule_Ypos`: set by the panel's span and range keys and the main view's layout at start (`pmr171_uikeys_glue.c`, `pmr171_mainview_glue.c`).
 - `TX_AUDIO_COMPRESS`: the panel's compressor item (`pmr171_menu_glue.c`). `DIGI_MODE_CONF`: set by the mode keys and apps (`ts.digital_mode`).
@@ -68,6 +68,7 @@ Not settings: the firmware keeps them itself. Each has no row on purpose (menu-o
 - `DSP_NOTCH_DECOR_BUFLEN`, `DSP_NOTCH_FFT_NUMTAPS`: the notch buffer and taps; the store's range is one value each (128, 64), so there is nothing to choose.
 - `BAND_REGION`: UHSDR's band-edge set; it follows our region setting (`Pmr171TxPolicy_BandFollow`, menu-out-fix-4), so a second control would let the two disagree.
 - `PMR171_FM_PRESET_9`, `PMR171_FM_PRESET_10`: broadcast FM presets 9 and 10 (keys 9 and 0), stored by a long press on the RADIO screen, as presets 1-8 are; presets are set from that screen, not from Settings.
+- `PMR171_FIRST_TX` (509): the day of the first transmission, stamped once by the radio and shown in ABOUT; nothing to set.
 - `PMR171_HVOL_MARK` (818): 1 once the handset volume drives the handset; a store without it loads the handset volume once as 64 (dead-settings-2).
 - `PMR171_APP_USE_0`, `PMR171_APP_USE_1`, `PMR171_APP_USE_2`, `PMR171_APP_USE_3`, `PMR171_APP_USE_4`, `PMR171_APP_USE_5`, `PMR171_APP_USE_6`, `PMR171_APP_USE_7` (819-825, 991; 991 is KEYER's, keyer-ui-2): the apps' use counts behind Apps shown's "used ones first", two 8-bit counts a word, counted each time an app opens from the apps screen (dead-settings-3).
 
@@ -88,7 +89,7 @@ Rows in the key panels (`firmware/uikeys/uikeys.c`) that had nothing behind them
 - RF panel, Attenuator (0, 10, 20 dB): no attenuator found on the board or in either stock (`docs/reports/keep-audit.md`, preamp and attenuator row).
 - R/X long, "Repeater offset" (Shift, Offset): the stock's R/X long is the RIT and XIT offsets, and the stock works repeaters with split and the tones (`docs/stock-firmware.md`, Repeaters); its channel record holds no shift or offset. The panel is now RIT and XIT.
 - RF long, USB audio "To the laptop": no level behind it in ours (the codec's USB receive audio has no gain setting). "From the laptop" became "Line in gain" ("USB/line in gain" until settings-app-fix): Settings' Line in gain (id 79), the line in jack's gain only: with USB audio or USB I/Q picked the computer's audio level sets TX, and the row shows "set by computer" (usb-gain-fix).
-- SPLIT long, CTCSS: the stock's L-Time (lead-in length) is not added: UHSDR's tone burst is a fixed 1 s, so there is nothing to set. Its L-Voice is the panel's Tone burst (Settings' FM tone burst, id 303). "Squelch by tone" became RX tone, the FM panel's RX tone item (UHSDR's tone detector); whether that detector gates the squelch was not traced in this job.
+- SPLIT long, CTCSS: the stock's L-Time (lead-in length) was not added then: UHSDR's tone burst is a fixed 1 s. Since stock-small (30 Dec 2026) it is the panel's Burst length and Settings' Tone burst length (id 508). Its L-Voice is the panel's Tone burst (Settings' FM tone burst, id 303). "Squelch by tone" became RX tone, the FM panel's RX tone item (UHSDR's tone detector); whether that detector gates the squelch was not traced in this job.
 
 ## CW decoder rows hidden (decoders-own, 14 Dec 2026)
 UHSDR's CW decoder is replaced by ours (`firmware/decrx/cwrx.c`, report `docs/reports/decoders-own.md`). Two of its rows have no meaning in ours and are hidden (`ST_M_NONE`); their store ids stay.
@@ -129,3 +130,7 @@ Settings › System's "Freq. calibration" (id 75, UHSDR's frequency calibration,
 ## FreeDV's rows and mode, removed (freedv-out, 28 Dec 2026)
 - "FreeDV mode" (key 0x1000 + 6), "FreeDV squelch" (store id 562) and "FreeDV SNR squelch" (key 0x1000 + 7), with the FreeDV panel on MODE hold and UHSDR's own FreeDV menu rows. FreeDV is out of the firmware (@picocryptfan, 27 Dec 2026: "You can remove freedv as it will never be on the radio"); its stations use RADE, planned for the companion app. The two keys and the store id are never used again.
 - "Mode" choice 9 was FreeDV: it keeps its number, is named "-", is stepped over and is refused when set. A radio left in FreeDV starts in plain LSB or USB, the side it had.
+
+## Voltmeter and dBm calibration rows, replaced (30 Dec 2026)
+- "Voltmeter cal." (id 178) and "dBm calibration" (379) changed our copy of the unit's factory values, with no way back to them, and the first could move the supply reading 10 %, past where the cut-offs protect. Settings › System now has the user's own corrections on top (ids 535 to 538), 0 being the factory's, the supply's held to 3 %.
+- The two ids stay in the store, hidden by `ST_M_NONE`, and hold the factory's values. A value changed there before becomes a correction at the next start (`user_cal_move`, `pmr171_eepromcal_glue.c`). CAT's calibration commands read and set them until power-off, as before.

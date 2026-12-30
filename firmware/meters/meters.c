@@ -10,10 +10,15 @@
 static const meters_board_t rows[] = {
     /* PMR-171, every variant: traced in its stock image. meter-fit: the shown forward curve (0.343 + 0.002125 x
      * (count - 62))^2 W is aramder's bench fit on one PMR-171 (issue #15, comment 7883473566: 14 pairs, 0.65 to 16.2 W,
-     * -2 % to +4 %), not checked on a second radio yet */
-    { METERS_PMR171, METERS_ANY_VARIANT, 1, { 1, 3, 1, 9, 3, 1, 3, 2 },
-      2500, 210, 2000, 10000, 3435, -40, 125, 25, 14.0f,
-      { METERS_LIMIT_X100, 0 }, 0, 62u, 0.343f, 0.002125f, 100u },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
+     * -2 % to +4 %), on a radio set to power range 1. full-power: on one set to range 0 that curve reads about 0.8 of a
+     * wattmeter, so range 0 has its own, fitted to that wattmeter's readings (docs/reports/full-power.md); which of the
+     * two, the range or the radio, makes the difference is not known. The watt limit reads what it did on both */
+#define PMR171_ROW(range, a, b) \
+    { METERS_PMR171, METERS_ANY_VARIANT, 1, { 1, 3, 1, 9, 3, 1, 3, 2 }, \
+      2500, 210, 2000, 10000, 3435, -40, 125, 25, 14.0f, \
+      { METERS_LIMIT_X100, 0 }, 0, 62u, a, b, 100u, range, 0.343f, 0.002125f }   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
+    PMR171_ROW(METERS_RANGE_5W, 0.343f, 0.002125f),     /* the first of a model's: the one till the range is read */
+    PMR171_ROW(METERS_RANGE_20W, 0.452f, 0.002268f),
 };
 
 __attribute__((used)) float pmr171_meter_curve_live[3];   /* meter-fit-4: read over SWD (meters.h); used: only written here, so LTO would drop it (review of #198, 20 Dec) */
@@ -39,10 +44,34 @@ const meters_board_t *meters_board(uint8_t model, uint8_t variant)
             continue;
         if (rows[i].variant == variant)
             return &rows[i];
-        if (rows[i].variant == METERS_ANY_VARIANT)
+        if (rows[i].variant == METERS_ANY_VARIANT && !any)
             any = &rows[i];
     }
     return any ? any : &rows[0];
+}
+
+const meters_board_t *meters_board_range(const meters_board_t *b, uint8_t range)
+{
+    for (size_t i = 0; b && i < sizeof rows / sizeof rows[0]; i++)
+        if (rows[i].model == b->model && rows[i].variant == b->variant && rows[i].range == range)
+            return &rows[i];
+    return b;
+}
+
+void meters_set_range(meters_t *m, uint8_t range)
+{
+    const meters_board_t *b = meters_board_range(m->b, range);
+    if (b == m->b)
+        return;
+    m->b = b;
+    meters_curve_live(b);
+}
+
+uint16_t meters_user_cal(uint16_t cal, int32_t user)
+{
+    const int32_t u = user > METERS_USER_CAL_MAX ? METERS_USER_CAL_MAX : user < -METERS_USER_CAL_MAX ? -METERS_USER_CAL_MAX : user;
+    const int32_t v = (int32_t)cal + u;
+    return v < 0 ? 0u : (uint16_t)v;
 }
 
 uint32_t meters_battery_10mv(const meters_board_t *b, uint32_t avg_count, uint16_t cal)
@@ -98,6 +127,20 @@ void meters_power(const meters_board_t *b, float fwd_avg, float rev_avg,
 bool meters_fwd_none(const meters_board_t *b, float fwd_count)
 {
     return fwd_count < (float)b->fwd_none_count;   /* at rest 45 to 68 on two radios; 100 is about 0.18 W on the curve */
+}
+
+float meters_real_w(const meters_board_t *b, uint8_t sensor_null, float count)
+{
+    if (b->fwd_curve_a > 0.0f) {
+        const float n = count < (float)b->fwd_rest_count ? 0.0f : count - (float)b->fwd_rest_count;
+        const float v = b->fwd_curve_a + b->fwd_curve_b * n;
+        return v * v;
+    }
+    float w, dbm;
+    if (count != count)
+        return NAN;
+    power_from_adc(b, count, (float)((sensor_null - 100.0) / 1000.0), 0.0f, &w, &dbm);
+    return w * (METERS_LIMIT_X100 / 100.0f);
 }
 
 #if PMR171_SWR_REST
@@ -247,11 +290,13 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
     /* meter-fit: the shown forward watts from the row's counts curve, the meter scale a per-unit trim on top. No
      * carrier keeps the floor's figure; fwd_w (the stock's, x1 on a curve row) still feeds the SWR and its users */
     if (fwd_none || !curve)
-        p->shown_w = p->fwd_w;
+        p->shown_w = p->limit_w = p->fwd_w;
     else {
         const float n = fwd_avg > b->fwd_rest_count ? fwd_avg - b->fwd_rest_count : 0.0f;
         const float v = b->fwd_curve_a + b->fwd_curve_b * n;
         p->shown_w = v * v * (meter_scale / 100.0f);
+        const float l = b->limit_curve_a > 0.0f ? b->limit_curve_a + b->limit_curve_b * n : v;
+        p->limit_w = l * l * (meter_scale / 100.0f);
     }
 }
 
@@ -340,6 +385,57 @@ void meters_power_vu(const meters_vu_t *v, float swr_max, float fwd_avg, float r
         p->swr = swr_max;
 }
 
+/* tune-stages: the raw reading's rows, one per model and board variant measured */
+typedef struct {
+    uint8_t  model, variant;
+    uint16_t rest_lo, rest_hi; /* a rest count outside these is no rest count */
+    uint16_t seen;             /* counts over rest under which a detector shows nothing */
+    float    a, b;             /* watts = (a + b x counts over rest)^2 */
+} raw_row_t;
+static const raw_row_t raw_rows[] = {
+    /* PMR-171, variant 2, both radios measured (one on power range 0, one on 1). The curve: the row above, aramder's
+     * fit; the reflected detector answers like the forward one (327 against 333 counts and 765 against 775 with nearly
+     * all coming back, 25 Dec 2026). Rest: 40 to 68 in 286 readings before key-ups on the two radios; to 84, five times
+     * the 5 counts one result spreads over their mean of 60. Seen: five times that spread too (tune-safe-design.md) */
+    { METERS_PMR171, 2, 36, 84, 25, 0.343f, 0.002125f },
+};
+
+static const raw_row_t *raw_row(uint8_t model, uint8_t variant)
+{
+    for (size_t i = 0; i < sizeof raw_rows / sizeof raw_rows[0]; i++)
+        if (raw_rows[i].model == model && raw_rows[i].variant == variant)
+            return &raw_rows[i];
+    return NULL;
+}
+
+bool meters_raw_known(uint8_t model, uint8_t variant)
+{
+    return raw_row(model, variant) != NULL;
+}
+
+void meters_raw_swr(uint8_t model, uint8_t variant, float fwd_count, float rev_count, float fwd_rest, float rev_rest,
+                    meters_raw_t *r)
+{
+    const raw_row_t *w = raw_row(model, variant);
+    *r = (meters_raw_t){ .kind = METERS_RAW_NOT_READ };
+    /* each written so that a NaN fails it; 4095: a 12-bit ADC, so METERS_READ_FAILED is out too */
+    if (!w || !(fwd_count >= 0.0f && fwd_count <= 4095.0f) || !(rev_count >= 0.0f && rev_count <= 4095.0f)
+        || !(fwd_rest >= w->rest_lo && fwd_rest <= w->rest_hi) || !(rev_rest >= w->rest_lo && rev_rest <= w->rest_hi))
+        return;
+    const float nf = fwd_count - fwd_rest, nr = rev_count - rev_rest, seen = w->seen;
+    const float vf = w->a + w->b * nf, vr = w->a + w->b * (nr >= seen ? nr : seen);   /* the roots of the watts */
+    if (nr >= seen)
+        r->rev_w = vr * vr;
+    if (!(nf >= seen)) {
+        r->kind = METERS_RAW_NO_FWD;
+        return;
+    }
+    r->fwd_w = vf * vf;
+    r->kind = nr >= seen ? METERS_RAW_SWR : METERS_RAW_UNDER;
+    const float s = vr < 0.98f * vf ? ceilf(100.0f * (vf + vr) / (vf - vr)) : (float)METERS_RAW_SWR_MAX;
+    r->swr_x100 = s < (float)METERS_RAW_SWR_MAX ? (uint16_t)s : METERS_RAW_SWR_MAX;
+}
+
 float meters_x1_shown_w(const meters_board_t *b, uint8_t sensor_null, uint16_t fwd_trim, float x1_w)
 {
     meters_power_t p = { 0 };
@@ -360,6 +456,40 @@ bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config)
     if (!(low_power_config & 0x80u))
         return false;
     return battery_10mv < ((low_power_config & 0x7fu) + 30u) * 10u;
+}
+
+int meters_lowv_left(meters_lowv_t *s, uint32_t ms, uint32_t battery_10mv, uint8_t low_power_config, bool may,
+                     uint32_t touched_ms)
+{
+    const uint32_t gone = s->on ? ms - s->last : 0u, touched = ms - touched_ms;
+    s->last = ms;
+    s->on = false;
+    if (!s->seen) {
+        s->seen = true;
+        s->cfg = low_power_config;
+    }
+    if (battery_10mv == 0)
+        return -1;
+    const bool low = meters_low_battery(battery_10mv, low_power_config);
+    if (s->cfg != low_power_config) {
+        if (low && !meters_low_battery(battery_10mv, s->cfg))
+            s->unmet = true;
+        s->cfg = low_power_config;
+    }
+    if (!low)
+        s->unmet = false;
+    if (!low || s->unmet) {
+        s->under = 0;
+        return -1;
+    }
+    if (!may)
+        return -1;
+    s->on = true;
+    s->under = gone >= METERS_LOWV_MS - s->under ? METERS_LOWV_MS : s->under + gone;
+    uint32_t left = METERS_LOWV_MS - s->under;
+    if (battery_10mv > METERS_LOWV_HOLD_10MV && touched < METERS_LOWV_TOUCH_MS && left < METERS_LOWV_TOUCH_MS - touched)
+        left = METERS_LOWV_TOUCH_MS - touched;
+    return (int)((left + 999u) / 1000u);
 }
 
 bool meters_swr_trip(const meters_board_t *b, float swr, uint8_t threshold, uint8_t *count)
@@ -640,7 +770,7 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     /* meter-users: the larger of a fixed factor on the stock's watts and the shown (scaled) watts, at either
      * trim (power-watts.md 2): a mis-set meter scale can make the limit act sooner, never later; NaN stays NaN */
     const float x1 = m->pwr_other.fwd_x1_w > m->pwr.fwd_x1_w ? m->pwr_other.fwd_x1_w : m->pwr.fwd_x1_w;
-    const float shown = m->pwr_other.shown_w > m->pwr.shown_w ? m->pwr_other.shown_w : m->pwr.shown_w;   /* meter-fit */
+    const float shown = m->pwr_other.limit_w > m->pwr.limit_w ? m->pwr_other.limit_w : m->pwr.limit_w;   /* meter-fit; full-power: by the limit's own curve */
     const uint16_t f = m->b->limit_x100[m->vu ? 1 : 0];   /* meter-followup: 0, not known: NaN (over) */
     const float k = f ? x1 * (f / 100.0f) : NAN;
     m->trip_fwd_w = (k != k || shown != shown) ? NAN : (shown > k ? shown : k);

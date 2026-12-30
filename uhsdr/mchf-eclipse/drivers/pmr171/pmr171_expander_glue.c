@@ -168,7 +168,7 @@ void Pmr171Expander_Init(void)
     DWT->LAR = 0xC5ACCE55u;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     Pmr171I2c_PinsInit();
-    pmr171_expanders_failed = expander_start_ms(&pmr171_expanders, &pmr171_i2c, Pmr171Expander_WaitMs);
+    pmr171_expanders_failed = expander_start_front_off(&pmr171_expanders, &pmr171_i2c); /* on: Pmr171Bk_RxChange */
     /* the stock's saved model (setting 63), read again at every start-up: the import
      * runs once and later, and this needs no setting of ours. Bytes 0-127 only,
      * through the import's read path (read only). Not readable: today's rules. */
@@ -280,6 +280,29 @@ void Pmr171Expander_SpeakerAmp(void)
     /* spkamp-tx: not while a key-up holds it off; the unkey turns it on then */
     if (!on && Pmr171TxSwitch_SpkMayOn() && expander_set_bit(&pmr171_expanders, 0, 3, 1) == EXP_OK)
         on = 1;
+}
+
+void Pmr171Expander_SpeakerSleep(int asleep)
+{
+    static uint8_t off;
+    if ((asleep != 0) != off && Pmr171TxSwitch_SpkMayOn() && expander_set_bit(&pmr171_expanders, 0, 3, !asleep) == EXP_OK)
+        off = asleep != 0;
+}
+
+static uint32_t front_ms;       /* the last try */
+static uint8_t front_asked;     /* a receive tune has asked for it: until then the chips behind it aren't set */
+void Pmr171Expander_FrontOn(void)
+{
+    for (unsigned t = 0; t < 3u && pmr171_expanders.front_off; t++) expander_front_on(&pmr171_expanders);
+    front_ms = HAL_GetTick();
+    front_asked = 1;
+}
+
+/* A front end still off after that is tried again by itself: a radio left on one frequency would stay deaf */
+void Pmr171Expander_FrontRetry(uint32_t ms)
+{
+    if (front_asked && pmr171_expanders.front_off && ms - front_ms >= PMR171_FRONT_RETRY_MS)
+        Pmr171Expander_FrontOn();
 }
 
 void Pmr171Expander_PanelReset(void)

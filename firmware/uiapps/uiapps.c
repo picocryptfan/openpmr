@@ -531,6 +531,15 @@ static ua_out_t links_key(ua_state_t *s, unsigned key, int is_long, int arg)
     }
 }
 
+uint32_t ua_swr_marker(ua_state_t *s, uint32_t lo, uint32_t hi)
+{
+    const uint32_t first = (lo - s->band_lo) / UA_MK_STEP * UA_MK_STEP;
+    const uint32_t last = (hi - s->band_lo + UA_MK_STEP - 1u) / UA_MK_STEP * UA_MK_STEP;
+    s->mk = s->mk < first ? first : s->mk > last ? last : s->mk;
+    const uint32_t hz = s->band_lo + s->mk;
+    return hz < lo ? lo : hz > hi ? hi : hz;
+}
+
 static ua_out_t swr_key(ua_state_t *s, unsigned key, int is_long, int arg)
 {
     const uint32_t span = s->band_hi > s->band_lo ? s->band_hi - s->band_lo : 0;
@@ -765,7 +774,7 @@ unsigned ua_hop_rows(const ua_hop_t *h, ua_about_row_t *o)
     i++;
     o[i].label = "Hop set";
     if (h->set)
-        snprintf(o[i].value, UA_ABOUT_VALUE, "Memories %u-%u", h->mem_first, h->mem_last);
+        snprintf(o[i].value, UA_ABOUT_VALUE, "Stored channels %u-%u", h->mem_first, h->mem_last);
     else
     {
         hop_mhz(a, sizeof a, h->start_hz);
@@ -786,13 +795,13 @@ unsigned ua_hop_rows(const ua_hop_t *h, ua_about_row_t *o)
         snprintf(o[i].value, UA_ABOUT_VALUE, "-");
     i++;
     o[i].label = "Pattern";
-    snprintf(o[i].value, UA_ABOUT_VALUE, "%s", h->pattern ? "Stock" : "Keyed");
+    snprintf(o[i].value, UA_ABOUT_VALUE, "%s", h->pattern ? "In order" : "Keyed");
     i++;
     o[i].label = "Key";
     if (h->key_ok)
         snprintf(o[i].value, UA_ABOUT_VALUE, "Slot %u, id %04X", h->key_slot, h->key_id);
     else
-        snprintf(o[i].value, UA_ABOUT_VALUE, "Slot %u: no key", h->key_slot);
+        snprintf(o[i].value, UA_ABOUT_VALUE, h->pattern ? "Slot %u: no key, none needed" : "Slot %u: no key", h->key_slot);
     i++;
     o[i].label = "Sync";
     snprintf(o[i].value, UA_ABOUT_VALUE, "%s", h->sync < 4u ? sync[h->sync] : "?");
@@ -902,9 +911,23 @@ unsigned ua_gps_rows(const ua_gps_t *g, ua_about_row_t *o)
     return UA_GPS_ROWS;
 }
 
+uint16_t ua_first_tx_stamp(unsigned year, unsigned month, unsigned day)
+{
+    if (year < 2026u || year > 2099u || month < 1u || month > 12u || day < 1u || day > 31u)
+        return UA_FIRST_TX_NO_DATE;
+    return (uint16_t)(((year - 2000u) << 9) | (month << 5) | day);
+}
+void ua_first_tx_text(uint16_t v, char out[UA_ABOUT_VALUE])
+{
+    const unsigned y = 2000u + (v >> 9), m = (v >> 5) & 15u, d = v & 31u;
+    if (v == 0u) snprintf(out, UA_ABOUT_VALUE, "none recorded");
+    else if (v == UA_FIRST_TX_NO_DATE || ua_first_tx_stamp(y, m, d) != v) snprintf(out, UA_ABOUT_VALUE, "yes, the clock wasn't set");
+    else snprintf(out, UA_ABOUT_VALUE, "%04u-%02u-%02u", y, m, d);
+}
+
 unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
 {
-    char uid[28];
+    char uid[28], first[UA_ABOUT_VALUE];
     const char *src, *state;
     snprintf(uid, sizeof uid, "%08lX%08lX%08lX", (unsigned long)in->uid[0], (unsigned long)in->uid[1], (unsigned long)in->uid[2]);
     ua_about_cal(in->cal, &src, &state);
@@ -916,8 +939,10 @@ unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
     about_put(&o[5], "Serial number", uid);
     about_put(&o[6], "Calibration from", src);
     about_put(&o[7], "Calibration", state);
-    about_put(&o[8], "Source code", UA_ABOUT_URL);
-    about_put(&o[9], "Licence", UA_ABOUT_LICENCE);
+    ua_first_tx_text(in->first_tx, first);
+    about_put(&o[8], "First transmission", first);
+    about_put(&o[9], "Source code", UA_ABOUT_URL);
+    about_put(&o[10], "Licence", UA_ABOUT_LICENCE);
     return UA_ABOUT_ROWS;
 }
 

@@ -47,6 +47,7 @@ static volatile uint8_t  rx_buf[PMR171_RX_SIZE];
 static volatile uint32_t rx_head, rx_tail;
 static volatile bool pmr_open;
 static volatile uint8_t ft817_port;
+static void cat_from(enum cat_iface port) { (void)port; }   /* its own test: test_gpsout.c */
 int Pmr171Oproto_UsbQueued(void);
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
 static uint32_t tick;
@@ -83,6 +84,8 @@ static void link_keys_off(void) {}
 static void Pmr171Sstv_SessionEnd(int port) { (void)port; }
 static int Pmr171CwText_Cat(void) { return 0; }   /* cat-cwtext: CAT's CW text: test_catptt_glue */
 static void Pmr171WsprTx_LinkGone(int port) { (void)port; }   /* its own test: wsprsend.h */
+static int ended;                       /* link-stops: the port was told its runs end; their own test: test_send_glue.c */
+static void runs_gone(int port) { ended += port == 0; }
 static void Pmr171Aprs_KissClosed(int port) { (void)port; }
 static void Pmr171Menu_SetCancel(void) {}
 static int gone_n, gone_port;               /* the update question the port asked for: what it does is test_fwupdate_glue */
@@ -468,7 +471,9 @@ static void r2_held(uint32_t t0, const char *at)
     pass(t);
     CHECK(byes == 1 && Q.byed && Q.open && ft_op_n == 0, "%s R2: the BYE at the cap taken, the rest waits", at);
     rts.hello = false;                      /* DTR fell: rtsrule_lines, then link_closed */
+    ended = 0;
     port_closed(&ports[0], 0);
+    CHECK(ended == 1, "%s R2: port_closed ends what the port's client started", at);
     CHECK(gone_n == 1 && gone_port == 0, "%s R2: port_closed tells the update question its port went", at);
     CHECK(Q.byed && closes == 1, "%s R2: port_closed leaves the claim's queue ended", at);
     cap_on = hold_on = false;               /* the next pass */
@@ -897,11 +902,13 @@ static void beside(uint32_t t0, const char *at)
         closes = tx_offs = 0;
         while (t - last < 4900u) { host(poll, qn, t += 100); loop1(t); }
         CHECK(closes == 0 && cat_keyed(), "%s beside %d: still open under 5 s", at, stock_cat);
+        ended = 0;
         host(poll, qn, t = last + 4999u);
         loop1(t);
         CHECK(closes == 0, "%s beside %d: open at 4.999 s", at, stock_cat);
         loop1(t = last + 5000u);
         CHECK(closes == 1 && !rts.hello && !keyed_any() && tx_offs == 1, "%s beside %d: closed at 5 s though the CAT sent on, and unkeyed (%d, %d)", at, stock_cat, closes, tx_offs);
+        CHECK(ended == 1, "%s beside %d: 5 s of silence ends what the port's client started (%d)", at, stock_cat, ended);
         host(on, cn, t += 1);
         loop1(t += 1);
         CHECK(cat_keyed(), "%s beside %d: the port is the CAT's again", at, stock_cat);
@@ -1460,6 +1467,30 @@ static void review_6(void)
     CHECK(cat_ptt_active && cat_driver.cat_ptt_active, "a stop on USB leaves the other ports' CAT key-ups (%d, %d)", cat_ptt_active, cat_driver.cat_ptt_active);
 }
 
+/* link-clock-2: a KISS frame in two packets, the first stamped d ms after the pass read its now: the pass must not take the
+ * frame for idle, or the second packet's data is read as the CAT's, and a PTT off among it ends the transmission */
+static void newer(uint32_t t, uint32_t d, const char *at)
+{
+    uint8_t f[80];
+    memset(f, 'A', sizeof f);
+    f[0] = KISS_FEND;
+    f[1] = 0;
+    memcpy(f + USBQ_PKT + 2, ptt_off, sizeof ptt_off);
+    f[sizeof f - 1] = KISS_FEND;
+    beside_open(t);
+    host(ptt_on, sizeof ptt_on, t += 2);
+    loop1(t += 2);
+    CHECK(keyed_any(), "%s: the CAT program transmits", at);
+    const int n = kiss_n;
+    t += 10;
+    host(f, USBQ_PKT, t + d);
+    usb_pass(t);
+    CHECK(opq.open, "%s: %u ms newer: the frame is still open", at, (unsigned)d);
+    host(f + USBQ_PKT, sizeof f - USBQ_PKT, t += d + 1);
+    loop1(t += 2);
+    CHECK(keyed_any() && kiss_n == n + 1, "%s: %u ms newer: its data ends no transmission", at, (unsigned)d);
+}
+
 int main(int argc, char **argv)
 {
     struct oproto_msg m = { .type = OP_HELLO };
@@ -1476,6 +1507,10 @@ int main(int argc, char **argv)
     CHECK(hn > 0 && bn > 0 && pn > 0 && stk_n == 9 && stk_pn == 8, "frames built");
     set_up();
     behind_ours();
+    for (uint32_t d = 0; d < 4; d++) {
+        newer(1000u, d, "t=1000");
+        newer(0xFFFFFFFFu - 14u, d, "t~2^32");
+    }
     look_ahead();
     review_6();
     fends(1000);

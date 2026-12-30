@@ -642,6 +642,15 @@ uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-
 #define EEPROM_PMR171_BACKLIGHT                     497     // PMR-171 SET: BACKLIGHT 0-5, ts.lcd_backlight_brightness, 0 brightest (the default)
 #define EEPROM_PMR171_FAN_TEMP                      498     // PMR-171 SET: FAN-EN-TEMP 30-70 degC (45 by default)
 #define EEPROM_PMR171_FAN_AUTO                      499     // PMR-171 SET: FAN-AUTO 0-1 (on by default)
+#define EEPROM_PMR171_GPS_OUT                       504     // PMR-171 SET: GPS_TRANS 0-1, the GPS module's sentences passed on to the computer (off by default)
+#define EEPROM_PMR171_RXSQL                         534     // PMR-171: the squelch outside FM, 0 off (the default), 1-20: 3 to 22 dB over the noise
+#define EEPROM_PMR171_USER_RX_FREQ                  535     // PMR-171: the user's frequency correction, receive, -200 to 200 in 0.1 ppm (0, the factory's, by default)
+#define EEPROM_PMR171_USER_TX_FREQ                  536     // PMR-171: the same, transmit, on top of the stock's id 546
+#define EEPROM_PMR171_USER_VOLT                     537     // PMR-171: the user's supply correction on top of 178, -30 to 30, about 0.1 % each (0 by default)
+#define EEPROM_PMR171_USER_DBM                      538     // PMR-171: the user's S-meter correction on top of 379, -30 to 30 dB (0 by default); 539 is free
+#define EEPROM_PMR171_BURST_TIME                    508     // PMR-171 SPLIT held: L-Time, the FM tone burst's length, 50-300 in 10 ms units (100, 1 s, by default)
+#define EEPROM_PMR171_FIRST_TX                      509     // PMR-171 ABOUT: the day of the first transmission, (year - 2000) << 9 | month << 5 | day; 1 the clock wasn't set, 0 none
+#define EEPROM_PMR171_CHAN_LEVELS                   510     // PMR-171: a recalled channel sets the levels saved with it 0-1, the stock's "Factory Reset" switch (off by default)
 #define EEPROM_PMR171_BAND_PULL                     505     // PMR-171 SET: OUT-BAND-EN 0-1, a band change or recall outside the band goes to band start + 3 kHz (off, keep the frequency, by default)
 #define EEPROM_PMR171_VOX_EN                        506     // PMR-171 SET: VOX_EN 0-1, VOX on USB audio (off by default)
 #define EEPROM_PMR171_VOX_THRESHOLD                 507     // PMR-171 SET: VOX_THRESHOLD 0-100, 0 off (10 by default)
@@ -748,6 +757,7 @@ uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-
 #define EEPROM_PMR171_CLOCK_SECS                    875     // PMR-171 small-fixes: the clock's seconds, 0 off, 1 shown (default, as before)
 #define EEPROM_PMR171_TUNER_SEARCH                  877     // PMR-171 tuner: search, 0 the stock's (default), 1 ours (long)
 #define EEPROM_PMR171_PA_TEMP_LIMIT                 878     // PMR-171 pa-temp-limit: PA TEMP LIMIT, degC, 40-70, default 70; 877 is tuner-stock-search's
+#define EEPROM_PMR171_PA_THROTTLE                   637     // PMR-171 full-power: PA THROTTLE FROM, degC, 40-65, 66 off, default 50
 #define EEPROM_PMR171_TUNER_MEM                     879     // PMR-171 tuner memory: 1 once 571-618 hold the 24-match form
 #define EEPROM_PMR171_PWRTAB                        880     // PMR-171 pwr-table: 880-963 the power table, 6 points per drive slot with a row (firmware/pwrtab), one u16 each: step in bits 15-11, 0.1 W in 10-0; 0 empty
 #define EEPROM_PMR171_TUNER_SWR                     964     // PMR-171 tuner memory: 964-987 each match's SWR x100 (bits 9-0) and check (15-10), slot k at 964+k (firmware/tuner)
@@ -763,6 +773,7 @@ uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-
 #define PMR171_JS8_INFO_IDS                         15
 #define EEPROM_PMR171_SPUR_TX                       1012    // PMR-171 spur-guard: 1 allows TX on 10 m and 6 m, 0 (the default) not
 #define EEPROM_PMR171_TUNE_HOLD                     1013    // PMR-171 tune-outside: "Hold TUNE", 0 the radio's own tuner (the default), 1 a carrier for an outside one
+#define EEPROM_PMR171_OUT_NEEDS                     502     // PMR-171 tune-wire: "Outside tuner W", 0 1 W, 1 2.5 W, 2 5 W, 3 7 W (default)
 #define EEPROM_PMR171_PWR_BY                        1015    // PMR-171 watts-screen: "Power set by", 0 watts (the default), 1 steps
 #define EEPROM_PMR171_PWR_PCT                       1014    // PMR-171 watts-power: "100 % means 20 W", 1: a program's 0-100 % is 0.2 W each; 0 (the default): the stock's step
 #define EEPROM_PMR171_WC_LAST                       1016    // PMR-171 world-read: 1016-1018 the channel in use: a built-in one by frequency low, high, mode and a check of its row, one of the user's own by its index and check (firmware/worldchan), 0 none

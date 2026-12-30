@@ -105,7 +105,7 @@ Both licences fit a GPLv3 fork and the web app. **Pick: ChaCha20-Poly1305.** The
 
 ### The stock's Hop Count
 - Hop Count goes to Hop rate (clamped to 50) and, under the Stock order pattern, to the memory set 1 to Hop Count.
-- Stock order: memories 1 to N in order, restarting at each GPS pulse, no key: for hopping with stock radios, if they hop on air at all (not confirmed).
+- Stock order: memories 1 to N in order, restarting at each GPS pulse, no key: for hopping with stock radios, if they hop on air at all (not confirmed). Built 30 Dec 2026, receive only; the rows say "stored channels" and "in order".
 
 ## 4. Settings, screens, protocol and tests
 | setting | range | default |

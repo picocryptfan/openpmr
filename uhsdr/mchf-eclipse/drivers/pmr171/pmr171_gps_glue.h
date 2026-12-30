@@ -13,7 +13,9 @@ struct gps_fix;                       /* firmware/gps/gps.h: kept out of UHSDR's
 #define PMR171_GPS_CLOCK_DEFAULT  1u   /* EEPROM_PMR171_GPS_CLOCK: the clock set from GPS UTC, on by default */
 #define PMR171_GPS_GRID_DEFAULT   1u   /* EEPROM_PMR171_GPS_GRID: the station grid from GPS, on by default */
 
-extern uint8_t pmr171_gps_en, pmr171_gps_clock, pmr171_gps_grid;
+#define PMR171_GPS_OUT_DEFAULT    0u   /* EEPROM_PMR171_GPS_OUT: the stock's GPS_TRANS, the sentences passed on to the computer, off by default */
+
+extern uint8_t pmr171_gps_en, pmr171_gps_clock, pmr171_gps_grid, pmr171_gps_out;
 
 /* the main loop: start or stop the port, parse what came in, set the clock */
 void     Pmr171Gps_Tick(void);

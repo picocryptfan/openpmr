@@ -219,7 +219,34 @@ static void AudioManagement_CalcTxIqGain(volatile iq_float_t* var, float32_t adj
     var->i = (1.0f + adj) / most;
     var->q = (1.0f - adj) / most;
 }
+
+/* The translated path's gain: the user's own TX IQ rows when any is set (they were set by ear or meter against what goes
+ * out, so they stand alone), else this unit's trim, as the stock applies it at each frequency set (0x080349e0), on every
+ * band the I/Q path sends on. The rows go through CalcTxIqGain. The trim alone is 1 + v and 1 - v, as the stock's: the two
+ * sides together stay what they were, so the watts are the ones asked for (held to 1 on the stronger side, a trim cost
+ * power; what goes out follows the two sides' mean). At most 1.23 of the factor on one side: under full scale at 0.55. */
+int Pmr171EepromCal_IqTrim(void);   // pmr171_eepromcal_glue.c
+static void AudioManagement_CalcTxTransOn(volatile iq_float_t* var, float32_t freq, float32_t phase)
+{
+    for (int32_t idx = 0; idx < IQ_FREQ_NUM; idx++)
+    {
+        if (AudioManagement_GetBalanceValFromStruct(&iq_adjust[idx], IQ_TX_TRANS_ON_GAIN) != IQ_BALANCE_OFF)
+        {
+            AudioManagement_CalcTxIqGain(var, AudioManagement_CalcTxAdjust(iq_adjust, IQ_TX_TRANS_ON_GAIN, freq, SCALING_FACTOR_IQ_AMPLITUDE_ADJUST), phase);
+            return;
+        }
+    }
+    const float32_t v = (float)(Pmr171EepromCal_IqTrim() * 5) / 2731.0f;
+    if (phase != 0.0f)   /* a phase row of the user's beside it */
+    {
+        AudioManagement_CalcTxIqGain(var, v, phase);
+        return;
+    }
+    var->i = 1.0f + v;
+    var->q = 1.0f - v;
+}
 #else
+#define AudioManagement_CalcTxTransOn(var, freq, phase) AudioManagement_CalcIqGainAdjustVarHelper(var, AudioManagement_CalcTxAdjust(iq_adjust, IQ_TX_TRANS_ON_GAIN, freq, SCALING_FACTOR_IQ_AMPLITUDE_ADJUST))
 #define AudioManagement_CalcTxAdjust AudioManagement_CalcAdjustInFreqRangeHelperNew
 #define AudioManagement_CalcTxIqGain(var, adj, phase) AudioManagement_CalcIqGainAdjustVarHelper(var, adj)
 #endif
@@ -260,11 +287,7 @@ void AudioManagement_CalcIqPhaseGainAdjust(float freq)
             freq,
             SCALING_FACTOR_IQ_PHASE_ADJUST);
 
-    AudioManagement_CalcTxIqGain(&ts.tx_adj_gain_var[IQ_TRANS_ON],AudioManagement_CalcTxAdjust(
-            iq_adjust,
-            IQ_TX_TRANS_ON_GAIN,
-            freq,
-            SCALING_FACTOR_IQ_AMPLITUDE_ADJUST), ads.iq_phase_balance_tx[IQ_TRANS_ON]);
+    AudioManagement_CalcTxTransOn(&ts.tx_adj_gain_var[IQ_TRANS_ON], freq, ads.iq_phase_balance_tx[IQ_TRANS_ON]);
 
     AudioManagement_CalcTxIqGain(
             &ts.tx_adj_gain_var[IQ_TRANS_OFF],

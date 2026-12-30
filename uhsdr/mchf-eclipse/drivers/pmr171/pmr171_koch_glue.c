@@ -100,7 +100,7 @@ void Pmr171CwPrac_Mix(float *left, float *right, uint32_t n)
 {
     if (!pmr171_cw_practice || ts.txrx_mode != TRX_MODE_RX || ts.dmod_mode != DEMOD_CW) { p_gain = 0.0f; p_mode = 0xFF; return; }
     const uint8_t m = ts.cw_keyer_mode == CW_KEYER_MODE_STRAIGHT ? CWPRAC_STRAIGHT : ts.cw_keyer_mode == CW_KEYER_MODE_IAM_A ? CWPRAC_IAMBIC_A
-                    : ts.cw_keyer_mode == CW_KEYER_MODE_ULTIMATE ? CWPRAC_ULTIMATE : CWPRAC_IAMBIC_B;
+                    : ts.cw_keyer_mode == CW_KEYER_MODE_ULTIMATE ? CWPRAC_ULTIMATE : ts.cw_keyer_mode == CW_KEYER_MODE_BUG ? CWPRAC_BUG : CWPRAC_IAMBIC_B;
     if (m != p_mode || ts.cw_keyer_speed != p_wpm) { cwprac_init(&p_k, (enum cwprac_mode)m, ts.cw_keyer_speed); p_mode = m; p_wpm = ts.cw_keyer_speed; }
     if (p_hz != ts.cw_sidetone_freq) { softdds_setFreqDDS(&p_dds, ts.cw_sidetone_freq, ts.samp_rate, false); p_hz = ts.cw_sidetone_freq; }
     bool dit = Board_DitLinePressed(), dah = Board_PttDahLinePressed();

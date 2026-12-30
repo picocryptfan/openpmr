@@ -74,7 +74,19 @@ uint32_t spipll_r1(unsigned g, unsigned code)
     return w;
 }
 
+int32_t spipll_user_hz(uint32_t hz, int32_t tenths)
+{
+    const int64_t c = tenths > SPIPLL_USER_MAX ? SPIPLL_USER_MAX : tenths < -SPIPLL_USER_MAX ? -SPIPLL_USER_MAX : tenths;
+    const int64_t v = (int64_t)hz * c;
+    return (int32_t)((v + (v < 0 ? -5000000 : 5000000)) / 10000000);
+}
+
 spipll_result_t spipll_tune(const spipll_plan_t *p, uint32_t hz, unsigned g, spipll_words_t *out)
+{
+    return spipll_tune_by(p, hz, 0, g, out);
+}
+
+spipll_result_t spipll_tune_by(const spipll_plan_t *p, uint32_t hz, int32_t by, unsigned g, spipll_words_t *out)
 {
     const spipll_range_t *r = 0;
 
@@ -105,7 +117,7 @@ spipll_result_t spipll_tune(const spipll_plan_t *p, uint32_t hz, unsigned g, spi
     den /= scale;
     unit *= scale;
 
-    uint64_t lo = (uint64_t)hz + (r->hf ? p->if_hz : 0u);
+    uint64_t lo = (uint64_t)((int64_t)hz + by) + (r->hf ? p->if_hz : 0u);
     uint64_t vco = lo * r->ratio;
     uint64_t n = vco / p->ref_hz;
     uint64_t rest = vco % p->ref_hz;

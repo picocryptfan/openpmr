@@ -47,7 +47,8 @@ int kiss_port_take(struct kiss_port *k, bool in_other, uint8_t b, uint32_t now_m
 
 bool kiss_port_busy(const struct kiss_port *k, uint32_t now_ms)
 {
-    return k->in && (uint32_t)(now_ms - k->last_ms) < KISS_PORT_IDLE_MS;
+    /* either way round, as oproto_elapsed (oproto.h): a now read before the last byte's stamp is in the frame too */
+    return k->in && (now_ms - k->last_ms < KISS_PORT_IDLE_MS || k->last_ms - now_ms < KISS_PORT_IDLE_MS);
 }
 
 /* send-review-2 note 7: the FT-817 EEPROM read (BB) and write (BC) take an address's high byte as

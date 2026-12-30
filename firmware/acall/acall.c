@@ -10,7 +10,7 @@ static const char *const end_text[ACL_E_COUNT_] = {
     "", "Done", "Stopped: a key", "Stopped: PTT", "Stopped: a protection tripped", "Stopped: the TX timer",
     "Stopped: the mode changed", "Stopped: the band changed", "Stopped: screen left", "Stopped: TX dropped",
     "TX refused", "No such slot", "Slot is off", "Slot is empty", "Set your callsign first", "Set your grid first",
-    "Text too long",
+    "Text too long", "Stopped: its app is gone",
 };
 
 void acl_defaults(struct acl_cfg *c)

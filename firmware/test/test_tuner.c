@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "tuner.h"
+#include "wattstab.h"
+#include "eepromcal.h"
 #include "txp_pmr171.h"
 #include "txswitch.h"
 /* fix-26-5 (#26 review, M3): the relay planner's old PMR-171 constants; the tests below check the PMR-171
@@ -30,7 +32,8 @@ static double complex zin(double hz, double complex z, int side, double l_nh, do
 {
     double w = 2 * 3.14159265358979 * hz;
     double complex jl = I * w * l_nh * 1e-9, yc = I * w * c_pf * 1e-12;
-    if (side == 0) return 1.0 / (1.0 / z + yc) + jl;
+    if (side == 0) return z + jl;                           /* own-tuner: 0x8, no capacitors in */
+    if (side == 2) return 1.0 / (1.0 / z + yc) + jl;
     return 1.0 / (1.0 / (z + jl) + yc);
 }
 static double swr_of(double complex zi)
@@ -76,13 +79,13 @@ static double brute(const sim_t *s)
 /* The stock's order as traced: on each side, each inductor alone (no
  * capacitor), keep the best; then each capacitor added in turn, kept when
  * better; stop at the first reading at or under the limit.  Returns the best
- * SWR, *reads the readings used.  Which sides the stock tries: not traced;
- * both here, in the layout's order. */
+ * SWR, *reads the readings used.  The stock's own side, the layout's last,
+ * first, then the other. */
 static double stock_run(const sim_t *s, double limit, int *reads)
 {
     double best = 1e9;
     *reads = 0;
-    for (uint8_t side = 0; side < L->n_sides; side++) {
+    for (uint8_t side = L->first; side < L->n_sides; side++) {
         double sb = 1e9; uint8_t lm = 0, cm = 0;
         for (uint8_t i = 0; i < L->n_l; i++) {
             double v = swr_of(zin(s->hz, s->z, side, L->l_nh[i], 0)); (*reads)++;
@@ -113,7 +116,7 @@ static int stock_model(const sim_t *s, unsigned lim_x100, int *reads, uint8_t *s
         sim_read(s, L->bypass ^ L->invert, &f, &rv); (*reads)++;
         if (tun_swr_x100(f, rv) <= lim_x100) return 2;
     }
-    for (uint8_t side = 0; side < L->n_sides; side++) {
+    for (uint8_t side = L->first; side < L->n_sides; side++) {
         float sb = 3.0f; uint8_t lm = 1, cm = 0;
         for (unsigned i = 0; i < (unsigned)(L->n_l + L->n_c); i++) {
             uint8_t tl = i < L->n_l ? (uint8_t)(1u << i) : lm;
@@ -184,7 +187,7 @@ static run_t run(tun_t *t, const sim_t *s, int ev_tick, int ev, txpr_reason_t tr
 static void test_tune_power(void)
 {
     static const struct { uint32_t hz; uint8_t step, floor; } want[] = {
-        { 1850000u, 7, 8 }, { 3600000u, 11, 9 }, { 7100000u, 12, 14 }, { 14200000u, 12, 14 }, { 18100000u, 11, 13 },
+        { 1850000u, 7, 8 }, { 3600000u, 8, 9 }, { 7100000u, 12, 14 }, { 14200000u, 12, 14 }, { 18100000u, 11, 13 },
         { 5300000u, 1, 0 }, { 10120000u, 1, 0 }, { 21200000u, 1, 0 }, { 24940000u, 1, 0 }, { 28500000u, 1, 0 },
         { 50100000u, 1, 0 }, { 70200000u, 1, 0 }, { 9000000u, 1, 0 },
     };
@@ -811,7 +814,7 @@ static float read_at(const float *w, float x)
 static unsigned up_dw(float w) { return (unsigned)ceilf(w * 10.0f - 0.01f); }   /* 0.1 W, up */
 
 /* tune-range-2: power range 0's row. That radio was read in FM only (docs/reports/power-steps-16dec.md: the owner's meter, and
- * ours beside it), before 80 m's drive cap: a tune's step s has the drive of FM step s / 0.875, on 80 m under the cap. The row
+ * ours beside it): a tune's step s has the drive of FM step s / 0.875. The row
  * has the lowest step our meter reads 0.25 W at, and that drive's watts, rounded up: about 5 W at most (160 m's 5.2 is a
  * reading; 80 m's 5.3 is this sum, and the step under it read too little on the radio). A figure of FM's own at the same step number fails here */
 static void test_range0(void)
@@ -819,8 +822,7 @@ static void test_range0(void)
     static const unsigned col[5] = { 0, 1, 3, 5, 6 };   /* the table's columns: 160, 80, 40, 20, 17 m */
     static const uint32_t hz[5] = { 1900000u, 3700000u, 7100000u, 14200000u, 18100000u };
     static float w[TUN_BANDS][26], ours[TUN_BANDS][26];
-    const float fm = src_num("../uhsdr/mchf-eclipse/drivers/audio/tx_processor.c", "FM_MOD_AMPLITUDE_SCALING"),
-                cap = src_num("eepromcal/eepromcal.h", "EEPROMCAL_CAP_80M");
+    const float fm = src_num("../uhsdr/mchf-eclipse/drivers/audio/tx_processor.c", "FM_MOD_AMPLITUDE_SCALING");
     char ln[256];
     unsigned n = 0;
     FILE *f = fopen("../docs/reports/power-steps-16dec.md", "r");
@@ -835,16 +837,21 @@ static void test_range0(void)
         }
     }
     if (f) fclose(f);
-    CHECK(n > 100u && fm < 1.0f && cap < 1.0f, "all read: %u, FM %.3f, 80 m %.4f", n, (double)fm, (double)cap);
+    CHECK(n > 100u && fm < 1.0f, "all read: %u, FM %.3f", n, (double)fm);
     for (unsigned i = 0; i < 5u; i++) {
         const unsigned b = col[i];
-        const float k = b == 1u ? cap / fm : 1.0f / fm;
+        const float k = 1.0f / fm;
         const uint8_t st = L->tune[0].step[b], dw = L->tune[0].dw[b];
         const float cw = read_at(w[b], (float)st * k), m = read_at(ours[b], (float)st * k), under = read_at(ours[b], (float)(st - 1) * k);
         CHECK(L->tune[0].range == 0u && tun_tune_step(L, 2, 0, hz[i]) == st && tun_tune_dw(L, 2, 0, hz[i]) == dw, "range 0, band %u: the row", b);
         CHECK(cw > 0.0f && dw == up_dw(cw) && dw <= 53u, "range 0, band %u: step %u in CW gives %.2f W, the row %u", b, st, (double)cw, dw);
         CHECK(m >= TUN_MIN_CALC_W && under < TUN_MIN_CALC_W,
               "range 0, band %u: step %u reads %.3f W on our meter, the one under it %.3f", b, st, (double)m, (double)under);
+        {   /* full-power: and by the table that power in watts goes by, 80 m's without its old drive limit: about 5 W, at any supply */
+            const wattstab_key_t key = { EEPROMCAL_MODEL_PMR171, 2u, 0u, (uint8_t)b };
+            const float t = wattstab_watts(key, PWRTAB_K_CW, 13.8f, (float)st);
+            CHECK(t >= 4.0f && t <= 6.0f, "range 0, band %u: step %u gives %.2f W by the watts table", b, st, (double)t);
+        }
         /* tune-seven: the outside tuner's carrier, the step these readings put nearest 7 W, or the tune's where none is 5.5 to 8 W */
         uint16_t odw = 0, t[26] = { 0 };
         unsigned fits = 0;
@@ -1007,7 +1014,7 @@ int main(void)
     CHECK(tun_swr_x100(10, 0) == 100 && tun_swr_x100(0.1f, 0) == TUN_SWR_INF && tun_swr_x100(1, 1) == TUN_SWR_INF, "swr");
     CHECK(tun_start(&T, 1000000u) == TUN_RES_RANGE && tun_start(&T, 144000000u) == TUN_RES_RANGE, "range");
     {   /* fix-133-10: a band with no row in the band table tunes at step 1, through the same checks as any tune */
-        static const uint8_t want[TUN_BANDS] = { 7, 11, 0, 12, 0, 12, 11, 0, 0, 0, 0, 0 };
+        static const uint8_t want[TUN_BANDS] = { 7, 8, 0, 12, 0, 12, 11, 0, 0, 0, 0, 0 };
         static const uint32_t mid[TUN_BANDS] = { 1900000u, 3700000u, 5350000u, 7100000u, 10120000u, 14200000u,
                                                  18100000u, 21200000u, 24940000u, 28500000u, 50200000u, 70200000u };
         for (uint8_t b = 0; b < TUN_BANDS; b++) {
@@ -1154,7 +1161,16 @@ int main(void)
         for (uint8_t i = 0; i < L->n_c; i++) if (!(used & (1u << i)) && (b < 0 || L->c_pf[i] >= L->c_pf[b])) b = i;
         cap_order[k] = (uint8_t)b; used |= (uint8_t)(1u << b);
     }
-    const int s_total = L->n_sides * (L->n_l + L->n_c), s_per = L->n_l + L->n_c;
+    const int s_total = (L->n_sides - L->first) * (L->n_l + L->n_c), s_per = L->n_l + L->n_c;
+    {   /* stock-gaps: the first set after bypass has the stock's relays 2 and 3 in; the sides keep the index a stored match holds */
+        static const uint16_t sq1[] = { 900, 120 };
+        sim_t s1 = { 14.2e6, 50.0, 1.0f };
+        seq = sq1; seq_n = 2u;
+        setup(&T, &pc, &cstock); tun_start(&T, 14200000u); run(&T, &s1, 0, 0, TXPR_OK, &pc);
+        seq = NULL;
+        CHECK(T.reads == 2 && T.result == TUN_RES_MATCHED && (T.relays & 0xFu) == 0xCu && (*bm(tun_band(14200000u))).side == 1u
+              && L->first == 1u && L->side[0] == 0x8u && L->side[1] == 0xCu && L->side[2] == 0u, "the stock's side first: %05x after %u", (unsigned)T.relays, T.reads);
+    }
     {
         int early = 0, on = 0;
         for (size_t f = 0; f < sizeof freqs / sizeof freqs[0]; f++)
@@ -1164,7 +1180,8 @@ int main(void)
                 CHECK(tun_start(&T, (uint32_t)s.hz) == TUN_RES_NONE, "stock start %g", s.hz);
                 run(&T, &s, 0, 0, TXPR_OK, &pc);
                 int mr; uint8_t msd = 0, mlm = 0, mcm = 0, band = tun_band((uint32_t)s.hz);
-                int stop = stock_model(&s, tun_accept_x100(&cstock), &mr, &msd, &mlm, &mcm);
+                const uint16_t slim = tun_accept_x100(&cstock) < TUN_AIM_X100 ? tun_accept_x100(&cstock) : TUN_AIM_X100;   /* own-tuner: it aims under 2 */
+                int stop = stock_model(&s, slim, &mr, &msd, &mlm, &mcm);
                 CHECK(T.reads == mr, "stock %.1f MHz %g%+gj: %u readings, the model %d", s.hz / 1e6, loads[k][0], loads[k][1], T.reads, mr);
                 if (stop == 2) {
                     early++;
@@ -1173,12 +1190,18 @@ int main(void)
                           "stock %.1f MHz %g%+gj: bypass within the limit, kept, result %d", s.hz / 1e6, loads[k][0], loads[k][1], T.result);
                 } else if (stop) {
                     early++;
-                    CHECK(T.result == TUN_RES_MATCHED && T.state == TUN_MATCHED && T.best_swr <= 315 && !T.failed
+                    CHECK(T.result == TUN_RES_MATCHED && T.state == TUN_MATCHED && T.best_swr <= slim && !T.over && !T.failed
                           && T.relays == tun_pattern(L, msd, mlm, mcm) && (*bm(band)).stored && (*bm(band)).side == msd
                           && (*bm(band)).l_mask == mlm && (*bm(band)).c_mask == mcm,
                           "stock %.1f MHz %g%+gj: stops on the model's set, result %d swr %u", s.hz / 1e6, loads[k][0], loads[k][1], T.result, T.best_swr);
                 } else {
                     on++;
+                    if (T.state == TUN_MATCHED)   /* own-tuner: the best set stays, within the limit or clearly better than bypass */
+                        CHECK(mr == s_total + 1 && T.best_swr > slim && T.best_swr < T.byp_swr && T.over == (T.best_swr > 315)
+                              && (!T.over || T.best_swr * 10u <= T.byp_swr * 9u), "stock: the best kept, %u, bypass %u", T.best_swr, T.byp_swr);
+                    else if (T.byp_swr <= 315)    /* own-tuner: over 2, and nothing better: bypass is still within the limit */
+                        CHECK(mr == s_total + 1 && T.result == TUN_RES_BYPASS_OK && T.state == TUN_BYPASSED, "stock: bypass %u stays, result %d", T.byp_swr, T.result);
+                    else
                     CHECK(mr == s_total + 1 && T.result == TUN_RES_NO_MATCH && T.state == TUN_BYPASSED && T.failed
                           && !tun_decode(L, T.relays, &sd, &lm, &cm) && !(*bm(band)).stored,
                           "stock %.1f MHz %g%+gj: searched on, bypassed, result %d", s.hz / 1e6, loads[k][0], loads[k][1], T.result);
@@ -1199,7 +1222,7 @@ int main(void)
                 seq = sq; seq_n = (unsigned)s_total + 1u;
                 setup(&T, &pc, &cstock); tun_start(&T, 14200000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
                 seq = NULL;
-                int j = k % s_per; uint8_t wl, wc = 0, wsd = (uint8_t)(k / s_per), b = tun_band(14200000u);
+                int j = k % s_per; uint8_t wl, wc = 0, wsd = (uint8_t)(L->first + k / s_per), b = tun_band(14200000u);
                 if (j < L->n_l) wl = (uint8_t)(1u << j);
                 else {
                     int m = j - L->n_l;
@@ -1230,9 +1253,9 @@ int main(void)
             seq = two; seq_n = 2;
             setup(&T, &pc, &ce); tun_start(&T, 7100000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
             seq = NULL;
-            int want_reads = e[i].reads < 0 ? s_total + 1 : e[i].reads;
-            CHECK((T.result == TUN_RES_MATCHED) == e[i].kept && (T.state == TUN_MATCHED) == e[i].kept
-                  && (e[i].kept || !tun_decode(L, T.relays, &sd, &lm, &cm)) && (want_reads == 0 || T.reads == want_reads),
+            int want_reads = e[i].reads < 0 || (e[i].kept && ce.search == TUN_SEARCH_STOCK && T.best_swr > TUN_AIM_X100) ? s_total + 1 : e[i].reads;   /* own-tuner: searched on */
+            CHECK((T.result == TUN_RES_MATCHED && !T.over) == e[i].kept && (T.state == TUN_MATCHED && !T.over) == e[i].kept
+                  && (e[i].kept || T.over || !tun_decode(L, T.relays, &sd, &lm, &cm)) && (want_reads == 0 || T.reads == want_reads),
                   "%s, limit %u, every reading %u: result %d, %u readings", e[i].search ? "ours" : "stock", e[i].acc, e[i].at, T.result, T.reads);
         }
     }
@@ -1250,7 +1273,7 @@ int main(void)
             seq = two[i]; seq_n = 2;
             setup(&T, &pc, &ct); tun_start(&T, 7100000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
             seq = NULL;
-            CHECK((T.result == TUN_RES_MATCHED) == (i == 1) && (T.state == TUN_MATCHED) == (i == 1),
+            CHECK((T.result == TUN_RES_MATCHED && !T.over) == (i == 1) && (T.over ? T.slot == -1 : T.state == TUN_MATCHED),   /* over the trip's cap: not stored */
                   "stock, limit 3, trip 3, every set at %u: result %d", two[i][1], T.result);
         }
     }

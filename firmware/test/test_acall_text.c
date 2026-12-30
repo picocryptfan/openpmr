@@ -7,6 +7,8 @@
 #include <string.h>
 void Pmr171WsprTx_Stop(void);
 int wspr_stops;
+_Bool Pmr171WsprTx_Sending(void);
+_Bool Pmr171WsprTx_Sending(void) { return 0; }
 void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
 #include "uhsdr_board.h"
 #include "radio_management.h"
@@ -44,6 +46,9 @@ void Pmr171Keyer_PttPress(void) {}
 static bool link_ctl;                         /* an app on port 0 holds control */
 int Pmr171Oproto_InControl(int port) { return port == 0 && link_ctl; }   /* as the real one: no port (-1, A-CALL's) holds nothing */
 int Pmr171Oproto_MenuPort(void) { return -1; }
+int Pmr171UiKeys_KeyLink(void) { return 0; }   /* link-stops: no KEY of an app's here */
+int Pmr171Oproto_KeyPort(void) { return 0; }
+void Pmr171UiKeys_Note(const char *s) { (void)s; }
 static bool crypt;
 int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; return crypt; }
 static txp_result_t policy = TXP_OK;
@@ -51,6 +56,7 @@ static void (*in_send)(void);                 /* what happens in the middle of t
 uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }   /* a pre-check's TX frequency (TX VFO, XIT) */
 uint8_t Pmr171TxCarrier_OwnNo(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxRefuse_Note(uint8_t r) { (void)r; }
+int Pmr171TxPolicy_LockOn(void) { return 0; }
 txp_result_t Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; if (in_send) { void (*a)(void) = in_send; in_send = NULL; a(); } return policy; }
 int32_t Pmr171UiKeys_XitHz(void) { return 0; }
 void Pmr171Ft8_StationText(char *out, size_t cap) { snprintf(out, cap, "%s", "VE1XYZ FN84"); }
@@ -424,7 +430,7 @@ static void start_rows(void)
 
 /* ---- the panel's keys, down and up, their events as pmr171_uikeys_glue.c gives them ------------------------------ */
 static unsigned sent_n(void) { return DIGI ? outn : downs; }
-static void long_start(unsigned slot, unsigned calls)         /* a long press on the main screen: acts at 1.5 s, the key still down */
+static void long_start(unsigned slot, unsigned calls)         /* a long press on the main screen: acts at 1 s, the key still down */
 {
     fresh();
     for (unsigned i = 1; i < 4; i++) CHECK(Pmr171Acall_SetText(i, "CQ DE {CALL} K") == 0);
@@ -455,7 +461,7 @@ static void key_rows(void)
         long_start(slot, 1); to_end(1);          /* held for the whole send */
         long_start(slot, 2); to_end(2);   /* and for two calls */
         if (fails != f0) printf("  %s: a long press of %u\n", mn[md], slot + 1u);
-        /* a second press: the same key again, or another with the first still down; short, its event at the release, or held, at 1.5 s */
+        /* a second press: the same key again, or another with the first still down; short, its event at the release, or held, at 1 s */
         for (int how = 0; how < 4; how++) {
             const int f1 = fails;
             const bool same = how & 1, held = how & 2;

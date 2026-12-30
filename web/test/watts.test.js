@@ -43,6 +43,17 @@ test('the low-power line: the radio\'s words, only when the power is under a lim
   assert.deepEqual(f.match(/"[^"]*"/g), ['"Under %u.%u W: no SWR trip%s"', '" or auto tune"', '""', '"Under %u.%u W: no auto tune"']);
 });
 
+test('full-power: a power held under what is set comes over the link and the power box says why', () => {
+  const st = { rx_hz: 7100000, tx_hz: 7100000, mode: 1, flags: 0, filter_hz: 2400, power_dw: 200, power_step: 25, step_top: 30, step_fm_top: 25, drive_dw: 91, top_dw: 200 };
+  const go = more => O.decodePayload(T.STATE, O.encodePayload(T.STATE, Object.assign({}, st, more)));
+  assert.equal(go({}).held, undefined); assert.equal(O.wattsView(go({}), false, false).note, '');
+  assert.deepEqual([go({ held: 1, held_c: 57 }).held, go({ held: 1, held_c: -3 }).held_c], [1, -3]);
+  for (const byStep of [false, true]) assert.equal(O.wattsView(go({ held: 1, held_c: 57 }), byStep, false).note, 'Held back to 9.1 W: the PA is at 57 °C.');
+  const why = [1, 2, 3, 4, 5, 9].map(held => O.wattsView(go({ held, drive_dw: 0 }), false, false).note);
+  assert.deepEqual(why, ['Held back: the PA is hot.', 'Held back: a lot of sending in the last 5 minutes.', 'Held back: Watt protection is set lower.',
+    'Held back: stray signals at the power set.', 'Held back: the supply voltage is low.', 'Held back: the radio gives no reason.']);
+});
+
 test('a channel over 20 W is not a channel\'s watts', () => {
   assert.equal(O.chanParse(O.chanTags({ watts_dw: 200 }), true).watts_dw, 200);
   assert.throws(() => O.chanParse(O.chanTags({ watts_dw: 201 }), true));

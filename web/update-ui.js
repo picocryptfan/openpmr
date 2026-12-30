@@ -6,6 +6,12 @@
   const $ = id => document.getElementById(id);
   const li = (t, bad) => { const e = document.createElement('li'); e.textContent = (bad ? 'Refused: ' : '') + t; return e; };
   const when = t => new Date(t).toLocaleString();
+  // Inside Dashboard the connector has the radio and writes its firmware: far() is what it says of that, null when it can't
+  // now. waits(): the radio's own writer is there and no firmware, so nothing connects and there is nothing to back up.
+  const P = window.OprotoLink.PageTransport, inDash = P.supported(), far = () => (inDash ? P.firmware() : null);
+  const waits = () => { const f = far(); return !!f && f.waits === true && !serialOpen(); };
+  const files = () => !inDash || window.radioPage.files === true;
+  const CONNECT = inDash ? 'Wait until Dashboard has the radio on this computer\'s cable.' : 'Connect the radio first (Connect, at the top of the page).';
   let store = null, session = null, builtIn = null, fw = null, fwWhy = '', builtInWhy = '', keptPlan = null;
 
   // ask.js's question; a yes counts only while what about() lists (the file, the radio, the choices) is as when it was asked
@@ -29,10 +35,11 @@
   const oldMark = () => !!(upd && upd.mark && upd.mark.path !== 'serial');
   // why "Update the radio" is shut; '' when it is open
   function startWhy() {
-    if (serialReady()) return '';
+    if (serialReady() || (upd && waits())) return '';
     if (!upd) return 'Opening this browser\'s storage, where the backup is kept...';
     if (serialOpen() && session.t && session.t.label === 'demo radio') return 'This is the demo radio, so there is nothing to update. ' +
       'Press Disconnect, then connect your own radio.';
+    if (inDash && !serialOpen()) return CONNECT;
     if (serialOpen()) return 'The firmware on this radio is too old to be updated over the cable. Use a USB stick this time: the steps ' +
       'are below. After that, updates go over the cable.';
     return (oldMark() ? 'An update started ' + when(upd.mark.time) + ' didn\'t finish, so the radio may not start. If it doesn\'t, use a ' +
@@ -43,7 +50,7 @@
   function startDraw() {
     const why = startWhy();
     $('dfu-start').disabled = !!why; $('dfu-start').title = why; $('dfu-start-why').textContent = why;
-    $('upd-stick').hidden = !why || !upd || !$('upd-flow').hidden;
+    $('upd-stick').hidden = inDash || !why || !upd || !$('upd-flow').hidden;
   }
   function update() {
     startDraw();
@@ -63,6 +70,7 @@
     return s;
   }
   function link(rec) {
+    if (!files()) return rec.name;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([rec.bytes], { type: 'application/octet-stream' }));
     a.download = rec.name; a.textContent = 'Download ' + rec.name;
@@ -86,16 +94,16 @@
     keptPlan = plan; if (window.pmrFwChoice) window.pmrFwChoice.refresh();
   }
   // ---- the serial update: the radio's own writer, over this page's link (serial-update.js) ----
-  const P = window.OprotoLink.PageTransport;
   let upd = null, updBusy = false, updStep = 'backup', stockFw = null;
   const serialPath = () => S.pathFor(session) === 'serial';
   const serialReady = () => !!upd && (serialPath() || (upd.waiting() && serialOpen()));
   const bluetooth = s => { const p = s && s.t && s.t.port, i = p && p.getInfo ? p.getInfo() : null; return !!i && !i.usbVendorId; };
   const updSay = t => { $('upd-why').textContent = t; };
   const UPD_WORDS = {
-    backup: 'Step 1 of 3. The page is backing up what is on the radio. The backup is kept in this browser and saved ' +
-      'to your Downloads folder.',
-    write: 'Step 2 of 3. Keep the radio on and connected until the page says it\'s done.',
+    backup: 'Step 1 of 3. The page is backing up what is on the radio. The backup is kept in this ' + (inDash ? 'page. If ' +
+      'Dashboard can save files, it asks where to put a copy.' : 'browser and saved to your Downloads folder.'),
+    write: 'Step 2 of 3. ' + (inDash ? 'Leave the radio on until the page says it\'s done. The update goes on if you close the ' +
+      'page or Dashboard, and carries on by itself when the cable is back.' : 'Keep the radio on and connected until the page says it\'s done.'),
     done: 'Step 3 of 3. Done.',
   };
   const STEP_WORDS = { confirm: 'The radio shows a notice for 5 seconds, then the update starts. Any key on the radio cancels it.',
@@ -108,20 +116,20 @@
     $('upd-say').textContent = UPD_WORDS[updStep];
     $('upd-store').textContent = S.storeWords(session);
     const w = $('upd-write'), c = $('upd-continue');
-    const why = !serialOpen() ? 'Connect the radio first (Connect, at the top of the page).' :
-      !linked() ? 'The page needs control of the radio first: take control at the top of the page.' :
+    const own = waits(), why = !serialOpen() && !own ? CONNECT :
+      !linked() && !own ? 'The page needs control of the radio first: take control at the top of the page.' :
       !(fw && fw.ok) ? (fwWhy || 'No firmware to write: use another file.') : stuck ? (upd.refusedFile(fw.img) ? 'The radio refused this firmware: choose another one under "Firmware to write".' : '') :
-      !upd.backupId && !upd.noBackup ? 'Back up the radio first.' : '';
+      !upd.backupId && !upd.noBackup && !own ? 'Back up the radio first.' : '';
     w.hidden = (waiting && !stuck) || updStep !== 'write'; w.disabled = updBusy || !!why; w.title = why;
     w.textContent = 'Write ' + (fw && fw.ok ? fw.label : 'the firmware');
     $('upd-stock-seen').hidden = !upd.stockWaiting(); $('upd-stock-seen').disabled = updBusy;
-    c.hidden = !waiting; c.disabled = updBusy || !serialOpen(); c.title = serialOpen() ? '' : 'Connect the radio first (Connect, at the top of the page).';
-    $('upd-backup').hidden = waiting || updStep === 'done' || updBusy; $('upd-backup').disabled = updBusy || !serialOpen();
+    c.hidden = !waiting; c.disabled = updBusy || !serialOpen(); c.title = serialOpen() ? '' : CONNECT;
+    $('upd-backup').hidden = waiting || own || updStep === 'done' || updBusy; $('upd-backup').disabled = updBusy || !serialOpen();
     $('upd-close').disabled = updBusy; $('upd-close').title = updBusy ? 'Wait until the page says it\'s done.' : '';
     $('upd-off').textContent = !w.hidden && why ? why : !c.hidden && c.title ? c.title : '';
     stockDraw();
   }
-  function updShow(open) { $('upd-flow').hidden = !open; $('dfu-start').hidden = open; startDraw(); }
+  function updShow(open) { $('upd-flow').hidden = !open; $('dfu-start').hidden = open; startDraw(); if (inDash) window.PmrNav.writer(undefined, open); }
   function updProgress(text, d, t) {
     const p = $('upd-progress');
     p.hidden = false; p.max = t || 1; p.value = d || 0;
@@ -137,12 +145,15 @@
     try {
       const rec = await upd.backup((d, t) => updProgress('Backing up', d, t));
       $('upd-saved').replaceChildren(link(rec)); $('upd-progress').hidden = true; updStep = 'write';
-      updSay('Backed up: ' + rec.name + ' is in your Downloads folder and kept in this browser' +
-        (store.persistent ? '' : ' until the tab closes') + (rec.bootable ? '' : ' (not startable: ' + rec.why + ')') + '.');
+      updSay('Backed up: ' + rec.name + (inDash ? ' is kept in this page' : ' is in your Downloads folder and kept in this browser') +
+        (store.persistent ? '' : inDash ? ' until it closes' : ' until the tab closes') + (rec.bootable ? '' : ' (not startable: ' + rec.why + ')') + '.');
       await drawKept();
-      if (fw && fw.ok) await upd.prepare(fw.img, { release: fw.release });
+      await handOver();
     } catch (e) { $('upd-progress').hidden = true; updSay('The backup failed: ' + e.message + '. Press "Back up again".'); }
   }
+  // Inside Dashboard the image goes to the connector ahead of the tap, for the start has to come within a second of it
+  async function handOver() { if (far() && fw && fw.ok) await upd.prepare(fw.img, { release: fw.release }); }
+  const another = () => { if (far() && upd && updStep === 'write' && !updBusy && !$('upd-flow').hidden) updRun(handOver); };
   async function updWrite(go) {
     try {
       const r = await go();
@@ -163,6 +174,11 @@
       return;
     }
     updStep = 'backup'; $('upd-saved').replaceChildren(); upd.noBackup = false;
+    if (waits()) {
+      updStep = 'write'; updSay('The radio waits for a firmware, so there is nothing to back up. Write one now.');
+      updRun(handOver);
+      return;
+    }
     updRun(async () => {
       // the radio has started and its own writer takes the whole firmware: the older app's unfinished update is over
       if (oldMark()) { await store.clearMark(); await upd.load(); }
@@ -177,7 +193,8 @@
   const updAbout = () => [fw, fw && fw.img, session, session && session.radio ? session.radio.model : undefined, S.storeHere(session), linked(),
     updBusy, updStep, !!upd.waiting(), upd.backupId];
   $('upd-write').addEventListener('click', async () => {
-    if (!(await modelSure(fw.img, session && session.radio ? session.radio.model : undefined, updSay, updAbout))) return;
+    const own = waits() ? far() : null, there = own || (session && session.radio);
+    if (!(await modelSure(fw.img, there ? there.model : undefined, updSay, updAbout))) return;
     const older = window.PmrImage.storeAsk(fw.img, S.storeHere(session));
     if (older && !(await sure(updAbout, updSay, older, 'Write the older firmware'))) return;
     updRun(() => updWrite(() => upd.write(fw.img, onStep, { release: fw.release, model: fw.model, variant: fw.variant, sure: true, older: !!older })));
@@ -198,11 +215,11 @@
   const STOCK_CONFIRM = 'The radio asks on its own screen: press \u25B6 on it for yes within 30 seconds. Any other key, or no ' +
     'answer, means no, and nothing changes.';
   const STOCK_DONE = 'Done. The radio checked the stock firmware and restarted into it. The stock firmware doesn\'t answer ' +
-    'this page, so the page closed the link and leaves the port alone until you press Connect. OpenPMR never writes the ' +
+    'this page, so ' + (inDash ? 'nothing shows here until the radio runs OpenPMR again' : 'the page closed the link and leaves the port alone until you press Connect') + '. OpenPMR never writes the ' +
     'flash sector where the stock keeps its channels and settings (an ST-Link install may have).';
   function stockDraw() {
     const b = $('upd-stock-write');
-    const why = !serialOpen() ? 'Connect the radio first (Connect, at the top of the page).' :
+    const why = !serialOpen() ? CONNECT :
       !linked() ? 'The page needs control of the radio first: take control at the top of the page.' :
       !(stockFw && stockFw.ok) ? 'Pick the stock firmware file first.' : !upd.backupId ? 'Back up the radio first.' :
       upd.waiting() ? 'Finish the update that is waiting first.' : '';
@@ -233,7 +250,7 @@
     updRun(() => updWrite(() => upd.write(s.image, onStep, { model: s.model, variant: s.variant, release: s.name, stock: true, erase })));
   });
 
-  $('dfu-start').addEventListener('click', () => { if (serialReady()) openSerial(); });
+  $('dfu-start').addEventListener('click', () => { if (serialReady() || (upd && waits())) openSerial(); });   // waits: no session, as the radio is in its own writer
 
   $('dfu-other').addEventListener('click', ev => { ev.preventDefault(); $('dfu-file').click(); });
   $('dfu-file').addEventListener('change', async ev => {
@@ -255,7 +272,7 @@
     else { fw = null; fwWhy = f.name + ' can\'t be written: ' + (stock ? 'it is ' + stock.name + ', the stock firmware. Use "Go back ' +
       'to the stock firmware" in the update\'s steps, or a USB stick.' : c.errs.join(' ')); $('dfu-details').open = true; }
     if (upd && upd.stuck()) updShow(true);   // another file for the update the updater refused
-    update();
+    update(); another();
   });
 
   // the firmware choice (fwlib-ui.js): what is built in, the kept backups offered for this radio, and the chosen image
@@ -264,7 +281,7 @@
     kept: () => keptPlan ? [keptPlan.offer, ...keptPlan.others].filter(r => r && r.bootable) : [],
     use(c, why) {                                       // never while a step runs: the image is fixed by then
       if (updBusy) return false;
-      fw = c && c.ok ? c : null; fwWhy = fw ? '' : (why || 'No firmware to write: use another file.'); update(); return true;
+      fw = c && c.ok ? c : null; fwWhy = fw ? '' : (why || 'No firmware to write: use another file.'); update(); another(); return true;
     },
   };
 
@@ -312,10 +329,12 @@
 
   I.openStore(window.indexedDB).then(async s => {
     store = s;
-    upd = new S.SerialUpdate({ store: s, session: () => window.PmrRelink.updateSession(window, session), bluetooth, save: rec => link(rec).click(),
+    upd = new S.SerialUpdate({ store: s, session: () => window.PmrRelink.updateSession(window, session), bluetooth, save: rec => { if (files()) link(rec).click(); },
       reconnect: window.PmrRelink.updateReconnect(window), hold: () => window.PmrRelink.hold(), door: () => P.firmware() });
+    const wrote = P.onWrites;
+    P.onWrites = on => { if (wrote) wrote(on); update(); };
     // inside Dashboard: the connector carries on with an update that this page didn't start, or left
-    P.stray = m => { if (m.update && m.update.step && !updBusy) { updShow(true); updStep = 'write'; upd.job = null; updRun(() => updWrite(() => upd.follow(onStep, m))); } };
+    P.stray = m => { if (m.update && m.update.step && !updBusy) { updShow(true); updStep = 'write'; upd.job = null; updRun(() => updWrite(() => upd.follow(onStep, m, P.hears))); } };
     await upd.load();
     await drawKept();                                    // the kept backups survive a closed tab
     if (upd.waiting()) {

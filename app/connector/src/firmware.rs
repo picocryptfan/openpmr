@@ -43,7 +43,7 @@ impl Con {
     fn firm_folder(&self) -> Option<PathBuf> { self.set.folder.as_ref().filter(|_| self.whole()).map(|f| f.join("firmware")) }
     pub fn flashing(&self) -> bool { self.firm.run.is_some() }
     /// The radio on this cable, if it can take a firmware over it.
-    fn firm_radio(&self) -> Option<Radio> {
+    pub fn firm_radio(&self) -> Option<Radio> {
         self.up.as_ref().filter(|_| self.whole()).and_then(|u| Radio::read(&u.ack)).filter(Radio::writes)
     }
     /// For the page: this program can write the radio's firmware now.
@@ -156,7 +156,7 @@ impl Con {
             let steps = tx.clone();
             let end = Writer {
                 job, image, fresh, dir: &dir, flags: &flags, known: known::KNOWN, times: Default::default(), open: Box::new(open),
-                say: Box::new(move |s| drop(steps.send(Ev::Step(s)))),
+                say: Box::new(move |s| drop(steps.send(Ev::Firm(s)))),
             }.run();
             drop(held);
             let _ = tx.send(Ev::Wrote(end));

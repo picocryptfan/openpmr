@@ -23,6 +23,10 @@ uint32_t HAL_GetTick(void) { return now_ms; }
 bool Board_PttDahLinePressed(void) { return false; }
 bool Board_DitLinePressed(void) { return false; }
 uint32_t Pmr171Ptt_Presses(void) { return 0; }
+static int acl_key = -1, in_ctl[2] = { 1, 1 };   /* link-stops: the port whose KEY a screen has now, -1 a hand; the ports in control */
+int Pmr171UiKeys_KeyLink(void) { return acl_key >= 0; }
+int Pmr171Oproto_KeyPort(void) { return acl_key >= 0 ? acl_key : 1; }   /* the last KEY's port stands after it */
+int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && in_ctl[port]; }
 uint32_t Pmr171Keys_Physical(void) { return 0; }
 uint8_t pmr171_decoder;
 static bool hell_ok;   /* Hell can be sent as the radio is set */
@@ -312,6 +316,44 @@ int main(void)
     Pmr171Acall_Set(0, 0);
     ts.dmod_mode = DEMOD_CW;
     df.tune_new = 7030000u;
+    /* link-stops: calls a KEY over port 1 started end with that link, on the air and between two; a hand's go on to their COUNT */
+    for (int hand = 0; hand < 2; hand++) for (int e = 0; e < 4; e++) for (int mid = 0; mid < 2; mid++) {
+        const unsigned s0 = sends, c0 = clears;
+        char line[64];
+        Pmr171Acall_Set(1, 3); Pmr171Acall_Set(2, 5);
+        ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; drop = 0; holds = on_air = 0;
+        in_ctl[0] = in_ctl[1] = 1;
+        acl_key = hand ? -1 : 1;
+        Pmr171Acall_Ui(UA_ACL_SEND + 2, 0);
+        acl_key = -1;
+        CHECK(sends == s0 + 1 && Pmr171Acall_Sending());
+        for (int i = 0; i < 10; i++) { now_ms += 100; ts.txrx_mode = TRX_MODE_TX; (void)Pmr171Acall_Poll(1); (void)Pmr171CwText_Busy(); }
+        if (!mid) { ts.txrx_mode = TRX_MODE_RX; for (int i = 0; i < 10; i++) { now_ms += 100; (void)Pmr171Acall_Poll(1); } CHECK(run.phase == ACL_P_WAIT); }
+        if (e == 0) Pmr171Acall_LinkGone(1);         /* its session ended, a new one in control at once */
+        else if (e == 1) in_ctl[1] = 0;              /* its control lost */
+        else if (e == 2) Pmr171Acall_LinkGone(0);
+        else in_ctl[0] = 0;
+        (void)Pmr171Acall_Poll(1);
+        const bool ends = !hand && e < 2;
+        CHECK(Pmr171Acall_Sending() == !ends && clears == c0 + (ends && mid ? 1u : 0u));
+        if (ends) {
+            Pmr171Acall_Line(11, line, sizeof line);
+            CHECK(run.end == ACL_E_LINK && strcmp(line, "Stopped: its app is gone") == 0);
+        }
+        ts.txrx_mode = TRX_MODE_RX;
+        for (int i = 0; i < 400; i++) { now_ms += 100; holds = 0; (void)Pmr171Acall_Poll(1); }
+        CHECK(sends == s0 + (ends ? 1u : 3u) && !Pmr171Acall_Sending());
+    }
+    in_ctl[0] = 1; in_ctl[1] = 0;
+    {   /* its link went before its KEY acted: nothing starts */
+        const unsigned s0 = sends;
+        char line[64];
+        acl_key = 1; Pmr171Acall_Ui(UA_ACL_SEND + 2, 0); acl_key = -1;
+        Pmr171Acall_Line(11, line, sizeof line);
+        CHECK(sends == s0 && !Pmr171Acall_Sending() && strcmp(line, "Stopped: its app is gone") == 0);
+    }
+    in_ctl[1] = 1;
+    holds = on_air = 0; drop = 0;
     test_key_ups();
     printf("test_acall_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;

@@ -101,7 +101,9 @@ On some bands there is a range of power where the radio also sends a signal at h
 | 12 m | about 0.3 to 2 W | about 0.3 W |
 | 10 m, 29.0 to 29.7 MHz | about 5 to 14 W (up to 15 W on 13.8 V) | about 3 to 5 W; set 20 W for more |
 
-This is only for the PMR-171 with board variant 2 on power range 1 (the stock's 5 W choice), the one measured. It does not cover SSB, AM, PSK31, a computer's sound in USB or LSB, the SWR sweep or the radio's own tuner. Voice peaks pass through these ranges, so a 13.8 V supply is what helps there. The power meter can't read an SWR at such low power, so the tuner and the sweep keep their own steps. Weaker signals at very low power on 10 and 15 m (steps 5 and 6) are not covered: use step 7 or more. <!-- TX -->
+This is only for the PMR-171 with board variant 2 on power range 1 (the stock's 5 W choice), the one measured. It does not cover SSB, AM, PSK31, a computer's sound in USB or LSB, the SWR sweep, the radio's own tuner or a held TUNE for an outside tuner. Voice peaks pass through these ranges, so a 13.8 V supply is what helps there. The power meter can't read an SWR at such low power, so both ways of tuning and the sweep keep their own steps. Weaker signals at very low power on 10 and 15 m (steps 5 and 6) are not covered: use step 7 or more. <!-- TX -->
+
+Holding TUNE for an outside tuner on 17 or 12 m, or on 10 m from 29.0 to 29.7 MHz, starts at about 1 W, which is inside the range, so for about a second, or as long as your tuner works at 1 W, the radio may also send a weaker signal at half your frequency. From 2.5 W up the carrier is held out of the range as any steady carrier is, and may go out lower than it was asked to. On 10 m from 29.0 MHz up, tune it just under 29.0 MHz instead, then go to your frequency and look at the SWR. Transmit on 10 m is off until you turn on Settings › Transmit › 10 m and 6 m TX, which is meant for a dummy load or tests. With Outside tuner W at 1 W all of it is inside the range. None of this has been tried on a radio yet. <!-- TX -->
 
 If you tune an outside tuner with plain TUNE, set step 11 or more on 17 m and step 10 or more on 12 m first (13 and 12 in FM), since the steps under those give only about 0.3 W. <!-- TX -->
 
@@ -166,10 +168,12 @@ VOX locks, so that it won't key again, when a program or the app switches transm
 
 ## CW keying
 
-The radio takes about 0.16 seconds to get its carrier up. What you key in that time is kept and sent with your own spacing. The CW delay (CW, TX-to-RX delay) sets how long the radio waits after your last element before going back to receive. <!-- TX -->
+The radio takes a moment to get its carrier up. What you key in that time is kept and sent with your own spacing. The CW delay (CW, TX-to-RX delay) sets how long the radio waits after your last element before going back to receive. <!-- TX -->
 
 - If the radio's tuner has to move a relay first, the transmission can be late by up to about 1.2 seconds.
 - When a key-up is refused, or a protection ends it, what you keyed before is not sent later. Press again.
+- With paddles, a quick tap of the other paddle in the gap after a dit or a dah counts. In iambic A and B, a squeeze let go in that gap sends one more element. In ultimatic it doesn't. A second tap of the same paddle, over before the gap ends, isn't sent.
+- Keyer mode **bug** works like a mechanical bug: the dit paddle sends dits for as long as it's held, and the dah paddle is a hand key, so a dah is as long as you hold it. A dah you start inside a dit waits for that dit's gap and is then sent at its full length. With both paddles held, the dah wins.
 - There is no CW sidetone yet. A keyer with its own tone gets around it.
 
 The CW keyer's settings (speed, type, pitch, break-in) are on MODE › CW › ▶. These timings are tested on a computer, not on a radio. <!-- TX -->
@@ -222,23 +226,54 @@ The radio's tuner is off by default. A short press of TUNE switches it on and of
 - The tune uses a set step on the bands where it has one. Elsewhere it runs at the lowest step, which is often too little to read an SWR, and it ends with "Bypassed: low power". Use an external tuner there.
 - While heat or long sending holds the power down, no tune starts: "Tune: wait, PA cooling".
 - A tune trips only above an SWR of 10, so don't repeat it into a bad load.
+- A coil whose relay reads open is left out of that tune. "Tuner state" in Settings names it, and the next tune tries it again.
 - Keep the supply at 13.8 V or less when you hold TUNE. <!-- TX -->
+
+On board variant 2 the radio's own tuner searches at about 1 W (2.2 W at most). It then reads the best settings again at up to 5 W, and keeps one only if that SWR is good enough. An antenna that looks good by itself at 1 W gets one such reading too. At up to 5 W the meter can't show an SWR under about 1.5. With "Tuner accepts SWR" at 1.5, the long search therefore keeps a setting that shows no reflected power, if its SWR can be 1.6 at most. Set under about 1.7, either search may still find no match in its time. With "Tuner search" on Long, set "Tuner time limit" to 40 s. On another board variant it tunes at the lowest power step. <!-- TX -->
 
 ### An outside automatic tuner
 
-Set Settings › Radio › Hold TUNE to "Outside tuner" and switch the radio's own tuner off. Holding TUNE then sends a steady carrier for 3 seconds at most, so your tuner can match. <!-- TX -->
+Set Settings › Radio › Hold TUNE to "Outside tuner" and switch the radio's own tuner off. Holding TUNE then sends a steady carrier for 10 seconds at most, so your tuner can match. <!-- TX -->
 
-- The carrier is about 7 W, never more than the power you set or your watt limit. Some tuners need 5 W or more: set 7 W or more. Under 5.5 W the screen says so.
-- Afterwards the screen shows the result, as in "Tune 5 W: SWR 1.4", or "SWR 6.0: no match, hold TUNE again". "SWR not read" means too little power to tell. After three tries in a row without a match, the next one waits 30 seconds.
-- For those 3 seconds the SWR trip acts only above 10. Every other protection stays on.
+- The carrier starts far under 1 W and goes up to about 1 W. If nothing happens there it goes to 2.5, 5 and then 7 W, about 0.6 seconds at each, so it reaches the most about 2 to 3 seconds after you press. It's never more than the power you set or your watt limit.
+- While the SWR moves, your tuner is working, and the power stays where it is. Keep holding TUNE.
+- At an SWR of 2.0 or less the carrier ends by itself. If more power brings nothing, it ends after 3 to 5 seconds at the most power.
+- To keep the power lower, set Settings › Radio › Outside tuner W to 1, 2.5 or 5 W. That is the most the carrier uses.
+- The most it uses also falls as the supply rises, so that a bad antenna can't overload the final transistors:
+
+| Supply | 160 m | 80 m | 40 m | 30 m | 20 m | 17 m | 15 m | 12 m | 10 m |
+|---|---|---|---|---|---|---|---|---|---|
+| 12.0 V | 5.5 W | 6.9 W | 7 W | 7 W | 7 W | 7 W | 7 W | 7 W | 7 W |
+| 13.8 V | 4.4 W | 5.6 W | 7 W | 6.6 W | 5.9 W | 6.9 W | 6.7 W | 7 W | 6.2 W |
+| 15.0 V | 3.8 W | 4.8 W | 6.2 W | 5.6 W | 5.0 W | 5.9 W | 5.7 W | 6.3 W | 5.3 W |
+
+- Those watts are worked out, not measured. Over 15 V the carrier stays at about 1 W. If your tuner needs 5 W on 160 m, use a supply near 12 V.
+- On a band with no watts table the power goes up a step at a time, and stops at the highest step that surely fits. By the steps read on one radio that is 3.6 to 4.9 W on 160, 80, 40, 20 and 17 m.
+- On an antenna that reads over SWR 10, the SWR trip ends the carrier about a second after it starts to read. Your tuner may need more than one try.
+- It may not tune on 60, 6 and 4 m yet. Full power hasn't been measured there, so it sends about 1 W, and it steps down when it reads over 2.2 W. It may end with "no power read".
+- The screen says how far the power may go as you press, as in "Outside tuner: 1 W, then up to 5.6 W". It shows the power and the SWR while the carrier runs, and why it ended:
+  - "Tuned: 5.0 W, SWR under 1.5" is a match. "Under" means no reflected power showed, so the SWR is that or better.
+  - "No better: 6.6 W, SWR 2.4" means the SWR stayed between 2 and 3 with all the power it may use. Your tuner didn't start, or that is its best.
+  - "No match" is an SWR over 3. "PA cooling" means a protection held the power down.
+- After three tries in a row without a match, the next one waits 30 seconds. "No better" and a try with no reading count.
+- While it runs, the SWR trip acts only above 10. Every other protection stays on.
+- On another board variant, or with the power not in steps, it works as it did before: 3 seconds at most, at the power your own table gives.
 - It works from 160 m to 10 m on board variant 2. On 10 m, allow 10 m and 6 m TX first.
 - The app's Tune button and a CAT program's long TUNE do the same. <!-- TX -->
 
 With some outside tuners a band they haven't matched yet takes two key-ups, since the radio's SWR trip can end the first one while the tuner is still looking. Key again. <!-- TX -->
 
+## Changing frequency while transmitting
+
+Each change of frequency while you transmit takes the radio off the air for a few thousandths of a second. <!-- TX -->
+
 ## The SWR sweep's power
 
-The sweep starts at the lowest step and goes up only as far as it needs to read an SWR, never past your own power or the CW step. The start says what it may use, and the top line shows the step. Above the lowest step the SWR trip is at 10:1, and an SWR over 10 ends the sweep. It doesn't start with split on ("TX off: turn split off to sweep") or while a tune runs. The bottom line says why it ended. <!-- TX -->
+Open VSWR and press MENU: the radio sweeps the band you are on and draws the SWR from one edge to the other, 25 points in about 3 seconds. MENU again stops it. The top shows the lowest SWR and its frequency, and the marker's. The two frequencies under the chart are where the sweep began and ended: when your TX range allows only part of the band, it sweeps and draws that part. The curve is drawn however high the SWR is: above 4 it runs along the top, and an SWR over 10 reads ">10". <!-- TX -->
+
+You don't have to set anything first. The sweep uses its own power, about 5 W, whatever power you have set, and yours comes back after. It starts at the lowest step and goes up at the first point only until it can read an SWR. If the step measured for about 5 W gives too little on your antenna, a single sweep goes higher by what the meters read. Over about 6 W, forward or reflected, it comes down a step. Watt protection and a hot PA still hold it lower. The start says what it may use, and the top line shows the step. The SWR trip is off during a sweep and on again when it ends, and a sweep never transmits for more than 6 seconds. Every other protection stays on. A live sweep repeats until you stop it, so there the SWR trip acts at 10:1 above the lowest step and ends it. It never goes past the step measured for about 5 W, so on a band where a single sweep had to go higher it can end with "No meter reading". <!-- TX -->
+
+The sweep reads the antenna by itself. With the built-in tuner on, its match is taken out before the sweep transmits and put back when it ends, so its relays click at both ends. "SWR doesn't change: curve not trusted" means every point read the same. A 100 ohm resistor or a very lossy cable can do that, and so can a fault. "Too little power to read SWR" means too little came out to read one. The sweep doesn't start with split on ("TX off: turn split off to sweep") or while a tune runs. When one ends early, the bottom line says why. <!-- TX -->
 
 ## When transmit is off
 

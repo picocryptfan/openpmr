@@ -67,10 +67,10 @@ test('control that cannot send is called Listen and tune', () => {
     assert.match(el['access-text'].textContent, /can’t transmit/);
     assert.doesNotMatch(el['ptt-why'].textContent, /control/);
   }
-  const cable = run(0, true, true);   // there with the radio on the cable: all but what sends
+  const cable = run(4, true, true);   // there with the radio on the cable: as in the app's own window
   assert.equal(cable['dash-ctl'].textContent, 'You have control');
-  assert.match(cable['access-text'].textContent, /everything here but what transmits/);
-  assert.equal(cable['ptt-why'].textContent, 'later');
+  assert.equal(cable['access-text'].textContent, 'You have control of the radio.');
+  assert.equal(cable['ptt-why'].textContent, 'You have control.');
 });
 
 test('a transmit mark is ink and dashed while quiet, and red only with its slot on the air', () => {
@@ -80,4 +80,93 @@ test('a transmit mark is ink and dashed while quiet, and red only with its slot 
   assert.match(rule('.js8-mk span'), /color: var\(--ink\)/);
   assert.match(html, /:root:has\(#ft8-slot\.tx\) \.ft8-mk\.t, :root:has\(#js8-slot\.tx\) \.js8-mk \{ border-color: var\(--tx\); border-style: solid; \}/);
   assert.match(html, /:root\[data-held\] :is\(\.ft8-mk, \.js8-mk, \.slot\) \{ --tx: var\(--ink\); --alarm: var\(--ink\); \}/);
+});
+
+// The page's own code between two of its lines, run with what it uses made up.
+const app = read('app.js');
+const part = (from, to) => { const i = app.indexOf(from); assert.ok(i > 0, from); return app.slice(i, app.indexOf(to, i)); };
+const rest = () => new Promise(r => setImmediate(r));
+function lockKey(value) {
+  const k = { setAttribute(n, v) { this[n] = v; } }, w = { k, value, caps: 4, now: 1e6, asked: [], said: [], timers: new Map(), stops: 0, on: null, no: [] };
+  const session = { connected: true, has: c => !!(w.caps & c), request: (type, f) => {
+    w.asked.push([type, f.value]);
+    if (w.no.length) return Promise.reject(w.no.shift());
+    if (type === 2) w.value = f.value;
+    return Promise.resolve({ item: 16553, value: w.value });
+  } };
+  w.api = vm.runInNewContext('(() => {' + part('  let locked = null, sure = 0, sureAt = 0;', '  function showAccess(') + ' return { askLock, lockIs }; })()', { TX_LOCK: 16553, session, $: () => k, control: () => true,
+    say: t => w.said.push(t), txHub: { current: () => w.on }, oneStop: () => { w.stops++; w.on = null; }, Date: { now: () => w.now },
+    setTimeout: (f, ms) => { const id = w.timers.size + 1; w.timers.set(id, [f, ms]); return id; }, clearTimeout: id => w.timers.delete(id),
+    O: { Cap: { PTT: 4 }, Err: { BUSY: 7 }, T: { SET_GET: 1, SET_VALUE: 2, SETTING: 3 } } });
+  w.fire = ms => { for (const [id, [f, t]] of [...w.timers]) if (t === ms) { w.timers.delete(id); f(); } };
+  return w;
+}
+
+test('TX lock has its key on every page that may transmit, and says what the radio says', async () => {
+  const w = lockKey(1), k = w.k;
+  w.api.askLock(); await rest();
+  assert.deepEqual([k.hidden, k.textContent, k['aria-pressed'], w.asked[0][0]], [false, 'TX lock on', 'true', 1]);
+  w.api.lockIs({ item: 5, value: 0 });
+  assert.equal(k.textContent, 'TX lock on', 'another row is not the lock');
+  w.caps = 0;
+  w.api.askLock();
+  assert.equal(k.hidden, true, 'a page that cannot transmit has no such key');
+});
+
+test('TX lock goes off at a second tap within 3 s, never at one', async () => {
+  const w = lockKey(1), k = w.k, sets = () => w.asked.filter(a => a[0] === 2).length;
+  w.api.askLock(); await rest();
+  k.onclick(); await rest();
+  assert.deepEqual([k.textContent, sets(), w.value], ['Tap again: TX lock off', 0, 1]);
+  w.fire(3000);
+  assert.equal(k.textContent, 'TX lock on', 'the question goes by itself');
+  k.onclick(); await rest();
+  assert.equal(sets(), 0, 'and the next tap asks anew');
+  w.api.lockIs(null); w.api.lockIs({ item: 16553, value: 1 });   // another radio meanwhile
+  k.onclick(); await rest();
+  assert.equal(sets(), 0, 'the question was about the radio before');
+  w.now += 100;
+  k.onclick(); await rest();
+  assert.deepEqual([k.textContent, sets(), w.value], ['Tap again: TX lock off', 0, 1], 'a double tap is one tap');
+  w.now += 400;
+  k.onclick(); await rest();
+  assert.deepEqual([k.textContent, sets(), w.value, w.stops], ['TX lock off', 1, 0, 0]);
+});
+
+test('TX lock on ends what is sent first, then sets the lock', async () => {
+  const busy = () => Object.assign(new Error('busy'), { code: 7 });
+  let w = lockKey(0);
+  w.api.askLock(); await rest();
+  w.on = { id: 'ft8' }; w.no = [busy()];   // the radio still ends it
+  w.k.onclick();
+  assert.equal(w.stops, 1, 'one tap');
+  await rest(); w.fire(300); await rest();
+  assert.deepEqual([w.value, w.k.textContent, w.stops, w.said], [1, 'TX lock on', 1, []]);
+  w = lockKey(0);   // a send that this page doesn't know of
+  w.api.askLock(); await rest();
+  w.no = [busy()];
+  w.k.onclick(); await rest();
+  assert.equal(w.stops, 1);
+  w.fire(300); await rest();
+  assert.equal(w.value, 1);
+  w = lockKey(0);
+  w.api.askLock(); await rest();
+  w.no = Array.from({ length: 6 }, busy);
+  w.k.onclick();
+  for (let n = 0; n < 8; n++) { await rest(); w.fire(300); }
+  assert.deepEqual([w.value, w.k.textContent, w.said.length], [0, 'TX lock off', 1]);
+  assert.match(w.said[0], /was not changed/);
+});
+
+test('a talk key held while the page stood still for 2 s: no PTT on goes out, and the key shows let go', () => {
+  const O = require('../oproto.js'), sent = [], shown = [];
+  let now = 0, timer;
+  const keep = new O.PttKeepAlive(on => sent.push(on)), ctx = { session: { keep, pttTick: () => keep.tick(now) }, inDash: true, ticker: null, pttHeld: {}, setInterval: f => { timer = f; return 1; }, clearInterval() {}, txHub: { report: (id, on) => shown.push([id, on]) } };
+  vm.runInNewContext(part('  function startTicker() {', '  let pttClient') + '\nstartTicker();', ctx);
+  keep.press(0);
+  for (now = 0; now <= 1000; now += 250) timer();
+  assert.deepEqual([sent, shown], [[1, 1, 1, 1, 1], []]);
+  now = 3000;
+  for (let n = 0; n < 5; n++) { timer(); now += 250; }
+  assert.deepEqual([sent.slice(5), shown, ctx.pttHeld, keep.held], [[0], [['ptt', false]], null, false]);
 });

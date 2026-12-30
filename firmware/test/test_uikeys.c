@@ -48,7 +48,7 @@ static void test_keys_ind(void)
         {"Watt protection", UK_SET_WATT, 673, 1, 50, 20}, {"TX range", UK_SET_TX_RANGE, 490, 0, 2, 0},   /* watt-protect: one watt row */
         {"Tune power", UK_SET_TUNE_PWR, 313, 0, 30, 30} };   /* steps-30 */   /* settings.c's Transmit rows */
     const uk_panel_t *pp = uk_panel(UK_P_PA);
-    CHECK(pp != NULL && pp->nrows == 10 && pp->row[0].src == UK_SRC_PWR);
+    CHECK(pp != NULL && pp->nrows == 11 && pp->row[0].src == UK_SRC_PWR);
     for (unsigned i = 0; pp != NULL && i < 3; i++) {
         const uk_row_t *r = &pp->row[i + 1];
         CHECK(r->label != NULL && strcmp(r->label, want[i].label) == 0 && r->src == UK_SRC_SET && r->ctl == want[i].ctl
@@ -58,9 +58,9 @@ static void test_keys_ind(void)
     {   /* menus-fix (the owner, 21 Dec 2026): the protections and the tuner, the Settings rows' own config ids and ranges */
         static const struct { const char *label; unsigned ctl, key; int lo, hi; } add[] = {
             {"SWR trip", UK_SET_SWR_TRIP, 426, 2, 10}, {"TX timer", UK_SET_TX_TIMER, 437, 40, 65},
-            {"PA temp limit", UK_SET_PA_TEMP, 878, 40, 70}, {"Antenna tuner", UK_SET_ATU, 566, 0, 1},
+            {"PA temp limit", UK_SET_PA_TEMP, 878, 40, 70}, {"PA throttle from", UK_SET_PA_THROTTLE, 637, 40, 66}, {"Antenna tuner", UK_SET_ATU, 566, 0, 1},
             {"Auto tune at SWR", UK_SET_ATU_AUTO, 567, 14, 80}, {"Tuner accepts SWR", UK_SET_ATU_ACCEPT, 568, 15, 80} };
-        for (unsigned i = 0; pp != NULL && i < 6; i++) {
+        for (unsigned i = 0; pp != NULL && i < 7; i++) {
             const uk_row_t *r = &pp->row[i + 4];
             CHECK(strcmp(r->label, add[i].label) == 0 && r->src == UK_SRC_SET && r->ctl == add[i].ctl && uk_set_key(r->ctl) == add[i].key
                   && r->lo == add[i].lo && r->hi == add[i].hi && r->lo <= r->def && r->def <= r->hi);
@@ -162,6 +162,14 @@ static void test_map(void)
     uk_init(&s, 100000, 2000000000u);
     uk_out_t o = uk_press(&s, UK_NUM, 1, 5);
     CHECK(o.act == UK_A_NONE && o.tx == 0 && s.entry_on == 0);
+    for (int d = 0; d <= 9; d++) {   /* 7 held: onto the carrier, receive only (the stock's) */
+        o = uk_press(&s, UK_NUM, 1, d);
+        CHECK((o.act == UK_A_SNAP) == (d == 7) && o.tx == (d >= 1 && d <= 4) && s.entry_on == 0);
+    }
+    o = uk_press(&s, UK_NUM, 0, 7);
+    CHECK(o.act == UK_A_ENTRY);   /* pressed: a digit, as before */
+    o = uk_press(&s, UK_NUM, 1, 7);
+    CHECK(o.act == UK_A_SNAP && !s.entry_on);
     o = uk_press(&s, UK_NUM, 1, 4);
     CHECK(o.act == UK_A_AUTOCALL && o.tx == 1 && s.entry_on == 0);
     CHECK(uk_map(UK_SCREENS, 0) == NULL && uk_map(0, UK_KEYS) == NULL);
@@ -587,8 +595,8 @@ static void test_panels(void)
     static const struct { uint8_t p, key, rows, open_key, open_long; } want[] = {
         { UK_P_AF, UK_AF, 4, UK_AF, 0 },    { UK_P_RF, UK_RF, 5, UK_RF, 0 },
         { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 10, UK_DSP, 0 },
-        { UK_P_PA, UK_PA, 10, UK_PA, 0 },   { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
-        { UK_P_CTCSS, UK_SPLIT, 3, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 2, UK_RF, 1 },
+        { UK_P_PA, UK_PA, 11, UK_PA, 0 },   { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
+        { UK_P_CTCSS, UK_SPLIT, 4, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 2, UK_RF, 1 },
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
         { UK_P_M_SSB, UK_BAND, 3, UK_LR, 0 }, { UK_P_M_AM, UK_BAND, 2, UK_LR, 0 }, { UK_P_M_FM, UK_BAND, 5, UK_LR, 0 },
         { UK_P_M_RTTY, UK_BAND, 1, UK_LR, 0 }, { UK_P_M_PSK, UK_BAND, 1, UK_LR, 0 }, { UK_P_M_FT8, UK_BAND, 1, UK_LR, 0 },
@@ -733,7 +741,7 @@ static void test_panels(void)
      * link's STATE_SET), starting at a fresh store's step 5; each turn applied, never "stored only" */
     {
         const uk_panel_t *pp = uk_panel(UK_P_PA);
-        CHECK(pp != NULL && pp->nrows == 10 && strcmp(pp->row[0].label, "Power step") == 0 && pp->row[0].src == UK_SRC_PWR
+        CHECK(pp != NULL && pp->nrows == 11 && strcmp(pp->row[0].label, "Power step") == 0 && pp->row[0].src == UK_SRC_PWR
               && pp->row[0].ctl == UK_PWR_STEP && pp->row[0].lo == 1 && pp->row[0].hi == 30 && pp->row[0].step == 1 && !pp->row[0].wrap);
         char t[24];
         uk_row_text(&pp->row[0], 17, t, sizeof t);
@@ -1101,6 +1109,13 @@ static void test_dead_keys(void)
     CHECK(p->row[0].src == UK_SRC_MENU && p->row[0].ctl == UK_MENU_TONE_TX);
     CHECK(p->row[1].src == UK_SRC_MENU && p->row[1].ctl == UK_MENU_TONE_RX);
     CHECK(p->row[2].src == UK_SRC_SET && p->row[2].ctl == UK_SET_BURST && p->row[2].hi == 2);
+    CHECK(p->nrows == 4 && p->row[3].src == UK_SRC_SET && p->row[3].ctl == UK_SET_BURST_T && p->row[3].lo == 50 && p->row[3].hi == 300);
+    {   /* stock-small M15: the stock's L-Time, in 10 ms units, shown in ms */
+        char t[16];
+        uk_row_text(&p->row[3], 100, t, sizeof t); CHECK(!strcmp(t, "1000 ms"));
+        uk_row_text(&p->row[3], 50, t, sizeof t);  CHECK(!strcmp(t, "500 ms"));
+        CHECK(uk_set_key(UK_SET_BURST_T) == 508);
+    }
     {   /* the CTCSS panel's tone rows are the FM panel's, range and all */
         const uk_panel_t *fm = uk_panel(UK_P_M_FM);
         CHECK(p->row[0].lo == fm->row[2].lo && p->row[0].hi == fm->row[2].hi && fm->row[2].ctl == UK_MENU_TONE_TX);

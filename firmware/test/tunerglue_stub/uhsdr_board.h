@@ -8,7 +8,7 @@
 #define TRX_MODE_TX 1
 enum { DEMOD_USB = 0, DEMOD_LSB = 1, DEMOD_CW = 2, DEMOD_AM = 3, DEMOD_SAM = 4, DEMOD_FM = 5, DEMOD_DIGI = 6 };   /* as uhsdr_board.h */
 #define TUNG_STUB_FILTER_MODES 8   /* the stub's filter modes (AudioFilter_GetFilterModeFromDemodMode gives 0) */
-struct stub_ts { uint8_t txrx_mode, tune, tune_power_level, power_level, vswr_protection_threshold, ptt_req, dmod_mode,
+struct stub_ts { uint8_t txrx_mode, tune, tune_power_level, power_level, power_temp, vswr_protection_threshold, ptt_req, dmod_mode,
                  tx_audio_source;
                  bool cw_lsb, digi_lsb; uint8_t digital_mode; uint16_t filter_path;   /* the tune's CW carrier: the user's mode kept */
                  uint16_t filter_path_mem[TUNG_STUB_FILTER_MODES][5];

@@ -44,12 +44,12 @@ if (shots) fs.mkdirSync(shots, { recursive: true });
 const KNOWN = [];
 
 // [width, height, mobile, touch, text sizes, held]: held as Dashboard holds a page, and last, as the page stays held after it; under 40rem (641 px at 16 px) the phone shell, its sheets and its taller strip.
-// Seventh: our page inside Dashboard (layout-door.js), at the tablet's two sizes, in a small window and in a large one. Eighth: there with the radio on the cable.
+// Seventh: our page inside Dashboard (layout-door.js), at the tablet's two sizes, in a small window and in a large one. Eighth: there with the radio on the cable; a phone's size too, with the page's phone shell (layout-door.js, looks).
 const SIZES = [[1366, 768, false, false, [16, 24]], [1920, 1080, false, false, [16]], [1280, 800, true, true, [16]],
   [820, 1180, true, true, [16]], [1024, 600, true, true, [16]], [390, 844, true, false, [16, 24]],
   [1280, 568, true, true, [16], true],
   [1280, 568, true, true, [16], true, true], [1280, 624, true, true, [16], true, true], [980, 600, true, true, [16], true, true], [1920, 1000, true, true, [16], true, true],
-  [1280, 568, true, true, [16], true, true, true], [1280, 624, true, true, [16], true, true, true], [980, 600, true, true, [16], true, true, true], [1920, 1000, true, true, [16], true, true, true]], THEMES = ['light', 'dark'];
+  [800, 600, true, true, [16], true, true, true], [360, 601, true, true, [16], true, true, true], [1280, 568, true, true, [16], true, true, true], [1280, 624, true, true, [16], true, true, true], [980, 600, true, true, [16], true, true, true], [1920, 1000, true, true, [16], true, true, true]], THEMES = ['light', 'dark'];
 const NOT_UP = 'inside Dashboard: not connected in 15 s';
 const SIZES_RUN = only.length ? SIZES.filter(s => only.includes(layoutJobs.sizeOf(s))) : SIZES;
 
@@ -249,7 +249,10 @@ const HELD = String.raw`(() => {
   const seen = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && e.checkVisibility({ visibilityProperty: true }); };
   const keys = [...document.querySelectorAll('button, nav a[href], .dash-foot a[href], select, summary')].filter(e => seen(e) && !e.closest('.ft8-dl, .js8-dl, .wf-marks, .sheet:not(.open)'));
   for (const e of keys) { const h = e.getBoundingClientRect().height; if (h < 51.5) out.push('inside Dashboard: key under 52 px: ' + desc(e) + ' ' + n(h)); }
-  const C = document.querySelector('.col').getBoundingClientRect(), clip = e => { const r = e.getBoundingClientRect(); return e.closest('.col') ? { left: r.left, right: r.right, top: Math.max(r.top, C.top), bottom: Math.min(r.bottom, C.bottom) } : r; };
+  const col = document.querySelector('.col'), top = col.getBoundingClientRect().top + col.clientTop, C = { top, bottom: top + col.clientHeight }, clip = e => {
+    const r = e.getBoundingClientRect(), w = e.closest('.ch-wrap, .wide'), b = w ? w.getBoundingClientRect() : C;   // a table scrolls in a box of its own
+    return e.closest('.col') ? { left: r.left, right: r.right, top: Math.max(r.top, C.top, b.top), bottom: Math.min(r.bottom, C.bottom, b.bottom) } : r;
+  };
   const R = keys.filter(e => !e.closest('.pn-group, .pad')).map(e => [e, clip(e)]).filter(([, r]) => r.bottom - r.top > 1);   // the part in sight: a key scrolled behind the band is near nothing
   for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) {
     const [a, p] = R[i], [b, q] = R[j], x = Math.max(p.left, q.left) - Math.min(p.right, q.right), y = Math.max(p.top, q.top) - Math.min(p.bottom, q.bottom);
@@ -294,6 +297,23 @@ const CONTRAST = colour => String.raw`(() => {
   de.dataset.colour = was;
   return count ? [...out] : ['contrast: nothing measured'];
 })()`;
+// The TX lock's key with its longest words, the ones that ask for the second tap: none cut off, and all of its row on the screen.
+const LOCK = `(() => {
+  const k = document.getElementById('tx-lock'), W = document.documentElement.clientWidth, out = [];
+  if (!k) return ['no TX lock key'];
+  const was = [k.hidden, k.textContent];
+  k.hidden = false; k.textContent = 'Tap again: TX lock off';
+  const r = k.getBoundingClientRect(), row = [...k.parentElement.children].filter(e => e.getClientRects().length).map(e => [e.id || e.tagName, e.getBoundingClientRect()]);
+  if (!r.width) out.push('not shown');
+  if (k.scrollWidth > k.clientWidth + 1 || k.scrollHeight > k.clientHeight + 1) out.push('its words are cut: ' + k.scrollWidth + 'x' + k.scrollHeight + ' in ' + k.clientWidth + 'x' + k.clientHeight);
+  for (const [n, b] of row) {
+    if (b.right > W + 1 || b.left < -1) out.push(n + ' is off the screen: ' + Math.round(b.left) + ' to ' + Math.round(b.right) + ' of ' + W);
+    if (n !== 'tx-lock' && b.width && Math.min(b.right, r.right) - Math.max(b.left, r.left) > 1 && Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top) > 1) out.push('it lies over ' + n);
+  }
+  [k.hidden, k.textContent] = was;
+  return out;
+})()`;
+
 // dash-menu: off a phone, 'open' opens the menu with Menu and measures it (under the bar, inside the screen, 13 tiles,
 // Hold to transmit uncovered); 'keys' checks Esc, F9, 1, Esc back to Radio, ], a digit into the dial, and a page under
 // the bar with no strip. Each key is a keydown on the page; nothing is sent to the radio.
@@ -492,6 +512,11 @@ const SHEET = (n, step) => `(() => {
     for (const a of asked) if (!tabs.has(a)) fails.push(tag + ': no way to ' + a + ': no page has it as a tab, and neither the bar nor the menu has it');
     await evaluate(`location.hash = '#operate/receive'`); await wait(200);   // dash-menu: the last view, Encryption keys, is a page with no strip
     for (const f of (await evaluate(KEYED)).value || ['keyed measure failed']) fails.push(tag + ' keyed: ' + f);
+    for (const lw of w === 820 || w === 980 ? [w, 800] : [w]) {
+      if (lw !== w) { await send('Emulation.setDeviceMetricsOverride', { width: lw, height: h, deviceScaleFactor: 1, mobile }); await wait(200); }
+      for (const f of (await evaluate(LOCK)).value || ['measure failed']) fails.push(tag + ' TX lock' + (lw !== w ? ' at ' + lw : '') + ': ' + f);
+      if (lw !== w) { await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile }); await wait(200); }
+    }
     if (!phone) {
       for (const f of (await evaluate(MENU('open'))).value || ['menu measure failed']) fails.push(tag + ' menu: ' + f);
       if (touch && theme === 'light') for (const f of (await evaluate(TARGETS)).value || ['targets measure failed']) fails.push(tag + ' menu: ' + f);
@@ -517,7 +542,7 @@ const SHEET = (n, step) => `(() => {
   if (theirs.length) { loaded = null; await both(); }
   return over();
   async function both() { for (const cable of [false, true]) if (theirs.some(s => !!s[7] === cable)) { loaded = null; await inside(cable); } }
-  async function inside(cable) {   // from away; or on the cable, where all but what sends is there
+  async function inside(cable) {   // from away; or on the cable, where the page sends too
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.doorWhole = ${cable};` + DOOR.script });
     const there = new Promise((resolve, reject) => { loaded = resolve; setTimeout(() => reject(new Error('no load event in 45 s')), 45000); });
     await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
@@ -537,10 +562,33 @@ const SHEET = (n, step) => `(() => {
         await evaluate(`location.hash = '#${view}'`); await wait(250);
         const tag = `${name} 16px ${theme} ${view}` ;
         cases.push(tag);
-        for (const what of (await evaluate(`PmrNav.away('${view}')`)).value ? [DOOR.page(view)] : [DOOR.strip, DOOR.page(view), HELD]) for (const f of (await evaluate(what)).value || ['inside Dashboard: measure failed']) fails.push(tag + ': ' + f);
+        for (const what of w < 641 ? [DOOR.looks] : (await evaluate(`PmrNav.away('${view}')`)).value ? [DOOR.page(view)] : [DOOR.strip, DOOR.page(view), HELD, DOOR.looks]) for (const f of (await evaluate(what)).value || ['inside Dashboard: measure failed']) fails.push(tag + ': ' + f);
         if (shots) await shot(`${prefix}-door-${name}-${theme}-${view.replace('/', '-')}.png`);
       }
-      for (const f of (await evaluate(cable ? DOOR.cable : DOOR.keys)).value || ['inside Dashboard: keys measure failed']) fails.push(name + ' 16px ' + theme + ' keys: ' + f);
+      if (w >= 641) for (const f of (await evaluate(cable ? DOOR.cable : DOOR.keys)).value || ['inside Dashboard: keys measure failed']) fails.push(name + ' 16px ' + theme + ' keys: ' + f);
+      if (cable && w <= 980 && theme === THEMES[0]) await firstPress(name);
+      if (cable) for (const lw of w === 980 ? [w, 800] : [w]) {   // the TX lock stands in the bar below there
+        await send('Emulation.setDeviceMetricsOverride', { width: lw, height: h, deviceScaleFactor: 1, mobile: true }); await wait(200);
+        for (const f of (await evaluate(LOCK)).value || ['measure failed']) fails.push(name + ' 16px ' + theme + ' TX lock at ' + lw + ': ' + f);
+      }
+    }
+  }
+  // Words typed, then the key beside the field pressed: the page comes back from over the screen's own keyboard only then, and
+  // the press must land all the same (nav.js, keepField). By the mouse, held a while, and by a finger's touch.
+  async function firstPress(name) {
+    for (const [view, field, key] of [['operate/cw', 'cw-text', 'cw-send'], ['digital/keyboard', 'kbd-text', 'kbd-send']]) for (const hand of ['mouse', 'finger']) {
+      const at = id => evaluate(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`).then(a => a.value);
+      await evaluate(`location.hash = '#operate/receive'`); await wait(200); await evaluate(`location.hash = '#${view}'`); await wait(400);
+      await evaluate(`(() => { const f = document.getElementById('${field}'), k = document.getElementById('${key}'); window.pressed = []; f.disabled = k.disabled = false; f.form && (f.form.onsubmit = e => e.preventDefault());
+        for (const t of ['mouseup', 'click']) addEventListener(t, window.sawPress = window.sawPress || (e => window.pressed.push(e.type + ' on ' + (e.target.id || e.target.tagName))), true);
+        f.scrollIntoView({ block: 'end' }); f.focus({ preventScroll: true }); })()`);
+      await wait(300);
+      const [x, y] = await at(key);
+      if (hand === 'mouse') { await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 }); await wait(200); await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); }
+      else { await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await wait(80); await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+      await wait(400);
+      const got = (await evaluate('window.pressed.join(", ")')).value, y2 = (await at(key))[1];
+      if (!got.includes('click on ' + key)) fails.push(`${name} 16px first press ${view}: by ${hand} it does not land on #${key}: ${got || 'nothing'} (the key at ${Math.round(y)}, then ${Math.round(y2)})`);
     }
   }
   async function over() {

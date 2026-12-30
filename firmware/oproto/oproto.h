@@ -72,9 +72,11 @@ enum oproto_type {
     OP_TUNER_CTL = 0xD7,   /* ctl-tune */
     OP_WSPR_CTL = 0xDA, OP_WSPR_STATE = 0xDB,   /* wspr-send-3 */
     OP_IQ = 0xDC,          /* fall-hd: the receiver's I/Q, stream 7 (opiq.h) */
+    OP_SWEEP = 0xDD,       /* sweep-app: the SWR sweep */
     OP_DIAG_GET = 0xD0, OP_DIAG = 0xD1, OP_RESTART = 0xD2,   /* diag-link: 0xC0-0xCE are taken by open branches */
     OP_PEEK = 0xD3, OP_PEEK_DATA = 0xD4,   /* dev-peek: development builds only (PMR171_DEV_PEEK); ERROR 1 from any other */
     OP_SCREEN_GET = 0xD5, OP_SCREEN_DATA = 0xD6,   /* screen-usb: as PEEK, development builds only */
+    OP_RELAY_TRY = 0xDE,   /* coil-check: as PEEK, development builds only; 12 bytes both ways (devpeek/relaytry.h) */
 };
 
 /* diag-link (1.6). The first capability word is full, so a second one follows HELLO_ACK's release name.
@@ -288,10 +290,14 @@ enum oproto_key {                       /* the key map's names (firmware/keys/ke
 #define OPROTO_TS_CLEAR         0x02u   /* clear the queue first; with no text, cancel the send */
 #define OPROTO_SCALE_DBM        0x01u   /* SPECTRUM scale: calibrated dBm (0: dB relative to full scale) */
 
+/* full-power: STATE held: what keeps the power under what is set */
+enum { OPROTO_HELD_NO, OPROTO_HELD_HEAT, OPROTO_HELD_LONG, OPROTO_HELD_WATT, OPROTO_HELD_STRAY, OPROTO_HELD_SUPPLY };
 #define OPROTO_STATE_ABOUT      0x40u   /* watts-join: STATE flags: the watts given for the TX frequency are a guess, not measured there */
 
 struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; uint8_t power_step; int16_t rit_hz, xit_hz; uint8_t step_top, step_fm_top;
-                      uint16_t drive_dw, top_dw, trip_dw, tune_dw; };   /* power_step 1.6: 0 none; rit_hz, xit_hz (vfo-keep): STATE only, sent when either is not 0; step_top, step_fm_top
+                      uint16_t drive_dw, top_dw, trip_dw, tune_dw;
+                      uint8_t held; int8_t held_c; };   /* full-power: STATE only, sent last when held is not 0: OPROTO_HELD_*, the PA's degrees C when it is the heat */
+/* power_step 1.6: 0 none; rit_hz, xit_hz (vfo-keep): STATE only, sent when either is not 0; step_top, step_fm_top
  * (steps-30-fix): STATE only, the highest step the radio offers outside FM and in FM, sent after RIT and XIT
  * when step_top is not 0; 0 from an older radio (a client takes 25) */
 
@@ -342,7 +348,7 @@ struct oproto_msg {
                  const uint8_t *unit, *help, *names; } set_desc_r;      /* names: a length byte and its text, each */
         struct { uint16_t item; uint8_t text_len; const uint8_t *text; } set_text;
         struct { uint8_t key, action; int8_t steps; } key;              /* KEY; KEY_DONE: key, action */
-        struct { uint8_t target, wpm; uint16_t queued, room; } text_state;   /* TEXT_STATE; _GET: target */
+        struct { uint8_t target, wpm; uint16_t queued, room; uint8_t has_stops, stops; } text_state;   /* TEXT_STATE; _GET: target */
         struct { uint16_t slot; uint8_t mode, flags, n; uint16_t len; const uint8_t *lines; } ft8_list;   /* FT8_LIST */
         struct { uint8_t mode, clock; uint32_t utc_ms, slice_cycles; } ft8;   /* FT8_STATE; FT8_CTL: mode; FT8_CLOCK: utc_ms */
         struct { uint16_t len; const uint8_t *text; } ft8_station;   /* FT8_STATION: the callsign, a space, the grid */
@@ -374,6 +380,8 @@ struct oproto_msg {
         struct { uint8_t action, every, hours; uint16_t dw, tone; } wspr_ctl;   /* WSPR_CTL */
         struct { uint8_t run, flags, every, hours, stop; uint16_t dw, gives_dw, last_dw, last_swr, tone, air_hz, sent, next_s;
                  uint32_t end_s; uint16_t len; const uint8_t *text; } wspr_state;   /* WSPR_STATE */
+        struct { uint8_t op, run, end, flags, id, watts; uint16_t done, total, first; uint32_t lo_hz, hi_hz;
+                 uint16_t len; const uint8_t *data; } sweep;   /* SWEEP: data is STATE's text or POINTS' rows */
         struct { bool ask; uint8_t n; struct { uint8_t present, name_len; uint32_t cat, epoch_s; const uint8_t *name; } slot[OPROTO_SAT_SLOTS]; } sat_list;   /* SAT_LIST (ask: a client's) */
         struct { uint8_t slot, name_len; const uint8_t *name, *l1, *l2; } sat_set;   /* SAT_SET: l1, l2 69 bytes each */
         struct { uint8_t slot; } sat_clear;   /* SAT_CLEAR */
@@ -529,6 +537,23 @@ int oproto_vfo_ctl_check(uint8_t action, int16_t value);   /* 0: VFO_CTL's actio
 #define OPROTO_CAP2_WSPR        (1u << 6)
 #define OPROTO_CAP2_HELL        (1u << 7)   /* hell-send: TEXT_SEND target 5, Feld Hell */
 #define OPROTO_CAP2_HAND        (1u << 8)   /* app-hand: STATE_SET takes OPROTO_SET_BY */
+/* sweep-app (bit 10 of the second capability word). SWEEP (0xDD) u8 op, then by op. A client's: OPROTO_SWEEP_STOP (no
+   control: any sweep, the radio's own too), START (control; nothing more: the band the radio is on, at the sweep's own
+   power), ASK (no control: answered with STATE and the points so far). The radio's: STATE u8 run, u8 end (sws_stop_t),
+   u8 flags, u8 id (counts sweeps, so points are told apart), u16 done, u16 total, u32 lo and hi Hz (the first and the last
+   point), u8 watts (0 not known, or the lowest step), text (the radio's words); POINTS u8 id, u16 first, then 1 to
+   OPROTO_SWEEP_ROWS rows of u32 Hz, u16 SWR x 100 (0 not read, 0xFFFF all of it comes back; 1000 and up: over 10). */
+#define OPROTO_CAP2_SWEEP       (1u << 10)
+enum { OPROTO_SWEEP_STOP = 0, OPROTO_SWEEP_START = 1, OPROTO_SWEEP_ASK = 2, OPROTO_SWEEP_STATE = 3, OPROTO_SWEEP_POINTS = 4 };
+enum { OPROTO_SWEEP_NONE = 0, OPROTO_SWEEP_RUNS = 1, OPROTO_SWEEP_ENDED = 2 };
+#define OPROTO_SWEEP_F_LINK     1u          /* a client started it */
+#define OPROTO_SWEEP_F_FLAT     2u          /* the curve isn't trusted: the SWR doesn't change (sws_flat) */
+#define OPROTO_SWEEP_F_LIVE     4u          /* it repeats until stopped: the radio's own only */
+#define OPROTO_SWEEP_F_NOT      8u          /* the text is why a start was refused: nothing began */
+#define OPROTO_SWEEP_STATE_LEN  18u         /* with the op, and the text */
+#define OPROTO_SWEEP_TEXT_MAX   64u
+#define OPROTO_SWEEP_ROW        6u
+#define OPROTO_SWEEP_ROWS       32u
 #define OPROTO_WSPR_CTL_LEN     7u
 #define OPROTO_WSPR_STATE_LEN   25u         /* and the text */
 #define OPROTO_WSPR_TEXT_MAX    64u
@@ -610,6 +635,13 @@ void oproto_dec_cut(struct oproto_dec *d);
 bool oproto_dec_busy(const struct oproto_dec *d, uint32_t now_ms);
 
 /* PTT keep-alive, a pure function of the time. */
+/* limit_ms or more lie between the two times. A stamp a little newer than the now beside it is 0 ms old, not 49 days: the
+ * glue reads its now once a pass, and the bytes it then takes carry the USB interrupt's own time. A stamp ahead by the
+ * limit or more is no such thing, and counts as over: a wait that holds a carrier ends. */
+static inline bool oproto_elapsed(uint32_t now_ms, uint32_t since_ms, uint32_t limit_ms)
+{
+    return now_ms - since_ms >= limit_ms && since_ms - now_ms >= limit_ms;
+}
 struct oproto_ka { bool keyed; uint32_t last_ms; };
 void oproto_ka_set(struct oproto_ka *k, bool on, uint32_t now_ms);
 bool oproto_ka_expired(const struct oproto_ka *k, uint32_t now_ms);

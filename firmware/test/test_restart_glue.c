@@ -88,7 +88,10 @@ static void UiDriver_TellNotSaved(void) { }      /* 3 s to read it (#366); test_
 static struct opiq iq;                            /* and the I/Q's */
 static struct oprxa rxa;                          /* streams_off stops the receive audio's tap */
 static int tune_port = -1, tune_stops;            /* streams_off stops the tune its port started */
-static int Pmr171Tuner_Stop(int src) { tune_port = src; tune_stops++; return 0; }
+/* sweep-app: whatever ends a port's tune ends its SWR sweep too, right after it */
+static int tune_ends;
+static void sweep_gone(int port) { CHECK(port >= 0 && port < 2, "a port's sweep"); tune_ends--; }
+static int Pmr171Tuner_Stop(int src) { tune_port = src; tune_stops++; tune_ends++; return 0; }
 #include UISAVE
 #include GLUE
 
@@ -242,6 +245,7 @@ int main(void)
     t_waiting();
     t_hash();
     t_update();
+    CHECK(tune_ends == 0, "every end of a port's tune ended its sweep too");
     printf("restart glue: %s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;
 }

@@ -8,7 +8,7 @@
   const CALL_KEY = 'nbems-call';
   let session = null, out = '', got = [];
   const mode = new D.TextSend(), scan = new N.Scanner();
-  const feed = new N.Feeder((target, text, flags) => session.request(O.T.TEXT_SEND, { target, flags, text }, [O.T.TEXT_STATE]));
+  const feed = new N.Feeder((target, text, flags) => session.request(O.T.TEXT_SEND, { target, flags, text }, [O.T.TEXT_STATE], undefined, { more: true }));
   const say = t => { $('nbems-why').textContent = t; };
   const control = () => !!(session && session.connected && session.access === O.Access.CONTROL);
 
@@ -50,15 +50,19 @@
     else if (w) say(w);
     else if (!$('nbems-call').value.trim()) say('Put your call in: the form carries it.');
   }
+  // whatever ended the form: a piece already on its way must not start the sending again
+  function clear() { return !!(session && session.connected) && session.send(O.T.TEXT_SEND, { target: feed.target || 3, flags: O.TS.CLEAR, text: '' }) >= 0; }
   function finished() {
     if (feed.error === null) say('All ' + feed.total + ' characters given to the radio; it ends the send when its queue empties.');
     else if (feed.error === 'stopped') say('Stopped: the rest was not sent.');
-    else if (feed.error === 'ended') say('Cut short: the radio ended the send (' + feed.sent + ' of ' + feed.total + ' characters went in). Send again.');
+    else if (feed.error === 'ended') { clear(); say('Cut short: the radio ended the send (' + feed.sent + ' of ' + feed.total + ' characters went in). Send again.'); }
     else say(D.textSendError(feed.error, feed.target));
     show();
   }
   async function send() {
     if (why() || feed.active || !out) { show(); return; }   // only from the operator's press of Send
+    const no = session.barred && session.barred(O.T.TEXT_SEND, { target: 3, flags: O.TS.NOW, text: out });
+    if (no) { say(no); return; }
     const p = feed.start(mode.mode, out, 0);
     show();
     await p;
@@ -117,6 +121,7 @@
       session = s; mode.reset(); feed.reset(); show();
       s.on('text', f => { const r = scan.push(f.source, f.text, f.flags & 1); if (r.length) got.push(...r); drawGot(); })
         .on('textstate', f => { mode.state(f); const p = feed.state(f); if (p) p.then(() => { if (!feed.active) finished(); }); show(); })
+        .on('halt', () => { if (feed.active) { feed.fail('ended'); finished(); } })   // stop-empties: a stop somewhere else
         .on('access', () => { if (!control() && feed.active && feed.stop()) finished(); else show(); });   // the rest never goes on under a later control
       return true;
     },

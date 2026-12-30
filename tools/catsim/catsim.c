@@ -111,7 +111,7 @@ static void op_ptt(bool tx)
     ev("PTT 1 %s %u: %s", r.tx ? "keyed" : "refused", (unsigned)f, txp_reason(res));
 }
 static bool op_in_tx(void) { late_tick(); return r.tx; }
-static void op_power_off(void) { ev("POWER_OFF"); }
+static void op_sleep(int on) { ev("SLEEP %d", on); }    /* 0x0C: d0 0 sleeps, 1 wakes; the radio stays on */
 /* level commands (0x28 power, 0x21 the TUNE key, ...): the value the dispatcher passes */
 static bool stock;
 static void op_level(uint8_t cmd, int32_t v)
@@ -175,7 +175,7 @@ int main(int argc, char **argv)
     static struct cat_radio_ops ops;
     ops.set_freq = op_freq; ops.set_mode = op_mode; ops.set_ptt = op_ptt;
     ops.select_vfo = op_vfo; ops.set_split = op_split; ops.fill_status = op_status;
-    ops.in_tx = op_in_tx; ops.power_off = op_power_off; ops.set_level = op_level;
+    ops.in_tx = op_in_tx; ops.sleep = op_sleep; ops.set_level = op_level;
     ops.now_ms = op_now_ms;
     static struct cat_ctx c;
     cat_ctx_init(&c, &ops, op_send);

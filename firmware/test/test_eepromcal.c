@@ -966,24 +966,9 @@ static float cap_ref(const eepromcal_hfp_t *t, uint8_t variant, uint8_t bi, uint
     return v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v;
 }
 
-static void test_drive_cap(void)
+static void test_80m_drive(void)
 {
-    const float cap = eepromcal_drive_cap(P6, 2, EEPROMCAL_BI_80M);
-    /* fix-cap-80m (review of PR #50, point 1): sized for the strongest mode. 27 W measured on 80 m FM at
-     * step 25 (peak 0.875); SSB, digital and TUNE peak at 1.037 at the ALC knee (tx-power-b), power as the
-     * square of the drive: those modes about 20 W, never above, and FM about 14 W */
-    const float ssb = 27.0f * (1.037f / 0.875f) * (1.037f / 0.875f) * cap * cap;
-    CHECK(cap > 0.0f && cap < 1.0f && ssb > 19.9f && ssb < 20.1f);
-    CHECK(27.0f * cap * cap > 14.1f && 27.0f * cap * cap < 14.4f);
-    /* the table: 80 m on the PMR-171, every variant; nothing else, never above 1 */
-    for (unsigned m = 0; m <= EEPROMCAL_MODEL_COUNT; m++)
-        for (unsigned va = 0; va < 8u; va++)
-            for (unsigned bi = 0; bi <= EEPROMCAL_NO_BAND; bi++) {
-                const uint8_t mo = m == EEPROMCAL_MODEL_COUNT ? EEPROMCAL_MODEL_NONE : (uint8_t)m;
-                const float c = eepromcal_drive_cap(mo, (uint8_t)va, (uint8_t)bi);
-                CHECK(c <= 1.0f && c >= 0.0f);
-                CHECK(mo == P6 && bi == EEPROMCAL_BI_80M ? c == cap : c == 1.0f);
-            }
+    /* full-power: 80 m has the step's whole drive at every step, variant and range, the 0.55 ceiling too, as every band */
     eepromcal_hfp_t t;
     memset(&t, 0, sizeof t);
     t.row_ok = 1u; t.b_ok = 1u;
@@ -992,33 +977,16 @@ static void test_drive_cap(void)
         for (unsigned k = 0; k < EEPROMCAL_HFP_STEPS; k++)
             t.b[i][k] = (uint8_t)((i * 7u + k * 3u) % 101u);
     }
-    t.row[EEPROMCAL_BI_80M] = 90u; t.b[EEPROMCAL_BI_80M][19] = 100u;
-    float f = -1.0f;
-    for (uint8_t va = 0; va <= 3u; va++)
-        for (uint8_t range = 0; range <= 1u; range++)
-            for (uint8_t s = 1; s <= EEPROMCAL_POWER_STEPS; s++)
-                for (uint8_t bi = 0; bi < EEPROMCAL_HFP_SLOTS; bi++) {
-                    if (t.row[bi] == EEPROMCAL_HFP_UNSET || !eepromcal_hfp_row_ids[bi])
-                        continue;
-                    const float r = cap_ref(&t, va, bi, range, s);
-                    CHECK(eepromcal_hfp_factor(P6, va, &t, bi, range, s, &f));
-                    CHECK(f <= r);                                       /* the cap only lowers */
-                    if (bi == EEPROMCAL_BI_80M)
-                        CHECK(near(f, r * cap) && (r == 0.0f || f < r));  /* 80 m: the scaled value at each step */
-                    else
-                        CHECK(f == r);                                   /* every other band exactly as before */
-                }
-    /* the top step on 80 m: about 20 W of the 27 W it gave */
-    CHECK(eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_BI_80M, 0, 25, &f) && near(f, 0.90f * 0.55f * cap));
-    CHECK(near(f * f / (0.90f * 0.55f * 0.90f * 0.55f) * 27.0f, 27.0f * cap * cap));
-    /* the cap applies after the 0.55 ceiling, so a row past it is still lowered */
-    t.row[EEPROMCAL_BI_80M] = 250u;
-    CHECK(eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_BI_80M, 0, 25, &f) && near(f, 0.55f * cap) && f < 0.55f);
-    CHECK(eepromcal_hfp_factor(P6, 1, &t, EEPROMCAL_BI_80M, 0, 25, &f) && near(f, 0.55f * cap));   /* variant-drive (#313): was step 1, which A 1 now scales */
-    /* refusals stay refusals: the cap never turns a not-known into a drive */
-    CHECK(!eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_BI_80M, 2, 10, &f) && !eepromcal_hfp_factor(0u, 2, &t, EEPROMCAL_BI_80M, 0, 10, &f));
-    t.row_ok = 0u;
-    CHECK(!eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_BI_80M, 0, 25, &f));
+    for (unsigned over = 0; over < 2u; over++) {
+        t.row[EEPROMCAL_BI_80M] = over ? 250u : 90u;
+        float f = -1.0f;
+        for (uint8_t va = 0; va <= 3u; va++)
+            for (uint8_t range = 0; range <= 1u; range++)
+                for (uint8_t s = 1; s <= EEPROMCAL_POWER_STEPS; s++)
+                    for (uint8_t bi = 0; bi < EEPROMCAL_HFP_SLOTS; bi++)
+                        if (t.row[bi] != EEPROMCAL_HFP_UNSET && eepromcal_hfp_row_ids[bi])
+                            CHECK(eepromcal_hfp_factor(P6, va, &t, bi, range, s, &f) && f == cap_ref(&t, va, bi, range, s));
+    }
 }
 
 static void test_hfp_move(void)
@@ -1170,7 +1138,7 @@ int main(void)
     test_cpl_image();
     test_trip_between();
     test_hfp_move();
-    test_drive_cap();
+    test_80m_drive();
     test_import_boot();
     test_band_index();
     test_swr_trim();
@@ -1216,6 +1184,21 @@ int main(void)
         }
         CHECK(eepromcal_tx_if(img, sizeof img - 1u, &raw, &hz) == EEPROMCAL_SHORT);
         CHECK(eepromcal_tx_if(img, sizeof img, &raw, NULL) == EEPROMCAL_BADARG);
+    }
+    {   /* stock-gaps: the transmit I/Q trim, id 583, 16 bits signed; made-up values */
+        static const struct { uint16_t raw; int16_t t; int ok; } c[] = { { 0, 0, 1 }, { 40, 40, 1 }, { 127, 127, 1 }, { 128, 0, 1 }, { 0xFF81, -127, 1 },
+            { 0xFF80, 0, 1 }, { 129, 0, 0 }, { 0xFF7F, 0, 0 }, { 0xFFFF, 0, 0 }, { 0x8000, 0, 0 } };
+        int16_t t;
+        memset(img, 0, sizeof img);
+        for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++)
+        {
+            put(583, c[i].raw);
+            t = 77;
+            CHECK((eepromcal_iq_trim(img, sizeof img, &t) == EEPROMCAL_OK) == c[i].ok && t == c[i].t);
+        }
+        put(583, 40);
+        t = 77;
+        CHECK(eepromcal_iq_trim(img, sizeof img - 1u, &t) == EEPROMCAL_SHORT && t == 0 && eepromcal_iq_trim(img, sizeof img, NULL) == EEPROMCAL_BADARG);
     }
     {   /* txc-fm-digi: the FM PA levels, ids 521-523 then 532-544; made-up values */
         uint8_t lvl[EEPROMCAL_FM_PA_SLOTS];

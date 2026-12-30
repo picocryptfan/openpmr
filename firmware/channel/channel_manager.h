@@ -19,6 +19,7 @@
 #define CHAN_COUNT       1000
 #define CHAN_NAME_LEN    12
 #define CHAN_RECORD_SIZE 0x74      /* 116 — the stock in-RAM record stride     */
+#define CHAN_LEVELS      11u       /* the settings the stock brings back with a channel */
 
 /* In-RAM record.  Offsets kept where the stock firmware places them so a
  * straight flash image is byte-compatible.
@@ -55,7 +56,9 @@ typedef struct {
     uint16_t filter_path;                /* 0x56 (the stock record's 0x32): UHSDR's filter path, 1-86; else the mode's */
     uint32_t tx_ctcss;                   /* 0x58: TX tone, UHSDR's 55-tone index, 0 off */
     uint32_t rx_ctcss;                   /* 0x5C: RX tone, the same table               */
-    uint8_t  _pad4[0x6F - 0x60];
+    uint8_t  _pad4[0x64 - 0x60];
+    uint8_t  levels[CHAN_LEVELS];        /* 0x64-0x6E, the stock's: volume, squelch, gains (chanui.h's CUI_LV_*);
+                                            ours only with CHAN_FLAG_LEVELS: an imported record's may be zeros */
     uint8_t  band;                       /* 0x6F: derived from rx_hz          */
     uint8_t  _pad5[CHAN_RECORD_SIZE - 0x70];
 } chan_record_t;
@@ -66,6 +69,9 @@ _Static_assert(sizeof(chan_record_t) == CHAN_RECORD_SIZE, "record stride");
 #define CHAN_FLAG_SKIP   0x40000000u  /* ours: skipped in memory scans (a stock bit is not known) */
 #define CHAN_FLAG_TX_OFF 0x20000000u  /* ours (chan-txoff): the user's TX off for this channel; 0 TX on.
                                          An image before it keeps the bit and transmits as before. */
+
+#define CHAN_FLAG_LEVELS 0x10000000u  /* ours (stock-chan-gps): `levels` holds this channel's own, saved from the radio. The
+                                         stock keeps its flags under 0x100 (its recall holds them there), so it never sets it */
 
 /* Persistence hook: the firmware supplies real flash read/write here. */
 #define CHAN_NOT_STORED (-2)      /* the backend refused the save: nothing changed */

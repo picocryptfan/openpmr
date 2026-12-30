@@ -38,13 +38,20 @@
     if (!dw) return '';
     return dw < trip ? 'Under ' + w(trip) + ' W: no SWR trip' + (dw < tune ? ' or auto tune' : '') : dw < tune ? 'Under ' + w(tune) + ' W: no auto tune' : '';
   }
+  // full-power: why the power in use is under what is set (STATE's held), '' while nothing holds it
+  const HELD = ['', 'the PA is hot', 'a lot of sending in the last 5 minutes', 'Watt protection is set lower', 'stray signals at the power set', 'the supply voltage is low'];
+  function heldWhy(state) {
+    const by = state.held || 0, use = state.drive_dw || 0;
+    if (!by) return '';
+    return 'Held back' + (use ? ' to ' + wattsText(use) : '') + ': ' + (by === 1 && state.held_c ? 'the PA is at ' + state.held_c + ' °C' : HELD[by] || 'the radio gives no reason') + '.';
+  }
   // The power box of a radio that takes watts: what it holds and the line under it. byStep: the radio's row says steps.
   function wattsView(state, byStep, fm) {
     const dw = state.power_dw || 0, use = state.drive_dw || 0, top = state.top_dw || 0, step = state.power_step, about = !!(state.flags & STATE_ABOUT);
     const vu = state.tx_hz >= 118e6 && top > 0; // vu-watts: 2 m and 70 cm hold a figure of their own; an older radio sends no top there
     const set = byStep ? { label: 'Power step, 1-' + stepTop(state, fm), min: 1, max: stepTop(state, fm), step: 1, value: String(step), steps: true }
       : { label: 'Power, W', min: 0.1, max: (vu ? top : WATTS_MAX_DW) / 10, step: 0.5, value: dw ? String(dw / 10) : use ? String(use / 10) : '', steps: false };
-    set.note = dw && top && dw > top ? 'This band gives ' + (about ? 'about ' : '') + wattsText(top) + ' at most.'
+    set.note = heldWhy(state) ? heldWhy(state) : dw && top && dw > top ? 'This band gives ' + (about ? 'about ' : '') + wattsText(top) + ' at most.'
       : dw && byStep ? wattsText(dw) + ' is set; a step here takes its place.'
         : vu && dw && use > dw ? 'The least here is about ' + wattsText(use) + '.'
         : !dw ? 'Step ' + step + ' is set' + (use ? ', about ' + wattsText(use) + '.' : '.')
@@ -100,6 +107,7 @@
     TUNER_MEM: 0xA7, TUNER_MEM_CLEAR: 0xAF, TUNER_STATE: 0xA8, NOISE_STATE: 0xA9, SCAN_CTL: 0xD8, SCAN_STATE: 0xD9,   // ctl-scan
     WSPR_CTL: 0xDA, WSPR_STATE: 0xDB,   // wspr-send-3
     IQ: 0xDC,   // fall-hd: the receiver's I/Q, stream 7
+    SWEEP: 0xDD,   // sweep-app: the SWR sweep, both ways
     SAT_LIST: 0xAA, SAT_SET: 0xAB, SAT_CLEAR: 0xAC, SAT_CTL: 0xAD, SAT_STATE: 0xAE,
     SSTV_ROW: 0xB0, SSTV_SEND: 0xB1, SSTV_PUT: 0xB2, SSTV_TX: 0xB3, WEFAX_LINE: 0xB4, WEFAX_STATE: 0xB5,
     FW_UPDATE: 0xB6, FW_UPDATE_STATE: 0xB7,
@@ -124,7 +132,7 @@
   // app-hand: who sets STATE_SET's frequency and mode. A program's side stays over its own band changes; KEY (a tap or a typed
   // frequency) and DIAL act as the radio's own keys and knob, so the radio picks the band's side and keeps the user's pick.
   const By = { PROGRAM: 0, KEY: 1, DIAL: 2 };
-  const Cap2 = { DIAG: 1, TUNE: 1 << 3, STORE: 1 << 4, WATTS: 1 << 5, WSPR: 1 << 6, HELL: 1 << 7, HAND: 1 << 8, IQ: 1 << 9 };   // HELLO_ACK's second word, after the release name: DIAG_GET, DIAG, RESTART; TUNER_CTL; the new store is there, open or not
+  const Cap2 = { DIAG: 1, TUNE: 1 << 3, STORE: 1 << 4, WATTS: 1 << 5, WSPR: 1 << 6, HELL: 1 << 7, HAND: 1 << 8, IQ: 1 << 9, SWEEP: 1 << 10 };   // HELLO_ACK's second word, after the release name: DIAG_GET, DIAG, RESTART; TUNER_CTL; the new store is there, open or not
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const WSPR_TEXT_MAX = 64, FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -723,6 +731,43 @@
     if (type === T.DIAG) out.data = p.slice(2);
     return out;
   }
+  // SWEEP (Cap2.SWEEP) by its first byte, with the radio's length and value checks (as firmware/oproto). A point is [hz, SWR x 100]
+  const Sweep = { STOP: 0, START: 1, ASK: 2, STATE: 3, POINTS: 4 }, SWEEP_HEAD = 18;
+  function sweepDecode(p) {
+    const bad = (e, why) => { throw new OprotoError(e, 'SWEEP: ' + why); };
+    if (!p.length) bad(Err.BAD_LENGTH, '0 bytes');
+    if (p[0] > Sweep.POINTS) bad(Err.BAD_VALUE, p[0]);
+    const v = new DataView(p.buffer, p.byteOffset, p.byteLength), op = p[0];
+    if (op === Sweep.STATE) {
+      if (p.length < SWEEP_HEAD) bad(Err.BAD_LENGTH, p.length + ' bytes');
+      if (p[1] > 2 || p.length > SWEEP_HEAD + 64) bad(Err.BAD_VALUE, 'state');
+      return { op, run: p[1], end: p[2], flags: p[3], id: p[4], done: v.getUint16(5, true), total: v.getUint16(7, true),
+        lo_hz: v.getUint32(9, true), hi_hz: v.getUint32(13, true), watts: p[17], text: Array.from(p.slice(SWEEP_HEAD), c => String.fromCharCode(c)).join('') };
+    }
+    if (op !== Sweep.POINTS) return { op };
+    if (p.length < 10 || p.length > 4 + 32 * 6 || (p.length - 4) % 6) bad(Err.BAD_LENGTH, p.length + ' bytes');
+    const points = [];
+    for (let i = 4; i < p.length; i += 6) points.push([v.getUint32(i, true), v.getUint16(i + 4, true)]);
+    return { op, id: p[1], first: v.getUint16(2, true), points };
+  }
+  function sweepEncode(f) {
+    let p = Uint8Array.of(f.op);
+    if (f.op === Sweep.STATE) {
+      const text = f.text || '';
+      p = new Uint8Array(SWEEP_HEAD + text.length);
+      const v = new DataView(p.buffer);
+      p.set([f.op, f.run, f.end, f.flags, f.id]); v.setUint16(5, f.done, true); v.setUint16(7, f.total, true);
+      v.setUint32(9, f.lo_hz, true); v.setUint32(13, f.hi_hz, true); p[17] = f.watts;
+      for (let i = 0; i < text.length; i++) p[SWEEP_HEAD + i] = text.charCodeAt(i);
+    } else if (f.op === Sweep.POINTS) {
+      p = new Uint8Array(4 + 6 * f.points.length);
+      const v = new DataView(p.buffer);
+      p[0] = f.op; p[1] = f.id; v.setUint16(2, f.first, true);
+      f.points.forEach((x, i) => { v.setUint32(4 + 6 * i, x[0], true); v.setUint16(8 + 6 * i, x[1], true); });
+    }
+    sweepDecode(p);
+    return p;
+  }
   function diagEncode(type, f) {
     const p = type === T.RESTART ? Uint8Array.of(f.how) : concat([Uint8Array.of(f.section, f.arg || 0), Uint8Array.from(f.data || [])]);
     diagDecode(type, p);
@@ -732,6 +777,7 @@
   function encodePayload(type, fields) {
     fields = fields || {};
     if (DIAG_TYPES.has(type)) return diagEncode(type, fields);
+    if (type === T.SWEEP) return sweepEncode(fields);
     if (UPD_TYPES.has(type)) return updEncode(type, fields);
     if (type === T.CHAN || type === T.CHAN_SET) {
       const head = new Uint8Array(2);
@@ -776,15 +822,16 @@
       const t = new Uint8Array(7), d = new DataView(t.buffer);
       t[0] = fields.power_step; d.setInt16(1, fields.rit_hz || 0, true); d.setInt16(3, fields.xit_hz || 0, true);
       t[5] = fields.step_top; t[6] = fields.step_fm_top || 0;
-      const lims = fields.trip_dw || fields.tune_dw;
+      const lims = fields.held || fields.trip_dw || fields.tune_dw, held = fields.held ? Uint8Array.of(fields.held, fields.held_c & 0xFF) : new Uint8Array(0);
       if (!fields.drive_dw && !fields.top_dw && !lims) return concat([out, t]);
       const w = new Uint8Array(lims ? 8 : 4), dw = new DataView(w.buffer); // watts-app: what the power gives, the band's most, and the two limits
-      ['drive_dw', 'top_dw', 'trip_dw', 'tune_dw'].slice(0, w.length / 2).forEach((k, i) => dw.setUint16(2 * i, fields[k] || 0, true)); return concat([out, t, w]);
+      ['drive_dw', 'top_dw', 'trip_dw', 'tune_dw'].slice(0, w.length / 2).forEach((k, i) => dw.setUint16(2 * i, fields[k] || 0, true)); return concat([out, t, w, held]);
     }
     if (type === T.STATE && fields.power_step) return concat([out, Uint8Array.of(fields.power_step)]); // 1.6: a radio in steps
     if (type === T.PONG && fields.too_big !== undefined) { // 1.2: the link's drop counts
       const t = new Uint8Array(16), d = new DataView(t.buffer); PONG_COUNTS.forEach((k, i) => d.setUint32(4 * i, (fields[k] || 0) >>> 0, true)); return concat([out, t]);
     }
+    if (type === T.TEXT_STATE && fields.stops !== undefined) return concat([out, Uint8Array.of(fields.stops)]); // CW: the radio's count of stops
     if (type === T.FT8_STATE && fields.slice_cycles !== undefined) { // the longest decode slice in CPU cycles, 0 until measured
       const t = new Uint8Array(4); new DataView(t.buffer).setUint32(0, fields.slice_cycles >>> 0, true); return concat([out, t]);
     }
@@ -825,6 +872,7 @@
     const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
     if (UPD_TYPES.has(type)) return updDecode(type, p);
     if (DIAG_TYPES.has(type)) return diagDecode(type, p);
+    if (type === T.SWEEP) return sweepDecode(p);
     if (type === T.CHAN || type === T.CHAN_SET) {
       if (p.length < 2) throw new OprotoError(Err.BAD_LENGTH, NAMES[type] + ': no index');
       return Object.assign({ index: dv.getUint16(0, true) }, chanParse(p.subarray(2), type === T.CHAN_SET));
@@ -874,6 +922,7 @@
       if (type === T.SPECTRUM && p.length > size + data.length) out.scale = p[size + data.length];
     }
     if (type === T.STATE && p.length >= size + 15) { out.trip_dw = dv.getUint16(size + 11, true); out.tune_dw = dv.getUint16(size + 13, true); } // watts-app: under these no SWR trip, no auto tune
+    if (type === T.STATE && p.length >= size + 17) { out.held = p[size + 15]; out.held_c = dv.getInt8(size + 16); } // full-power: why the power is under what is set
     if (type === T.STATE && p.length >= size + 11) { out.drive_dw = dv.getUint16(size + 7, true); out.top_dw = dv.getUint16(size + 9, true); } // watts-app: 0.1 W, by the radio's tables
     if (type === T.ACCESS && p.length > size) out.wait = p[size];   // from the app at home, to a paired device: the seconds until it may ask again
     if (type === T.STATE && p.length >= size + 7) { out.step_top = p[size + 5]; out.step_fm_top = p[size + 6]; } // steps-30-fix: after RIT and XIT
@@ -892,6 +941,7 @@
     }
     if (type === T.DECODE) decodeCheck(out.decoder, out.kind, out.raw);
     if (type === T.PACKET) packetCheck(out.port, out.flags, out.raw.length);
+    if (type === T.TEXT_STATE && p.length > size) out.stops = p[size]; // absent from a radio that doesn't count its stops
     if (type === T.FT8_STATE) { // a trailing u32 slice_cycles, absent from radios before ft8-fixes; nothing else fits
       if (p.length !== size && p.length !== size + 4) throw new OprotoError(Err.BAD_LENGTH, 'FT8_STATE: ' + p.length + ' bytes, ' + size + ' or ' + (size + 4));
       if (p.length === size + 4) out.slice_cycles = dv.getUint32(size, true);
@@ -942,6 +992,7 @@
   function encode(type, seq, fields) { return frame(type, seq, encodePayload(type, fields)); }
   function needsControl(type, fields) {
     if (type === T.SCAN_CTL || type === T.TUNER_CTL || type === T.WSPR_CTL) return !!(fields && fields.action);   // ctl-scan: a stop needs no control
+    if (type === T.SWEEP) return !!fields && fields.op === Sweep.START;   // sweep-app: a stop and an ask need none
     return CONTROL_TYPES.has(type) || (type === T.PTT && !!(fields && fields.on));
   }
 
@@ -1020,6 +1071,7 @@
     press(nowMs) { if (this.held) return false; this.held = true; this.lastMs = nowMs; this.sent++; this.send(1); return true; }
     tick(nowMs) {
       if (!this.held || nowMs - this.lastMs < PTT_REPEAT_MS) return false;
+      if (nowMs - this.lastMs >= PTT_TIMEOUT_MS) { this.release(); return false; }   // the page stood still: that key-up has ended, and a repeat would start another
       this.lastMs = nowMs; this.sent++; this.send(1); return true;
     }
     release() { if (!this.held) return false; this.held = false; this.send(0); return true; }
@@ -1049,13 +1101,38 @@
     if (!s.menuRead) s.menuRead = menuRead(s).catch(() => []);
     return s.menuRead;
   }
-  async function menuItem(s, label) {
-    const want = String(label).trim().toUpperCase();
-    const i = (await menuItems(s)).find(m => m.kind !== 0 && String(m.label || '').trim().toUpperCase() === want);
-    return i ? i.item : null;
+  // app-noise: the settings rows the app's pages read and set, each [id, label, was]: the id (0x4000 + the row's store id, or
+  // 0x1000 + n for one with none) and label of firmware/settings/settings.c, and what UHSDR's menu called it on a radio
+  // from before the table. A page finds its row by the id; the words are the last way. web/test/rows.test.js holds each
+  // against the radio's own table, so a renamed or renumbered row can't pass.
+  const ROWS = {
+    dsp_mode: [0x1000 + 66, 'DSP mode'], nb: [0x1000 + 65, 'NB', 'DSP NB'], nb_level: [0x4000 + 76, 'NB level', 'RX NB Setting'],
+    nb_time: [0x4000 + 565, 'NB time', 'DSP NB Time'], nr_strength: [0x4000 + 161, 'NR strength', 'DSP NR Strength'],
+    nr_type: [0x4000 + 563, 'NR type', 'DSP NR Type'], lms_gain: [0x4000 + 564, 'LMS gain', 'DSP LMS Gain'],
+    notch_hz: [0x4000 + 356, 'Notch frequency', 'DSP Notch Freq'], notch_width: [0x4000 + 648, 'Notch width', 'DSP Notch Width'],
+    olivia_pair: [0x4000 + 667, 'Olivia pair'], olivia_centre: [0x4000 + 668, 'Olivia centre'], tx_timer: [0x4000 + 437, 'TX timer', 'TOT-TIMER'],
+    tuner_on: [0x4000 + 566, 'Antenna tuner', 'TUNER'], tuner_accept: [0x4000 + 568, 'Tuner accepts SWR', 'VSWR-TUNER'],
+    wefax_lpm: [0x4000 + 660, 'WeFax lines/min', 'WEFAX LPM'], wefax_ioc: [0x4000 + 661, 'WeFax IOC'],
+    ft8_station: [0x4000 + 525, 'FT8 station'], mode: [MODE_ROW, 'Mode'],
+  };
+  // UHSDR's menu entry DECODER, on a radio from before the Mode row picked the decoder; the table has no such row
+  const OLD_DECODER = 'DECODER';
+  const byWords = (items, label) => items.find(m => m.kind !== 0 && String(m.label || '').trim().toLowerCase() === label.toLowerCase()) || null;
+  function rowOf(items, key) {
+    const [id, label, was] = ROWS[key];
+    return items.find(m => m.kind !== 0 && m.item === id) || byWords(items, label) || (was ? byWords(items, was) : null);
   }
+  // { name: menu item } for a page's names, { name: key of ROWS }; one this radio lacks is left out
+  function rowsOf(items, names) {
+    const out = {};
+    for (const k in names) { const i = rowOf(items, names[k]); if (i) out[k] = i; }
+    return out;
+  }
+  const rowLabels = names => Object.fromEntries(Object.entries(names).map(([k, key]) => [k, ROWS[key][1]]));
+  async function rowItem(s, key) { const i = rowOf(await menuItems(s), key); return i ? i.item : null; }
+  async function oldDecoder(s) { const i = byWords(await menuItems(s), OLD_DECODER); return i ? i.item : null; }
 
-  const api = { menuRead, menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
+  const api = { SweepOp: Sweep, menuRead, menuItems, ROWS, OLD_DECODER, rowOf, rowsOf, rowLabels, rowItem, oldDecoder, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
     helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, Cap2, By, MODES, MODE_ROW, RADIO_MODES,
     ACCESS_REASONS, PTT_REASONS, txCheckText, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_OLIVIA, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,

@@ -166,8 +166,8 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
  * factor, never past the slot's top (Q1); PWRTAB_UNMEASURED the user's step's (Q2: the step as today
  * until the band is measured); PWRTAB_FALLING, PWRTAB_NOFACTOR, PWRTAB_BADARG refused. other: the
  * neighbour slot between bands (EEPROMCAL_NO_BAND none): never above what it gives for the same
- * setting. Every factor is eepromcal_hfp_factor's, so its 0.55 ceiling and the per-band cap
- * (eepromcal_drive_cap, cap-80m) hold. 1 and *f; 0 refused, *f 0. out (or NULL): the slot's drive. */
+ * setting. Every factor is eepromcal_hfp_factor's, so its 0.55 ceiling
+ * holds. 1 and *f; 0 refused, *f 0. out (or NULL): the slot's drive. */
 int pwrtab_tx_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
                      const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
                      pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, float *f, pwrtab_drive_t *out);
@@ -243,15 +243,20 @@ int pwrtab_tx_factor_held(uint8_t model, uint8_t variant, const eepromcal_hfp_t 
                           pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, uint8_t cap_step, int current_read,
                           float *f, pwrtab_drive_t *out);
 /* fix-318-3 (review of #318, item 1): 10 m's points (band index PWRTAB_REMEASURE_SLOT) stored before #318 were
- * measured with FM on the direct path, about 14.5 W at any step; FM there takes the IF path since. One store word
- * (EEPROM_PMR171_PWRTAB_MARK) holds a one-shot marking: PWRTAB_REMEASURE_DONE once it ran, bit i for that slot's
- * point i still to be measured again. Marked points are kept, not erased (the point editor shows them, a
+ * measured with FM on the direct path, about 14.5 W at any step; FM there takes the IF path since. 80 m's
+ * (PWRTAB_REMEASURE_80M) stored before 30 Dec 2026 were measured under that band's drive limit, 0.7262 of the step's:
+ * its steps give up to 1.9 times those watts since. One store word (EEPROM_PMR171_PWRTAB_MARK) holds a one-shot marking
+ * for each: PWRTAB_REMEASURE_DONE and bits 0-5 for 10 m's points still to be measured again,
+ * PWRTAB_REMEASURE_DONE_80M and bits 6-11 for 80 m's. Marked points are kept, not erased (the point editor shows them, a
  * re-measure can be compared), but no drive reads them: watts mode runs that band on the step until a point is
  * saved again. */
 #define PWRTAB_REMEASURE_SLOT 9u
 #define PWRTAB_REMEASURE_DONE 0x8000u
-/* At the store's load: *mark without PWRTAB_REMEASURE_DONE (absent from an earlier build's store: 0) marks each
- * stored point of the slot and sets it; 1 when *mark changed. With it set, nothing changes (points measured after). */
+#define PWRTAB_REMEASURE_80M  1u
+#define PWRTAB_REMEASURE_DONE_80M 0x4000u
+#define PWRTAB_REMEASURE_BITS 0x0FFFu   /* both slots' points */
+/* At the store's load: for each slot whose done bit isn't in *mark (absent from an earlier build's store: 0) marks its
+ * stored points and sets the bit; 1 when *mark changed. With it set, nothing changes there (points measured after). */
 int pwrtab_remeasure_mark(const pwrtab_model_t *m, const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint16_t *mark);
 /* 1: the slot's point is marked to be measured again */
 int pwrtab_remeasure(uint16_t mark, uint8_t slot, uint8_t point);

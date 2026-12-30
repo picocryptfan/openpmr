@@ -192,7 +192,7 @@ impl Taker {
     pub fn start(&mut self, job: Job) -> Result<(), &'static str> {
         *self = Taker::default();
         if job.size == 0 || job.size > MOST || job.size % 32 != 0 || unhex(&job.sha256).is_none() {
-            return Err("That is no firmware for this radio.");
+            return Err("That is no firmware for this radio. Nothing was written.");
         }
         self.job = Some(job);
         Ok(())
@@ -517,6 +517,10 @@ impl Writer<'_> {
                 Ok(Next::Again) | Err(Lost) => {
                     // the radio took the update, and its firmware lets go of the cable as it hands over to its writer
                     self.flags.begun.fetch_or(begins > 0, Ordering::Relaxed);
+                    // no start went out: the same end as a radio out of reach (above), and not again and again
+                    if !self.begun() && !radio.updater() && start.elapsed() > self.times.answer * 2 {
+                        return End::Refused("The link to the radio broke before the update began. Nothing was written.".into());
+                    }
                     std::thread::sleep(self.times.answer.min(Duration::from_millis(500)));
                 }
             }
@@ -640,12 +644,19 @@ impl Writer<'_> {
 
     /// UPDATE_BEGIN, twice at the most for each start of this: with one that fails again and again the flash would only wear.
     fn begin(&mut self, l: &mut Line, radio: &Radio, begins: &mut u32) -> Result<Result<State, End>, Lost> {
-        *begins += 1;
-        if *begins > 2 {
+        if *begins >= 2 {
             return Ok(Err(End::Stopped(format!("The radio began the update again and again. {KEEP_ON} If it happens again, {STICK}."))));
         }
         if let Err(why) = check(&self.image, &self.job, radio, self.known) {
             return Ok(Err(if radio.updater() { End::Stopped(why) } else { End::Refused(why) }));
+        }
+        if !radio.updater() { // the radio's own word, now: what it pushed before may be old, or was lost on its way
+            let n = l.send(t::STATE_GET, &[])?;
+            match l.answer(n, &[t::STATE, t::ERROR], self.times.answer)? {
+                Some(f) if f.ty == t::STATE && f.payload.get(9).map_or(false, |b| b & 1 == 0) => {}
+                Some(f) if f.ty == t::STATE => return Ok(Err(End::Refused("The radio is sending. Nothing was written.".into()))),
+                _ => return Ok(Err(End::Refused("The radio didn't say whether it is sending. Nothing was written.".into()))),
+            }
         }
         let mut p = (self.job.size as u32).to_le_bytes().to_vec();
         p.extend_from_slice(&unhex(&self.job.sha256).unwrap_or_default());
@@ -655,6 +666,7 @@ impl Writer<'_> {
         if self.job.stock {
             p.push(1 | (self.job.erase as u8) << 1);
         }
+        *begins += 1; // from here on it may have begun, whatever becomes of the link
         let n = l.send(t::UPDATE_BEGIN, &p)?;
         let f = l.answer(n, &[UPDATE_STATE, t::ERROR], self.times.answer)?.ok_or(Lost)?;
         if f.ty == t::ERROR {

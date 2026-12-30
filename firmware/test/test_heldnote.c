@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "uikeys.h"
+#include "uitime.h"
 
 static int checks, fails;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL heldnote:%d %s\n", __LINE__, #c); } } while (0)
@@ -23,8 +24,11 @@ static bool Pmr171MainView_Covered(void) { return covered; }
 #define Pmr171UiApps_Note(t) ((void)(t), false)
 #define Pmr171ChanUi_ListUp() false
 #define Pmr171ChanUi_Note(t) ((void)(t))
-#define Pmr171UiModes_Up() false
-#define Pmr171UiModes_Note(t) ((void)(t))
+static bool mode_up, note_mode;
+static unsigned mode_said;
+#define Pmr171UiModes_Up() mode_up
+#define Pmr171UiModes_Note(t) ((void)(t), mode_said++)
+static int Pmr171Tuner_EndWords(const char *t) { return strncmp(t, "Matched", 7) == 0; }
 bool Pmr171UiKeys_PageNote(const char *txt);
 const char *Pmr171UiKeys_HeldNote(void);
 #include HELD_FN
@@ -66,6 +70,18 @@ int main(void)
         CHECK(wait_ms(100u) == NULL);
         covered = false;
         CHECK(wait_ms(10u) != NULL);
+    }
+    /* tune-wire: a tune's end words given to the CW screen the tune opened: on the main screen once that has closed */
+    for (int late = 0; late < 2; late++) for (int words = 0; words < 2; words++) {
+        now_ms += 100000u; covered = mode_up = true; al.on = false; mode_said = 0;
+        CHECK(Pmr171UiKeys_PageNote(words ? "Matched" : "Settings not saved") && mode_said == 1u);
+        CHECK(wait_ms(late ? 4500u : 20u) == NULL);                 /* the screen still there: its own line says it */
+        mode_up = false;
+        CHECK(wait_ms(50u) == NULL);                                /* closing */
+        covered = false;
+        const char *h = wait_ms(10u);
+        CHECK(words && !late ? h != NULL && strcmp(h, "Matched") == 0 : h == NULL);   /* read already, or no tune's: not said again */
+        CHECK(wait_ms(1000u) == NULL);
     }
     printf("heldnote: %d checks, %d failed\n", checks, fails);
     return fails != 0;

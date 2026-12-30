@@ -93,11 +93,9 @@
     clear() { this.slots = []; }
   }
 
-  // The station the radio stores (ids 525-532), read as its FT8 STATION setting. Its item id is the menu entry's
-  // number in the fork, which moves when entries are added, so it's found by label in a menu read, never fixed here.
+  // The station the radio stores (ids 525-532), read as its settings row FT8 station (oproto.js ROWS).
   // { call, grid }; NONE reads as empty; null when the reply isn't that item or its text isn't a station, so a page
   // keeps its own field.
-  const STATION_LABEL = 'FT8 STATION';
   function stationFromSetting(s, item) {
     if (!s || item == null || s.item !== item) return null;
     const t = (s.text || '').trim().toUpperCase();
@@ -109,7 +107,7 @@
   function readStation(s) {
     if (!s.stationRead) {
       s.stationRead = s.has(O.Cap.SETTINGS)
-        ? O.menuItem(s, STATION_LABEL)
+        ? O.rowItem(s, 'ft8_station')
             .then(item => item == null ? null : s.request(T.SET_GET, { item }, [T.SETTING]).then(r => stationFromSetting(r, item)))
             .catch(() => null)
         : Promise.resolve(null);
@@ -128,7 +126,7 @@
   const DIALS = [['160 m', 1840, 0], ['80 m', 3573, 3575], ['60 m', 5357, 0], ['40 m', 7074, 7047.5], ['30 m', 10136, 10140],
     ['20 m', 14074, 14080], ['17 m', 18100, 18104], ['15 m', 21074, 21140], ['12 m', 24915, 24919], ['10 m', 28074, 28180],
     ['6 m', 50313, 50318], ['2 m', 144174, 144170]];
-  const api = { MODE_NAMES, modeName, DIALS, STATION_LABEL, stationFromSetting, readStation, setMode, setClock, dayMs, slotTime, timeOfDay, cells, Decodes, SLOT_MS,
+  const api = { MODE_NAMES, modeName, DIALS, stationFromSetting, readStation, setMode, setClock, dayMs, slotTime, timeOfDay, cells, Decodes, SLOT_MS,
     HZ_MIN, HZ_MAX, checkCall, checkGrid, parseStation, setStation, send, stop, txLine, caller };
   root.OprotoFt8 = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

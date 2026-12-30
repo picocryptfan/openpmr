@@ -267,7 +267,7 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     INC_DIRS += -I$(PMR171_FW)/uikeys -I$(PMR171_FW)/uiapps -I$(PMR171_FW)/settings -I$(PMR171_FW)/fwupdate -I$(PMR171_FW)/fwwriter -I$(PMR171_FW)/uimodes -I$(PMR171_FW)/keyscreen
     SRC += drivers/pmr171/pmr171_about_glue.c   # the About screen's reads: the MCU's id, the calibration's state
     ifneq (,$(findstring -DPMR171_DEV_PEEK,$(CONFIGFLAGS)))   # PEEK, development builds only (tools/build-uhsdr.sh, PMR171_DEV_PEEK=1)
-      SRC += drivers/pmr171/pmr171_devpeek_glue.c $(PMR171_FW)/devpeek/devpeek.c $(PMR171_FW)/devpeek/scrread.c
+      SRC += drivers/pmr171/pmr171_devpeek_glue.c $(PMR171_FW)/devpeek/devpeek.c $(PMR171_FW)/devpeek/scrread.c $(PMR171_FW)/devpeek/relaytry.c
       INC_DIRS += -I$(PMR171_FW)/devpeek
     endif
     # the About screen: the main repository's commit (no comment after it: make keeps the spaces before one)
@@ -275,6 +275,8 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     COMPILEFLAGS += -DPMR171_MAIN_COMMIT=\"$(PMR171_MAIN_COMMIT)\"
     SRC += drivers/pmr171/pmr171_lights_glue.c $(PMR171_FW)/lights/lights.c   # the SET menu's green LED and fan patterns, the fan rule
     INC_DIRS += -I$(PMR171_FW)/lights
+    SRC += drivers/pmr171/pmr171_rxsql_glue.c $(PMR171_FW)/rxsql/rxsql.c   # the squelch outside FM
+    INC_DIRS += -I$(PMR171_FW)/rxsql
     SRC += drivers/pmr171/pmr171_vox_glue.c $(PMR171_FW)/vox/vox.c $(PMR171_FW)/bandpull/bandpull.c   # VOX on USB audio, the OUT-BAND-EN recall rule
     INC_DIRS += -I$(PMR171_FW)/vox -I$(PMR171_FW)/bandpull
     SRC += drivers/pmr171/pmr171_notch.c   # the manual notch's biquad with its width a setting
@@ -398,6 +400,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	$(PMR171_FW)/swrsweep/swrsweep.c \
 	drivers/pmr171/pmr171_swrsweep_glue.c \
 	$(PMR171_FW)/tuner/tuner.c \
+	$(PMR171_FW)/tuner/tunestage.c \
 	drivers/pmr171/pmr171_tuner_glue.c \
 	$(PMR171_FW)/codec/wm8731.c \
 	$(PMR171_FW)/codec/codec_bus.c \

@@ -135,3 +135,16 @@ int si5351_tx_plan(uint32_t xtal_hz, uint32_t tx_if_hz, int32_t offset_hz,
     if (out_hz) *out_hz = (uint32_t)out;
     return 0;
 }
+
+int si5351_rx_again_plan(uint32_t xtal_hz, si5351_plan_t *p)
+{
+    si5351_plan_t rx;
+    p->n = 0;
+    if (si5351_rx_plan(xtal_hz, &rx) != 0) return -1;
+    add(p, 3, 1)->val[0] = SI5351_RX_REG3;
+    for (unsigned i = 0; i < rx.n; i++)
+        if (rx.w[i].reg == REG_PLL_B || rx.w[i].reg == REG_MS1) p->w[p->n++] = rx.w[i];
+    for (unsigned i = 0; i < rx.n; i++)
+        if (rx.w[i].reg == REG_CLK0) add(p, REG_CLK0 + 1, 1)->val[0] = rx.w[i].val[1];
+    return p->n == 4 ? 0 : -1;
+}

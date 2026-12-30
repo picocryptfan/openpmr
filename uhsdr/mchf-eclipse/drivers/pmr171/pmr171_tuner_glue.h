@@ -30,8 +30,9 @@ const char *Pmr171Tuner_Key(int is_long);
 #define PMR171_TUNE_KEY_LINK 3
 extern uint8_t pmr171_tune_hold;       /* EEPROM_PMR171_TUNE_HOLD: 0 the radio's tuner, 1 an outside one, its own tuner off */
 const char *Pmr171Tuner_KeyFrom(int src);   /* a link's long press of TUNE: the tune is port src's (Pmr171Tuner_Stop) */
-int         Pmr171Tuner_OutCarrier(void);   /* 1 while the outside tuner's carrier is keyed or being keyed */
-void        Pmr171Tuner_OutTick1ms(void);   /* SysTick: that carrier off at 3 s */
+extern uint8_t pmr171_out_needs;       /* EEPROM_PMR171_OUT_NEEDS, "Outside tuner needs": the most its carrier may use: 0 1 W, 1 2.5 W, 2 5 W, 3 7 W (default) */
+int         Pmr171Tuner_OutCarrier(void);   /* 1 while the outside tuner's carrier is keyed or being keyed, 2 with its power by stages (tune-wire) */
+void        Pmr171Tuner_OutTick1ms(void);   /* SysTick: that carrier off at 3 s, 10 s by stages */
 const char *Pmr171Tuner_CatKey(int is_long);   /* the same from CAT: a text only when the tune was refused by Watt protection or the outside tuner's wait, else NULL */
 #define PMR171_TUNE_RADIO (-1)   /* ctl-tune: a tune's source: the radio itself (its key, CAT, auto tune); 0 and up, a link's port */
 #define PMR171_TUNE_ANY   (-2)
@@ -50,16 +51,20 @@ int         Pmr171Tuner_KeyWaiting(void);
 int         Pmr171Tuner_Busy(void);   /* 1 while a tune runs or waits for its relays */
 /* 1 while the tune's carrier mode (CW) is set, from its key-up's tick to the user's mode back: PTT is
  * refused (RadioManagement_HandlePttOnOff) and FT8's restore waits. */
+int         Pmr171Tuner_EndWords(const char *t);   /* t is what the last tune said as it ended: on screen longer than a note */
 int         Pmr171Tuner_CwHeld(void);
 /* Before the power-off save: a running tune ends and the user's mode, held while the carrier is in
  * CW, goes back, so the save and the next start-up have it. */
-/* sweep-power: the highest power step (1-25) an SWR sweep from lo to hi may go up to: the band's tune step, never over the
- * step a normal key-up there would use now (Low power, power in watts and a held level counted); 1, the lowest only: no tune step measured there, not in steps, or a tune is over the Watt protection */
+/* sweep-power, sweep-fix: the highest power step (1-25) an SWR sweep from lo to hi may go up to: its own, about 5 W, whatever
+ * power is set: the band's tune step, or where none is measured the watts table's for 5 W or less; never over the Watt protection
+ * or a held level. 1, the lowest only: no table there, or not in steps */
 uint8_t     Pmr171Tuner_SweepStep(uint32_t lo, uint32_t hi);
-/* the whole watts that step gives in CW on hz's band, by the owner's meter; 0 not known: another step than the tune's, or another
- * board variant or power range than the one measured */
+uint8_t     Pmr171Tuner_SweepMost(uint32_t lo, uint32_t hi, uint8_t top);   /* sweep-low: the step its meters may take it to */
+/* the whole watts that step gives in CW on hz's band, by the owner's meter or the watts table; 0 not known */
 uint8_t     Pmr171Tuner_SweepWatts(uint32_t hz, uint8_t step);
 int         Pmr171Tuner_Asked(void);   /* a tune asked for (TUNE, CAT) or due after this over (auto tune), not begun */
+/* sweep-fix-3: 1 while the tuner's relays are not at the bypass and settled: an SWR sweep's key-up waits (the tick moves them) */
+int         Pmr171Tuner_SweepWait(void);
 void        Pmr171Tuner_PowerOff(void);
 #ifndef PMR171_RX_ONLY
 #include "tuner.h"
@@ -97,6 +102,8 @@ void        Pmr171Tuner_PowerLimits(uint32_t hz, uint16_t *trip_dw, uint16_t *tu
 /* fix-364c: the panel said the floor holds on this band: the once-a-band note counts as said. */
 /* The menu's status: "No tuner", "Tuning 42", "Matched 1.4" ... */
 const char *Pmr171Tuner_StatusText(void);
+/* own-tuner-2: the Tuner state row's note: the coils the last tune left out, NULL none */
+const char *Pmr171Tuner_CoilNote(void);
 /* TUNER_STATE's fields; 0 with no tuner (nothing to send). */
 int         Pmr171Tuner_State(uint8_t *state, uint8_t *band, uint16_t *swr_x100,
                               uint16_t *readings, uint8_t *end);
@@ -109,5 +116,10 @@ int         Pmr171Tuner_ClearWhy(int slot);
 /* slot k's match as the link lists it (oproto.h): 0 empty (all 0); hz 0 for a carried-over match */
 struct oproto_tuner_slot;
 int         Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s);
+#ifdef PMR171_DEV_PEEK
+#include "relaytry.h"
+/* RELAY_TRY, development builds only: a request answered into out, or ERROR 3's detail (relaytry.h) */
+int         Pmr171Tuner_RelayTry(const uint8_t req[RT_LEN], uint8_t out[RT_LEN]);
+#endif
 
 #endif

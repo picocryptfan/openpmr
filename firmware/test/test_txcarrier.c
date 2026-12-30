@@ -36,8 +36,8 @@ static int plan_eq(const si5351_plan_t *a, const si5351_plan_t *b)
 }
 #define BKW(r, v) { TXC_OP_BK, r, 0, 0, v }
 #define EXPW(e, b, n, v) { TXC_OP_EXP, e, b, n, v }
-#define WAITW { TXC_OP_WAIT, 0, 0, 0, TXC_WAIT_MS }
-#define WAITF { TXC_OP_WAIT, 0, 0, 0, 200 }   /* V3.7.7's FM-from-28-MHz wait */
+#define WAITW { TXC_OP_WAIT_US, 0, 0, 0, 150 }   /* stock-gaps: microseconds, as the stock's */
+#define WAITF { TXC_OP_WAIT_US, 0, 0, 0, 200 }   /* V3.7.7's FM-from-28-MHz wait */
 #define LO(hz) ((uint16_t)(((hz) / 10u) & 0xFFFFu))
 #define HI(hz) ((uint16_t)(((hz) / 10u) >> 16))
 
@@ -56,6 +56,11 @@ static txc_in_t base(uint32_t hz, uint8_t mode)
 }
 
 /* nsi Si5351 writes first (plan order), then the tail */
+/* sweep-fix: a retune's first write, the carrier off, taken out of the list (checked where it is asked for) */
+static void off_first(txc_seq_t *s)
+{
+    if (s->n != 0u) { s->n--; memmove(&s->op[0], &s->op[1], s->n * sizeof s->op[0]); }
+}
 static void expect(const char *what, const txc_seq_t *s, unsigned nsi, const want_t *w, unsigned nw)
 {
     CHECK(s->n == nsi + nw, "%s: %u ops, want %u", what, s->n, nsi + nw);
@@ -1022,6 +1027,11 @@ int main(void)
         in.fm_hi_hz = 30000000u;
         in.pa36_fm_hi = 0xFF90;
         CHECK(!txc_fm_hi(&in) && txc_bk_hz(&in) == 73500000u, "PMR-171 FM 28.5 2.5 kHz taken as direct");
+        for (int32_t u = -570; u <= 570; u += 380) {   /* the user's own correction moves the chip by as much, on either way up */
+            in.user_hz = u;
+            CHECK(txc_bk_hz(&in) == (uint32_t)(73500000 + u), "a correction of %d Hz: %u", (int)u, (unsigned)txc_bk_hz(&in));
+        }
+        in.user_hz = 0;
         const want_t t285[] = HF_TAIL(73500000u, 2);
         key_if("PMR-171 FM 28.5 2.5 kHz", &in, 73500000u, t285, sizeof t285 / sizeof t285[0]);
         in = base(29600000u, TXC_FM);
@@ -1057,6 +1067,11 @@ int main(void)
         in.pa36_fm_hi = 0xFFBA;   /* made up */
         in.bw43_fm_hi = 0x1234;   /* made up */
         CHECK(txc_fm_hi(&in) && txc_bk_hz(&in) == 29600000u, "FM 29.6 not FM from 28 MHz");
+        for (int32_t u = -570; u <= 570; u += 380) {   /* the user's own correction moves the chip by as much, on either way up */
+            in.user_hz = u;
+            CHECK(txc_bk_hz(&in) == (uint32_t)(29600000 + u), "a correction of %d Hz: %u", (int)u, (unsigned)txc_bk_hz(&in));
+        }
+        in.user_hz = 0;
         CHECK(txc_key(&in, &s) == TXC_MAY && s.si.n == 0, "FM 29.6 refused or Si5351 listed");
         expect("FM 29.6", &s, 0, t, sizeof t / sizeof t[0]);
         round_trip("FM 29.6", &in);
@@ -1147,16 +1162,22 @@ int main(void)
         in.si_offset_hz = -12000;
         CHECK(txc_retune(&in, &s) == TXC_MAY, "retune 14.25");
         CHECK(si5351_tx_plan(in.xtal_hz, in.tx_if_hz, -12000, &p, &out) == 0 && plan_eq(&s.si, &p), "retune: Si5351 TX plan");
-        const want_t w[] = { BKW(0x38, LO(59250000u)), BKW(0x39, HI(59250000u)) };
-        expect("retune 14.25", &s, p.n, w, 2);
+        CHECK(s.op[0].kind == TXC_OP_BK && s.op[0].a == 0x30 && s.op[0].v == 0, "retune: the carrier off before anything moves");
+        /* sweep-fix: the stock's transmit-on after the words (0x0805f580 into 0x0805f4ec), as at the key-up, or the chip may stay put */
+        const want_t w[] = { BKW(0x38, LO(59250000u)), BKW(0x39, HI(59250000u)), BKW(0x37, 0x1D0F), BKW(0x52, 0x028F), BKW(0x30, 0),
+                             BKW(0x40, 0), BKW(0x43, 0x0050), { TXC_OP_WAIT_US, 0, 0, 0, 150u }, BKW(0x30, 0xC0FA) };
+        off_first(&s);
+        expect("retune 14.25", &s, p.n, w, 9);
         in = base(14250000u, TXC_OTHER);
         CHECK(txc_retune(&in, &s) == TXC_NK_MODE && s.n == 0 && s.si.n == 0, "a refused retune lists nothing");
         in = base(145500000u, TXC_FM);
         in.pa36_fm_hi = 0xFFB8;
         in.bw43_fm_hi = 0x0000;
         CHECK(txc_retune(&in, &s) == TXC_MAY && s.si.n == 0, "FM from 28 MHz: no Si5351 write");
-        const want_t w2[] = { BKW(0x38, LO(145500000u)), BKW(0x39, HI(145500000u)) };
-        expect("retune FM 145.5", &s, 0, w2, 2);
+        const want_t w2[] = { BKW(0x38, LO(145500000u)), BKW(0x39, HI(145500000u)), BKW(0x37, 0x1D0F), BKW(0x52, 0x028F), BKW(0x30, 0),
+                              BKW(0x40, 0x34D0), BKW(0x43, 0x7F20), BKW(0x43, 0), { TXC_OP_WAIT_US, 0, 0, 0, 200u }, BKW(0x30, 0xC1FE) };
+        off_first(&s);
+        expect("retune FM 145.5", &s, 0, w2, 10);
     }
     {   /* txc-fm-digi: DIGI keys as SSB (the IF way), CLK2 at zero IF without offset; SAM and others refused */
         txc_in_t a = base(7074000u, TXC_SSB), d = base(7074000u, TXC_DIGI);
@@ -1419,7 +1440,7 @@ int main(void)
         key_if("CW-L 7.03 shift, tune", &in, 52030000u, t7, sizeof t7 / sizeof t7[0]);
         txc_seq_t s;
         in.cw_lsb = 0;
-        CHECK(txc_retune(&in, &s) == TXC_MAY && s.op[s.n - 2u].v == LO(52030000u), "CW retune: on the dial");
+        CHECK(txc_retune(&in, &s) == TXC_MAY && s.op[s.si.n + 1u].a == 0x38 && s.op[s.si.n + 1u].v == LO(52030000u), "CW retune: on the dial");
     }
     /* cw-fix (docs/reports/cw-pitch.md, cw-fix.md): the carrier on the dial in every CW offset mode, 0-8 (the owner's
      * yes, 17 Dec 2026), at pitches 400, 750 and 1500 Hz, either side, tune or not, plain or mirrored exciter, each

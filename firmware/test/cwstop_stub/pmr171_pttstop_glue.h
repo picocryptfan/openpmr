@@ -15,6 +15,7 @@
  * waiting, or this same press already stopped one. The send has been told to end and the caller keys nothing.
  * false: nothing was being sent, the press keys as always. */
 _Bool Pmr171PttStop_Press(void);
+_Bool Pmr171PttStop_PadWakes(void);
 _Bool Pmr171PttStop_Taken(void);     /* such a press, until the PTT is let go, every send has ended and TX is off */
 const char *Pmr171PttStop_Note(void);   /* for the screen as long as that lasts, else NULL */
 _Bool Pmr171PttStop_Drops(void);     /* the PTT handler: a TX request now is the stopped send's (or VOX's): dropped */

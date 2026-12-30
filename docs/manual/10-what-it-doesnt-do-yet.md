@@ -35,7 +35,7 @@ Built and tested on a computer, so treat the first use as a test: the scope and 
 | VHF and UHF transmit | See above. <!-- TX --> |
 | FX.25 and IL2P on packet | The code is written, and the radio doesn't use it yet. <!-- TX --> |
 | Custom TX regions | Regions today are IARU 1, 2 and 3, Canada and the United States. <!-- TX --> |
-| Transmitting while hopping, hop sets from memories | Refused. <!-- TX --> |
+| Transmitting while hopping | Refused. <!-- TX --> |
 | DMR | Groundwork only. D-STAR, Fusion, P25 and NXDN have no design. |
 | Bluetooth and phone control, a LAN page, an Android app | Planned, after the Linux app. |
 | The Windows and Mac desktop apps | Windows builds are untested; Mac is last. |

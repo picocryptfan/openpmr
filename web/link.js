@@ -26,6 +26,9 @@
   // so the transmit button shows it), apart (its source's own stop doesn't end it), off (the message that stops it),
   // target (text's) }, or null for anything else. opts.start names a start the message alone doesn't tell (settings.js, a
   // beacon switched on): brief, as nothing follows it but its answer.
+  const TX_LOCK = 0x4000 + 169;   // the setting's row
+  const NO_KEYS = 'The keyboard starts no sending inside Dashboard. Tap the key with a finger or the mouse.';
+  const LOCKED = 'TX lock is on, so nothing is sent. Turn it off to transmit.';
   const TEXT_IDS = { 1: 'cw', 2: 'text', 3: 'text', 4: 'olivia', 5: 'hell' };
   function startOf(type, f) {
     if (type === T.FT8_SEND && f.action !== O.Ft8Send.STOP) return { id: 'ft8', shown: true, off: { action: 0, parity: f.parity, hz: f.hz, text: '' } };
@@ -63,20 +66,6 @@
     0xE5: 'The radio at home is sending, or a schedule or automatic replies run there. Stop it from here, or wait until it is done.',
     0xE6: "The computer at home is updating the radio's firmware. Wait until it is done.",
     0xE8: row('The CW beacon'), 0xE9: row('The APRS beacon'), 0xEA: row('The KISS TNC'), 0xEB: row('VOX'), 0xEC: row('PTT by USB RTS') };
-
-  // The same inside Dashboard on the cable, where the page may change everything but what sends: what was left on, in one
-  // line, and what turns it off: a row of the menu, or every stop there is. null: the refusal is about something else.
-  const ON = [[4127, 'The CW beacon is'], [16928, 'The APRS beacon is'], [16932, 'The KISS TNC is'], [16890, 'VOX is'], [16793, 'PTT by USB RTS is']];
-  const BY_ITSELF = ON.map(r => r[0]).concat(16822);   // and RS-232 CAT: from there these may be turned off, not on (page.rs near_rule)
-  const HOLDS_TX = [16553, 16874, 17057];   // TX lock, TX range, Watt protection: set there only within a second of a touch (page.rs needs_finger)
-  function leftOn(f) {
-    if (!f || f.code !== O.Err.BUSY) return null;
-    const r = ON[f.detail - 0xE8];
-    if (r) return { text: r[1] + ' on and may transmit by itself, so nothing was changed.', key: 'Turn it off', item: r[0], done: r[1] + ' off. Make your change again.' };
-    if (f.detail === 0xE5) return { text: 'The radio is sending, or a send waits for its time, so nothing was changed.', key: 'Stop it', stop: true, done: 'Stop sent. Make your change again.' };
-    if (f.detail === 0xE4) return { text: 'Not known yet whether the radio is set to send by itself, so nothing was changed. Try again in a few seconds.' };
-    return f.detail === 0xE6 ? { text: 'The radio\'s firmware is being updated, so nothing was changed. Wait until it is done.' } : null;
-  }
 
   class Session extends Emitter {
     constructor(transport, opts) {
@@ -174,8 +163,20 @@
     has(cap) { return !!(this.radio && (this.radio.caps & cap)); }
     has2(cap) { return !!(this.radio && (this.radio.caps2 & cap)); }   // HELLO_ACK's second word: 0 from an older radio
     nextSeq() { this.seq = (this.seq + 1) & 0xFF; return this.seq; }
-    send(type, fields) {
-      if (!this.connected) return -1;
+    // Why this page starts no sending now, in words, or '': TX lock is on, as far as the radio has said. The radio has the last
+    // word: a start that isn't known here goes to it, and it refuses. JS8's automatic replies and a beacon's row are settings.
+    // Inside Dashboard nothing that a key of the keyboard did last starts a sending, a press of the front panel's keys included
+    // (byKeys: app.js); the later pieces of a text already begun (o.more) go on.
+    barred(type, f, o) {
+      if (this.t && this.t.whole && this.byKeys && this.byKeys(type) && !(o && o.more)
+        && ((o && o.start) || startOf(type, f) || type === T.KEY || (type === T.TUNER_CTL && f.action) || (type === T.SWEEP && f.op === O.SweepOp.START) || (type === T.PTT && f.on))) return NO_KEYS;
+      if (o && o.start) return '';
+      const s = startOf(type, f), starts = s ? !s.apart : (type === T.TUNER_CTL && !!f.action) || (type === T.SWEEP && f.op === O.SweepOp.START) || (type === T.PTT && !!f.on);
+      return starts && this.locked ? LOCKED : '';
+    }
+    bars(type, f, o) { const no = this.barredBy = this.barred(type, f, o); if (no) this.emit('barred', no); return no; }
+    send(type, fields, o) {
+      if (!this.connected || this.bars(type, fields, o)) return -1;
       const id = stopOf(type, fields);   // a stop goes ahead of the queue, so what it stops must not follow it
       if (id) this.takeBack(id === 'all' ? undefined : id);
       const seq = this.nextSeq();
@@ -215,6 +216,14 @@
       return [...new Set(back.map(x => x.id))];
     }
 
+    // The sending was ended, and not by this page's own stop: what waits here isn't sent, a start on the wire is stopped
+    // behind it, and each sender that hands the radio its text in pieces drops the rest ('halt').
+    halt() {
+      this.takeBack();
+      for (const x of this.starts) if (x.sent && !x.answered && !x.apart) this.stopStart(x);
+      this.emit('halt', {});
+    }
+
     // One request at a time; its reply (same sequence) or its ERROR settles it, else 1 s passes.
     // item: a type answered many times before the reply (CHAN before CHAN_END); then it settles { items, end }.
     // opts.ms: this request's reply time instead of the 1 s. opts.tag: an object of the caller's; its request goes
@@ -223,6 +232,8 @@
     // opts.start: the source it starts, when the message alone doesn't tell; every start is kept in this.starts until it
     // is answered, and one not answered in time or stopped until the radio says it is over (follow).
     request(type, fields, replies, item, opts) {
+      const no = this.connected && this.bars(type, fields, opts);
+      if (no) return Promise.reject(new Error(no));
       const ms = (opts && opts.ms) || this.replyMs, group = opts && opts.group, tag = (opts && opts.tag) || (group ? {} : undefined);
       const wait = group ? { group, tag } : null;
       if (wait) this.waits.add(wait);
@@ -279,8 +290,6 @@
     }
     refusal(type, f) {
       const near = this.t.near;   // inside Dashboard, with the radio on this computer's cable
-      const left = this.t.whole && leftOn(f);
-      if (left) return Object.assign(new O.OprotoError(f.code, left.text), { detail: f.detail, why: left.text, held: true });   // held: so will be every other change, until that is over
       if (this.t.whole && f.code === O.Err.NOT_ON_LINK) return Object.assign(new O.OprotoError(f.code, NOT_HERE), { detail: f.detail, why: NOT_HERE });
       if (near && f.code === O.Err.NOT_ON_LINK) return Object.assign(new O.OprotoError(f.code, HERE), { detail: f.detail });
       if (near && f.code === O.Err.BUSY && AT_HOME[f.detail]) return Object.assign(new O.OprotoError(f.code, AT_HOME[f.detail].replace(/ at home/g, '')), { detail: f.detail });
@@ -308,8 +317,7 @@
       for (const fr of this.dec.feed(bytes, this.now())) {
         let f;
         try { f = O.decodePayload(fr.type, fr.payload); } catch (e) { continue; } // unknown or unreadable: ignored (§7)
-        const left = this.t.whole && fr.type === T.ERROR && f.about_type !== T.TIME_SET && leftOn(f);   // TIME_SET goes by itself every 30 s
-        if (left) this.emit('left', left);
+        if (fr.type === T.SETTING && f.item === TX_LOCK) this.locked = !!f.value;
         const a = this.aside.get(fr.seq);
         if (a && a.replies.includes(fr.type)) { a.resolve(f); if (fr.type === T.SETTING) this.emit('setting', f); }   // as a request's below
         else if (a && fr.type === T.ERROR && f.about_seq === fr.seq && f.about_type === a.type) { a.reject(this.refusal(a.type, f)); continue; }
@@ -352,7 +360,12 @@
           this.ptt = f;
           if (!f.on) this.keep.drop();
           this.emit('ptt', f);
+          // a protection, the TX timer, TX lock, the operator: not another's key-up (4) or no control (2), nor a message
+          // cut on its way (busy, 51), which end nothing that runs
+          if (!f.on && f.reason && f.reason !== 2 && f.reason !== 4 && f.txcheck !== 51) this.halt();
           break;
+        // stop-empties: another program's stop, or the app's own, as the hub hands it on (app/link/src/hub.rs, tell_stop)
+        case T.TEXT_SEND: case T.FT8_SEND: case T.JS8_SEND: case T.SSTV_SEND: case T.WSPR_CTL: if (stopOf(fr.type, f)) this.halt(); break;
         case T.PING: if (this.connected) this.t.write(O.encode(T.PONG, fr.seq, { token: f.token })); break;
         case T.PONG:
           if (this.pingAt !== undefined && f.token === (this.pingAt >>> 0)) this.rtt = Math.round(this.now() - this.pingAt);
@@ -363,12 +376,13 @@
         case T.NOISE_STATE: this.noise = f; this.emit('noise', f); break;
         case T.SCAN_STATE: this.scan = f; this.emit('scan', f); break;   // ctl-scan
         case T.WSPR_STATE: this.wspr = f; this.emit('wspr', f); break;   // wspr-send-3
+        case T.SWEEP: if (f.op === O.SweepOp.STATE) this.sweep = f; this.sweepSeq = fr.seq; this.emit('sweep', f); break;   // sweep-app
         case T.SAT_STATE: this.sat = f; this.emit('sat', f); break;
         case T.TEXT: this.emit('text', f); break;
         case T.AUDIO: this.emit('audio', f); break;
         case T.IQ: this.emit('iq', f); break;
         case T.SUBSCRIBED: this.emit('subscribed', f); break;   // the radio pauses the audio by a push of its own
-        case T.TEXT_STATE: this.emit('textstate', f); break;
+        case T.TEXT_STATE: f.seq = fr.seq; this.emit('textstate', f); break;
         case T.TUNER_STATE: this.tuner = f; this.tunerSeq = fr.seq; this.emit('tuner', f); break;   // nav-stop: a tune shows in the one stop
         case T.GPS: this.emit('gps', f); break;
         case T.FT8_LIST: this.emit('ft8list', f); break;
@@ -386,7 +400,10 @@
         case T.JS8_CTL: this.emit('js8ctl', f); break;
         case T.DECODE: this.emit('decode', f); break;
         case T.PACKET: this.emit('packet', f); break;
-        case T.SETTING: if (f.flags & O.SF.PUSHED) this.emit('setting', f); break;
+        case T.SETTING:
+          if (f.flags & O.SF.PUSHED) this.emit('setting', f);
+          if (f.flags & O.SF.PUSHED && f.item === TX_LOCK && f.value) this.halt();   // turned on at the radio
+          break;
         case T.ERROR: this.emit('error', f); break;
         case T.UPDATE_STATE: this.emit('updstate', f); break;   // the serial update (serial-update.js)
         case T.UPDATE_ACK: this.emit('updack', f); break;
@@ -429,7 +446,10 @@
     }
     askControl() { return this.send(T.CONTROL, { want: 1 }); }
     giveControl() { this.keep.release(); return this.send(T.CONTROL, { want: 0 }); }
-    pttOn() { return this.connected && this.has(O.Cap.PTT) && this.keep.press(this.now()); }
+    pttOn() {
+      if (!this.connected || !this.has(O.Cap.PTT) || this.keep.held || this.bars(T.PTT, { on: 1 })) return false;
+      return this.keep.press(this.now());
+    }
     pttOff() { return this.keep.release(); }
     // Another program's stop: PTT off goes out even with no key-up held here, as VOX may be what it means to stop.
     // Over the line to a radio at home a stop is the one thing about sending that goes through (app/link/src/hub.rs remote_rule).
@@ -472,8 +492,8 @@
     // Text for the radio's CW keyer (target 1), RTTY (2) or PSK (3). Needs control, as PTT does.
     textSend(text, target) {
       if (!this.connected || !this.has(O.Cap.TEXT_SEND) || this.access !== O.Access.CONTROL) return false;
-      this.textSeq = this.send(T.TEXT_SEND, { target: target || 1, flags: 1, text });   // its refusal comes as an 'error'
-      return true;
+      this.textSeq = this.send(T.TEXT_SEND, { target: target || 1, flags: 1, text }, { more: true });   // its refusal comes as an 'error'
+      return this.textSeq < 0 ? false : this.textSeq;
     }
 
     // o.bye false: no BYE (the radio may run the stock firmware now, and the frame would reach its CAT parser)
@@ -583,11 +603,12 @@
     async open() {
       const b = this.bridge, data = new b.Channel(), events = new b.Channel();
       data.onmessage = m => { if (!this.closing && this.onData) this.onData(m instanceof ArrayBuffer ? new Uint8Array(m) : Uint8Array.from(m)); };
-      events.onmessage = e => { if (e && e.kind === 'lost') { this.why = e.why; this.lost(e.again === false ? 'home: ' + e.why : 'lost'); } };
+      events.onmessage = e => { if (e && e.kind === 'looks' && !this.closing) { if (this.onLooks) this.onLooks(e.why); }
+        if (e && e.kind === 'lost') { this.why = e.why; this.lost(e.again === false ? 'home: ' + e.why : 'lost'); } };
       this.closing = this.gone = false; this.sent = Promise.resolve();
       // The app says why a line can't be opened and whether trying again makes sense: over, for the page's own tries
-      const no = e => { throw Object.assign(new Error((e && (e.why || e.message)) || String(e)), { over: !!e && e.again === false }); };
-      this.id = this.far ? await b.invoke('home_open', { name: this.port.home, data, events }).catch(no) : await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
+      const no = e => { throw Object.assign(new Error((e && (e.why || e.message)) || String(e)), { over: !!e && e.again === false, closed: this.closing }); };
+      this.id = this.far ? await b.invoke('home_open', { name: this.port.home, byHand: !this.quiet, data, events }).catch(no) : await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
     }
     lost(why) {
       if (this.closing) return;
@@ -602,9 +623,12 @@
         .catch(() => { this.gone = true; this.lost(); });
       return this.sent;
     }
+    // A radio at home that is still being looked for: no more of that.
+    halt() { if (this.far && this.id === undefined) this.bridge.invoke('home_stop', {}).catch(() => {}); }
     async close() {
       const first = !this.closing;
       this.closing = true;
+      if (first) this.halt();
       if (first && this.id !== undefined && !this.gone) { // what was written before the close goes first; a stuck call holds it up 500 ms at most
         let cap; await Promise.race([this.sent, new Promise(r => { cap = setTimeout(r, 500); })]); clearTimeout(cap); this.gone = true;
       }
@@ -618,7 +642,7 @@
   // there is a radio; onWait gets the reason meanwhile, onSay what the connector has to say. PING every 2 s (pttTick) is
   // answered by the connector, so silence means that it is gone, and a new one says at the next PING that it is new.
   const HERE = 'Not available inside Dashboard: here the radio can be listened to and tuned.';
-  const NOT_HERE = 'Not available inside Dashboard: what transmits is started at the radio or in the OpenPMR app.';
+  const NOT_HERE = 'Not available inside Dashboard: the encryption keys and the firmware are changed in the OpenPMR app.';
   const QUIET = 7000;
   // whole: on this computer's cable, with a connector that lets the page change all that doesn't send ({"up"}'s "whole").
   // Then it is no far end (far false); onWhole says it before the session opens.
@@ -627,10 +651,12 @@
     static supported() { return !!PageTransport.door(); }
     // The radio's firmware, which the connector writes ({"up"}'s "writes"; app/connector/src/firmware.rs): its words go to
     // whoever listens, or to `stray`, whatever became of this page's session, for the radio restarts twice meanwhile.
+    // waits: the radio's own writer is there and no firmware, so there is no session; model: that radio's.
     static firmware() {
       const door = PageTransport.writes ? PageTransport.door() : null;
-      return door && { send: m => door.send(m), listen: f => { PageTransport.firm = f; } };
+      return door && { waits: PageTransport.waits, model: PageTransport.model, send: m => door.send(m), listen: PageTransport.hears };
     }
+    static hears(f) { PageTransport.firm = f; }
     constructor(door, doc, now) {
       this.door = door || PageTransport.door(); this.doc = doc || root.document; this.now = now || clockNow;
       this.port = { page: true }; this.far = this.held = true; this.near = this.whole = false; this.label = 'radio';
@@ -655,9 +681,14 @@
     }
     heard(m, ok) {
       if (m && typeof m === 'object') {
-        if ('up' in m) PageTransport.writes = m.writes === true;
+        if ('up' in m) {
+          const w = m.writes === true, waits = w && m.waits === true, same = w === PageTransport.writes && waits === PageTransport.waits;
+          Object.assign(PageTransport, { writes: w, waits, model: w ? m.model : undefined });
+          if (!same && PageTransport.onWrites) PageTransport.onWrites(w);
+        }
         else if (m.image || m.update || 'piece' in m) { const f = PageTransport.firm || PageTransport.stray; if (f) f(m); }
       }
+      if (m && m.beat) { this.door.send({ got: this.n || 0 }); return; }   // this page is alive; else what it started ends (page.rs, PAGE_SILENT)
       if (this.over) return;
       this.at = this.now();
       if (typeof m === 'string') {
@@ -751,7 +782,7 @@
 
   // The page's line: each of the two only while it is on (look-build-3); its state when off is in Settings.
   const secureLine = (c, h) => [c && c.on ? cryptLine(c) : '', h && h.on ? hopLine(h) : ''].filter(Boolean).join('. ');
-  const api = { Emitter, Session, SerialTransport, NativeTransport, PageTransport, dropsLine, dropsNews, cryptLine, hopLine, secureLine, AT_HOME, leftOn, BY_ITSELF, HOLDS_TX };
+  const api = { Emitter, Session, SerialTransport, NativeTransport, PageTransport, dropsLine, dropsNews, cryptLine, hopLine, secureLine, AT_HOME };
   root.OprotoLink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

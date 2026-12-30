@@ -47,6 +47,8 @@ int Pmr171UiKeys_TripUp(void);                 /* the text holds the spectrum's 
 int Pmr171UiKeys_TripOn(void);                 /* a trip's or a refusal's text is up, on a page or the main screen */
 void Pmr171UiKeys_SpectrumStarted(void);       /* UiSpectrum_Init cleared the window: the text again */
 const char *Pmr171UiKeys_AlertText(void);      /* the text the open page's line shows in place of its own; NULL: none */
+void Pmr171UiKeys_WordsUp(bool on);            /* a tune's end words are up or gone: TripUp says so, so the S-meter goes on under them */
+bool Pmr171UiKeys_NoteKey(void);               /* a key went down since last asked: a tune's end words go */
 void Pmr171UiKeys_AlertKey(void);              /* a key went down: the text goes */
 bool Pmr171UiKeys_PageNote(const char *txt);   /* chan-draw: a list, panel or page is up: txt goes in its own line, or waits (under a trip on the main screen too); false: the main screen shows it */
 const char *Pmr171UiKeys_HeldNote(void);       /* a note that waited, once the main screen is back; else NULL */
@@ -80,6 +82,7 @@ uint8_t Pmr171UiKeys_BandMode(uint32_t hz);
 /* The key scan's next events are a link's (true) or the radio's own; the queue keeps it, so a link's
  * key queued before the update's question came up is dropped there. */
 void Pmr171UiKeys_FromLink(bool link);
+void Pmr171UiKeys_LinkForget(void);   /* the app's keys and turns waiting for Pmr171UiKeys_Poll go */
 /* usb-kbd: the next event is a USB keyboard's: the row its panel opens at, or its A-CALL slot (1-5), 0 for neither */
 void Pmr171UiKeys_Kbd(bool key, uint8_t row, uint8_t slot);
 /* The key a screen has now is a USB keyboard's: it stops a send, and starts none (FT8's CQ, the SWR sweep, the CW
@@ -90,6 +93,8 @@ int Pmr171UiKeys_KbdNoTx(void);   /* 1 or 0; not bool: UHSDR's is an int, <stdbo
 bool Pmr171UiKeys_TextOpen(void);  /* an input screen that takes text is up: the typed frequency, a JS8 message, or an apps screen's entry */
 void Pmr171UiKeys_Char(char c);    /* a USB keyboard's character into it; '\b' deletes */
 bool Pmr171UiKeys_Queued(void);   /* review-fixes-2: a key or turn waits for Pmr171UiKeys_Poll */
+int32_t Pmr171UiKeys_UnmuteVol(void);                /* the volume an unmute gives */
+void Pmr171UiKeys_SetUnmuteVol(int32_t vol);         /* the same, set while muted: a channel's levels, or the VFO's back */
 int32_t Pmr171UiKeys_XitHz(void);                    /* dead-keys: R/X's XIT in Hz, 0 unless picked */
 uint32_t Pmr171UiKeys_KeyUpHz(void);                 /* fix-333-13: a pre-check's TX frequency (TX VFO, XIT) */
 void Pmr171UiKeys_RxText(char* buf, size_t n);        /* dead-keys: "RIT +120", "XIT -200" or "" */

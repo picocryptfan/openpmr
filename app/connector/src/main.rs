@@ -3,7 +3,8 @@
 // the computer at home, over the line of road.rs. One loop does everything and never waits for the radio: the road is
 // opened on a thread of its own, and so are reading and writing.
 //
-// Sending: only on the cable, and only while a finger's repeats come. The hub ends a key-up 1 s after the last PTT
+// Sending: only on the cable. A held key only while a finger's repeats come; what a tap in our own page started ends with the
+// page or with Dashboard (page.rs). The hub ends a key-up 1 s after the last PTT
 // frame, and the radio does so by itself when this program is killed. SIGTERM, as at a logout, is taken like the end of
 // the input: the sending ends first, then the program. With --listen-only the program is held to the
 // list for paired devices (hub::remote_rule), and over the line the computer at home holds it to the same one.
@@ -12,7 +13,7 @@
 mod firmware;
 mod page;
 
-use openpmr_link::{hub, remote, rigctld, road, serial, sound};
+use openpmr_link::{hub, reach, remote, rigctld, road, serial, sound};
 
 use hub::{t, Decoder, Delivery, Frame, Hub, Level, Role, CONTROL, ERR_BUSY, ERR_LINK_REFUSED, ERR_LISTEN_ONLY, REASON_OTHER, REASON_TAKEN_BACK, STREAM_AUDIO};
 use road::{later, never, Fault};
@@ -31,11 +32,23 @@ const HOLD: Duration = Duration::from_millis(1000);
 const ANSWER: Duration = Duration::from_secs(4);
 /// Pauses before the road is tried again; back to the first once a radio was there.
 const PAUSES: [u64; 5] = [3, 5, 10, 30, 60];
+/// The wait before the next try. Where no lookup node answered there was most likely no network, and it may be back any
+/// moment: never more than 10 s then.
+fn pause(fails: usize, why: &str) -> u64 {
+    // no network is likely back soon: for some minutes it is looked for often, and then half as often as a home that is off
+    PAUSES[fails.min(if why != reach::NO_LOOKUP { PAUSES.len() - 1 } else if fails < 10 { 2 } else { 3 })]
+}
+#[test]
+fn a_device_that_was_long_without_a_network_is_back_soon() {
+    assert_eq!([0, 1, 2, 9, 10, 99].map(|n| pause(n, reach::NO_LOOKUP)), [3, 5, 10, 10, 30, 30]);
+    assert_eq!([0, 3, 9].map(|n| pause(n, reach::NOWHERE)), [3, 30, 60]);
+}
 const HOME: &str = "My radio at home";
 /// The radio's modes (STATE's coding) by the names Hamlib gives them. CW reverse reads as CW (docs/protocol.md §5).
 const MODES: [&str; 8] = ["LSB", "USB", "CW", "CW", "AM", "FM", "PKTLSB", "PKTUSB"];
 /// The settings rows shown as controls: `hub::REMOTE_ROWS`.
-const CONTROLS: [(&str, &str, u16); 2] = [("volume", "Volume", 4154), ("squelch", "FM squelch", 16688)];
+const CONTROLS: [(&str, &str, u16); 3] =
+    [("volume", "Volume", 4154), ("squelch", "FM squelch", 16688), ("squelch-not-fm", "Squelch, not FM", 16918)];
 /// TEXT's sources (docs/protocol.md §4), for `by`. 7 is the radio's own notices, which nobody sent.
 const SOURCES: [&str; 9] = ["", "CW", "RTTY", "PSK", "FT8", "FT4", "APRS", "", "Olivia"];
 
@@ -82,8 +95,11 @@ enum Ev {
     Page(u32, Frame),
     Lost(u32),
     /// The radio's firmware is being written (firmware.rs): how far it is, and how it ended.
-    Step(openpmr_link::update::Step),
+    Firm(openpmr_link::update::Step),
     Wrote(openpmr_link::update::End),
+    /// What is done to reach a radio at home; and a sentence for the person.
+    Step(u32, reach::Step),
+    Note(u32, &'static str),
 }
 
 /// Lines for Dashboard, written by a thread of their own. When it reads too slowly, streams are dropped, nothing else.
@@ -172,8 +188,8 @@ struct Settings {
     folder: Option<PathBuf>,
 }
 
-/// Opens the road that `s` names. It may take many seconds.
-fn open(s: &Settings) -> Result<road::Road, Fault> {
+/// Opens the road that `s` names. It may take a minute, or until `stop` is set.
+fn open(s: &Settings, pace: &reach::Pace, stop: &reach::Stop, tell: &dyn Fn(Result<reach::Step, &'static str>)) -> Result<road::Road, Fault> {
     if !s.home {
         let path = match s.port.trim() {
             "" => {
@@ -194,13 +210,16 @@ fn open(s: &Settings) -> Result<road::Road, Fault> {
         _ if mark.is_empty() => return Err(never("This device isn't paired yet. Show a code in the app on the computer at home, and type it in this radio's settings.")),
         _ => {
             let me = format!("Dashboard on {}", road::my_name());
-            let (pin, _) = road::pair(&s.address, &s.code, &me, &own)?;
+            let (pin, _, note) = road::pair(&s.address, &s.code, &me, &own, dir)?;
             let h = road::Home { name: HOME.into(), address: s.address.trim().into(), pin, code: mark };
             road::keep_home(dir, h.clone()).map_err(never)?;
+            if let Some(note) = note {
+                tell(Err(note));
+            }
             h
         }
     };
-    road::line(&home.address, &home.pin, &own)
+    pace.reach(&home, &own, dir, stop, &|s| tell(Ok(s)))
 }
 
 /// A change Dashboard asked for, until the radio's answer. `seq`: sent; None waits for control.
@@ -251,6 +270,7 @@ struct Up {
     streams: HashMap<u8, Vec<u8>>,
     /// `radio` was said.
     told: bool,
+    since: Instant,
 }
 
 struct Con {
@@ -263,6 +283,11 @@ struct Con {
     up: Option<Up>,
     try_at: Option<Instant>,
     fails: usize,
+    /// Ends the attempt that runs now.
+    stop: reach::Stop,
+    pace: Arc<reach::Pace>,
+    /// This device may look for its home from away: `road` is said.
+    looks: bool,
     /// Why there is no radio, as last said.
     why: String,
     done: Option<String>,
@@ -284,13 +309,21 @@ struct Con {
     /// That goes out with the next press, never by itself: whoever ended it may be sending by now.
     off_first: bool,
     ended: Option<&'static str>,
+    /// After a Stop: what the APRS beacon was set to, 0 until the radio has said it.
+    beacon: Option<i32>,
     moved_by: Option<&'static str>,
     rows: BTreeMap<u16, i32>,
     line: String,
     seq: u8,
+    /// The last word from Dashboard; and since when the radio sends.
+    heard: Instant,
+    on_since: Option<Instant>,
     page: page::Page,
     firm: firmware::Firm,
 }
+
+/// The row APRS beacon (hub::STARTS_TX): 0 is off, else every so many minutes.
+const APRS_BEACON: u16 = 16928;
 
 fn at() -> f64 { (SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as f64) / 1000.0 }
 fn inside(l: &[[u32; 2]], hz: u32) -> bool { l.iter().any(|r| (r[0]..=r[1]).contains(&hz)) }
@@ -314,9 +347,9 @@ const LISTENS: &str = "This device may only listen. Someone at the computer at h
 impl Con {
     fn new(out: Arc<Out>, tx: Sender<Ev>, listen: bool) -> Con {
         Con {
-            out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, why: String::new(), done: None,
+            out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, stop: reach::Stop::default(), pace: Arc::default(), looks: false, why: String::new(), done: None,
             want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, sound_no: None, sound_again: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None, off_first: false,
-            ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0, page: page::Page::default(), firm: firmware::Firm::default(),
+            ended: None, beacon: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0, heard: Instant::now(), on_since: None, page: page::Page::default(), firm: firmware::Firm::default(),
         }
     }
     fn tell(&self, v: Value) { self.out.put(false, &v) }
@@ -382,13 +415,23 @@ impl Con {
         };
         CONTROLS.iter().filter_map(row).collect()
     }
+    /// That nothing is sent, where there is no radio to ask.
+    fn say_silent(&self, hz: i64, mode: &str) {
+        let mut s = json!({"type": "state", "at": at(), "hz": hz, "mode": mode, "sending": false});
+        if let Some(e) = self.ended {
+            s["ended"] = e.into();
+        }
+        self.tell(s);
+    }
+    /// Nothing without a radio, or before it has said where it is.
     fn say_state(&self) {
-        let Some(n) = self.now() else {
-            return self.tell(json!({"type": "state", "at": at(), "hz": 0, "mode": "", "sending": false}));
-        };
+        let Some(n) = self.now() else { return };
         let mut s = json!({"type": "state", "at": at(), "hz": n.hz, "mode": MODES.get(n.mode).unwrap_or(&""), "width": n.width, "sending": n.sending});
+        if n.tx != n.hz && self.has(2) {
+            s["sends_on"] = n.tx.into();
+        }
         if n.sending {
-            s["by"] = if self.key.is_some() || self.word.is_some() { "this screen" } else if self.set.home { "the radio at home" } else { "the radio itself" }.into();
+            s["by"] = if self.key.is_some() || self.word.is_some() || self.page_runs() { "this screen" } else if self.set.home { "the radio at home" } else { "the radio itself" }.into();
         } else if let Some(e) = self.ended {
             s["ended"] = e.into();
         }
@@ -410,8 +453,11 @@ impl Con {
             return;
         }
         let (gen, set, tx, listen) = (self.gen, self.set.clone(), self.tx.clone(), self.listen);
+        self.stop = reach::Stop::default();
+        let (stop, pace) = (self.stop.clone(), self.pace.clone());
         std::thread::spawn(move || {
-            let up = match open(&set) {
+            let tell = |s: Result<reach::Step, &'static str>| drop(tx.send(s.map_or_else(|n| Ev::Note(gen, n), |s| Ev::Step(gen, s))));
+            let up = match open(&set, &pace, &stop, &tell) {
                 Ok(r) => r,
                 Err(f) => return drop(tx.send(Ev::Down(gen, f))),
             };
@@ -452,7 +498,31 @@ impl Con {
             let _ = tx.send(Ev::Up(gen, up, client, opener));
         });
     }
+    /// `road`: the way to a radio at home, for a device that may look for it from away. `radio` says the same in words, for
+    /// a program that doesn't know this message.
+    fn say_road(&self, way: Option<&str>, state: &str, text: &str, more: Value) {
+        let mut v = json!({"type": "road", "at": at(), "way": way, "state": state, "text": text});
+        if let (Some(v), Value::Object(m)) = (v.as_object_mut(), more) {
+            v.extend(m);
+        }
+        self.tell(v);
+    }
+    fn step(&mut self, s: reach::Step) {
+        self.looks = true;
+        match s {
+            reach::Step::Home(most) => self.say_road(Some("home"), "looking", "Looking for the computer at home on this network.", json!({"most": most.as_secs_f64()})),
+            reach::Step::Away(most) => {
+                self.say_road(Some("away"), "looking", reach::LOOKING, json!({"most": most.as_secs_f64()}));
+                self.why = reach::LOOKING.into();
+                self.say_radio();
+            }
+        }
+    }
     fn down(&mut self, f: Fault) {
+        // a line from away that has stood for a while is called again at once: the device has moved to another network
+        let moved = self.up.as_ref().map_or(false, |u| u.told && u.road.away && u.since.elapsed() >= Duration::from_secs(10));
+        // where it was sending, when it went
+        let sent = self.now().filter(|n| n.sending).map(|n| (i64::from(n.hz), *MODES.get(n.mode).unwrap_or(&"")));
         let told = self.up.take().map(|u| {
             // off this thread: closing a hub writes to a port that may be stuck
             std::thread::spawn(move || u.road.hub.close());
@@ -464,7 +534,6 @@ impl Con {
         }
         if let Some(k) = self.key.take() {
             self.answer(k.id, Some(broke));
-            self.ended = Some("radio");
         }
         for (id, _) in std::mem::take(&mut self.stopping) {
             self.answer(id, Some(broke));
@@ -476,17 +545,25 @@ impl Con {
         if news {
             self.page_down();
             self.say_radio();
-            if told == Some(true) {
-                self.say_state();
-            }
+        }
+        if let Some((hz, mode)) = sent {
+            self.ended = Some("radio");
+            self.say_silent(hz, mode);
         }
         if told == Some(true) {
             self.fails = 0;
         }
         if f.again {
-            self.try_at = Some(Instant::now() + Duration::from_secs(PAUSES[self.fails.min(PAUSES.len() - 1)]));
-            self.fails += 1;
+            let pause = if moved { 0 } else { pause(self.fails, &f.why) };
+            self.try_at = Some(Instant::now() + Duration::from_secs(pause));
+            self.fails += usize::from(!moved);
+            if self.looks {
+                self.say_road(None, "none", &f.why, json!({"again": pause}));
+            }
         } else {
+            if self.looks {
+                self.say_road(None, "none", &f.why, json!({}));
+            }
             self.tell(json!({"type": "note", "text": f.why}));
             self.done = Some(f.why);
         }
@@ -496,9 +573,12 @@ impl Con {
         if let Some(f) = over {
             return self.down(f); // it closed before it was here
         }
-        self.up = Some(Up { road, client, opener, ack: Vec::new(), now: None, control: false, asked: None, streams: HashMap::new(), told: false });
+        if self.looks {
+            let (way, text) = if road.away { ("away", "Connected from away, straight to the computer at home.") } else { ("home", "Connected on this network.") };
+            self.say_road(Some(way), "there", text, json!({}));
+        }
+        self.up = Some(Up { road, client, opener, ack: Vec::new(), now: None, control: false, asked: None, streams: HashMap::new(), told: false, since: Instant::now() });
         self.off_first = false; // a new session
-        self.page_minds();
         self.send(t::HELLO, &hello());
         self.try_at = Some(Instant::now() + ANSWER); // silence: see tick
     }
@@ -651,6 +731,17 @@ impl Con {
             }
             t::SETTING if p.len() >= 7 => {
                 let (item, v) = (u16le(p, 0), u32le(p, 3) as i32);
+                if item == APRS_BEACON && p[2] & 1 != 0 {
+                    match self.beacon {
+                        Some(0) if v > 0 => self.beacon = Some(v), // what it was; the answer to the change comes next
+                        Some(was) if was > 0 && v == 0 => {
+                            self.beacon = None;
+                            let every = if was == 1 { "minute".into() } else { format!("{was} minutes") };
+                            self.tell(json!({"type": "note", "text": format!("Stop turned the APRS beacon off. It was on, every {every}.")}));
+                        }
+                        _ => self.beacon = None,
+                    }
+                }
                 if !CONTROLS.iter().any(|c| c.2 == item) || p[2] & 1 == 0 {
                     return;
                 }
@@ -698,7 +789,7 @@ impl Con {
                 } else if p.get(1) == Some(&0) && self.key.as_ref().map_or(false, |k| k.id.is_some()) {
                     // the answer to the PTT off before this press's PTT on: a press that is turned down always has a reason
                 } else {
-                    self.off_first |= self.key.is_some();
+                    self.off_first |= self.key.is_some() || was && self.page_holds();
                     if let Some(k) = &self.key {
                         self.answer(k.id, Some("The radio did not start sending. Its own screen says why."));
                     }
@@ -707,6 +798,9 @@ impl Con {
                     }
                     self.key = None;
                     self.word = None;
+                    if was {
+                        self.page_off();
+                    }
                 }
             }
             t::METERS if p.len() >= 8 => self.meters(p),
@@ -730,9 +824,12 @@ impl Con {
     fn quiet(&mut self) {
         let asked = std::mem::take(&mut self.stopping);
         // The hub's and the radio's own second runs out with ours: whichever ends it first, the finger was gone
-        let lapsed = self.key.as_ref().map_or(false, |k| Instant::now() + Duration::from_millis(100) >= k.until);
+        let until = self.key.as_ref().map(|k| k.until).or(self.page_until());
+        let lapsed = until.map_or(false, |u| Instant::now() + Duration::from_millis(100) >= u);
         self.ended = Some(self.word.take().unwrap_or(if !asked.is_empty() { "stop" } else if lapsed { "no-repeat" } else { "radio" }));
         self.off_first |= self.key.take().is_some(); // this may come before the PTT_STATE
+        self.off_first |= self.page_holds();
+        self.page_off();
         self.say_state();
         for (id, _) in asked {
             self.answer(id, None);
@@ -780,6 +877,10 @@ impl Con {
             if let Some(u) = &mut self.up {
                 u.control = false;
             }
+        }
+        if ty == t::SET_VALUE && self.beacon.map_or(false, |was| was > 0) && !self.pend.iter().any(|p| p.seq == Some(seq)) {
+            self.beacon = None;
+            self.tell(json!({"type": "note", "text": "The APRS beacon is still on: turn it off in the radio's settings."}));
         }
         if ty == t::PTT {
             if let Some(k) = self.key.take() {
@@ -932,26 +1033,9 @@ impl Con {
             None | Some(Value::Null) => None,
             Some(w) => Some(w.as_f64().filter(|w| (50.0..=20_000.0).contains(w)).ok_or("The radio has no filter of that width.")? as u16),
         };
-        if let Some(no) = self.now().and_then(|n| self.frees(n.mode, mode.map_or(n.mode, usize::from))) {
-            let why = self.placed(hub::busy(no));
-            self.answer(id, Some(&why));
-            return Ok(());
-        }
         let p = hub::state_set(&rigctld::SetFields { rx_hz: Some(hz as u32), mode, filter_hz, ..Default::default() });
         self.change(id, t::STATE_SET, p, Some(hz as u32));
         Ok(())
-    }
-    /// On this computer's own cable: what was left on and could begin to send by a tuning from mode `was` to `to`, as ERROR 7's
-    /// detail. The CW beacon sends in CW alone, the APRS beacon in FM on a quiet channel, so there any tuning can free
-    /// them; the KISS TNC in FM; VOX in the voice modes. Over the line, and with --listen-only, the hub that takes the change
-    /// holds it back itself.
-    fn frees(&self, was: usize, to: usize) -> Option<u8> {
-        let hub = &self.up.as_ref().filter(|_| self.whole())?.road.hub;
-        let (cw, fm, voice) = (|m| m == 2 || m == 3, |m| m == 5, |m: usize| matches!(m, 0 | 1 | 4 | 5));
-        let may = [cw(to), fm(to), fm(to) && !fm(was), !cw(to) && !voice(was)]; // in STARTS_TX's order
-        let rows = || hub::STARTS_TX.iter().zip(may).enumerate().filter(|(_, (_, m))| *m).map(|(i, (row, _))| (i as u8, hub.left_on(*row)));
-        let on = rows().find(|r| r.1 == Some(true)).map(|r| hub::why::ROW + r.0);
-        on.or_else(|| rows().any(|r| r.1.is_none()).then_some(hub::why::NOT_KNOWN))
     }
     fn set_row(&mut self, m: &Value, id: Option<i64>) -> Result<(), &'static str> {
         let name = m.get("control").and_then(Value::as_str).ok_or(WRONG)?;
@@ -988,17 +1072,10 @@ impl Con {
         if press <= self.press {
             return Err("That press is over. Press again.");
         }
-        if self.key.is_some() || self.now().map_or(true, |n| n.sending) {
+        if self.key.is_some() || self.page_holds() || self.now().map_or(true, |n| n.sending) {
             return Err("The radio is sending already.");
         }
-        let (hz, tx) = self.now().map_or((0, 0), |n| (n.hz, n.tx));
-        if tx != hz {
-            // Dashboard shows `hz` alone, so a press would go out where the person can't see it
-            let mhz = |hz: u32| if hz % 1000 == 0 { format!("{:.3}", hz as f64 / 1e6) } else { format!("{:.6}", hz as f64 / 1e6) };
-            let why = format!("The radio would send on {} MHz, not on the {} MHz shown here. Turn split, XIT or the shift off, or send from the radio.", mhz(tx), mhz(hz));
-            self.answer(id, Some(&why));
-            return Ok(false);
-        }
+        let tx = self.now().map_or(0, |n| n.tx);
         if !inside(self.model().sends, tx) {
             return Err("The radio can't send on this frequency.");
         }
@@ -1017,6 +1094,11 @@ impl Con {
             self.send(t::PTT, &[0]);
         }
         self.send(t::PTT, &[1]);
+        let hz = self.now().map_or(tx, |n| n.hz);
+        if tx != hz {
+            let mhz = |hz: u32| format!("{:.6}", hz as f64 / 1e6);
+            self.tell(json!({"type": "note", "text": format!("The radio sends on {} MHz, not on the {} MHz shown here: split, XIT or a shift is on.", mhz(tx), mhz(hz))}));
+        }
         Ok(false)
     }
     /// Our key-up ends, for `why`. The radio's PTT_STATE says when it is off.
@@ -1027,6 +1109,12 @@ impl Con {
             self.send(t::PTT, &[0]);
         }
     }
+    fn all_stops(&mut self) {
+        for (ty, p) in hub::stops() {
+            self.send(ty, &p);
+        }
+        self.send(t::TUNER_CTL, &[0]);
+    }
     /// Ends whatever is sent, whoever started it, and whatever goes on by itself between two sends: it goes out whether or not
     /// the radio is known to send now. Over the line, and with --listen-only, that is one PTT off: the one frame of that kind
     /// on a paired device's list. The hub at the radio does the rest, and only the radio's own word that it is off answers
@@ -1034,12 +1122,19 @@ impl Con {
     fn stop(&mut self, id: Option<i64>) {
         let sending = self.now().map_or(false, |n| n.sending);
         if self.may_send() {
-            if sending || self.key.is_some() {
+            let ends = sending || self.key.is_some() || self.page_holds();
+            if ends {
                 self.unkey("stop");
+                self.page_unkey("stop");
                 self.word = Some("stop");
             }
-            for (ty, p) in hub::stops() {
-                self.send(ty, &p);
+            self.all_stops();
+            // The APRS beacon is a setting: it goes off as at the page's own Stop, and a note says how often it was on. With nothing
+            // sent it stays as it was: Dashboard says stop before the computer sleeps too.
+            if ends && self.up.as_ref().map_or(false, |u| u.control) {
+                self.beacon = Some(0);
+                self.send(t::SET_GET, &APRS_BEACON.to_le_bytes());
+                self.send(t::SET_VALUE, &[&APRS_BEACON.to_le_bytes()[..], &[0; 4]].concat());
             }
         } else {
             self.send(t::PTT, &[0]);
@@ -1049,7 +1144,8 @@ impl Con {
         }
         self.answer(id, None);
         if !sending {
-            self.say_state();
+            // a stop is answered with a state always, also where there is no radio
+            if self.now().is_some() { self.say_state() } else { self.say_silent(0, "") }
         }
     }
 
@@ -1072,6 +1168,8 @@ impl Con {
         if self.key.as_ref().map_or(false, |k| now >= k.until) {
             self.unkey("no-repeat");
         }
+        self.on_since = self.now().filter(|n| n.sending).and(self.on_since.or(Some(now)));
+        self.page_tick(now);
         let (late, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pend).into_iter().partition(|p| now >= p.until);
         self.pend = rest;
         for p in late {
@@ -1094,7 +1192,7 @@ impl Con {
         while self.flashing() && Instant::now() < end {
             match rx.recv_timeout(Duration::from_millis(20)) {
                 Ok(Ev::Say(m)) if m.get("type").and_then(Value::as_str) == Some("ping") => self.say(&m),
-                Ok(Ev::Step(s)) => self.firm_step(s),
+                Ok(Ev::Firm(s)) => self.firm_step(s),
                 Ok(Ev::Wrote(_)) => return self.tell(json!({"type": "busy", "on": false})),
                 _ => {}
             }
@@ -1107,7 +1205,10 @@ impl Con {
         loop {
             match rx.recv_timeout(Duration::from_millis(20)) {
                 Ok(Ev::Say(m)) if m.get("type").and_then(Value::as_str) == Some("bye") => break,
-                Ok(Ev::Say(m)) => self.say(&m),
+                Ok(Ev::Say(m)) => {
+                    self.heard = Instant::now();
+                    self.say(&m)
+                }
                 Ok(Ev::Eof) | Err(RecvTimeoutError::Disconnected) => break,
                 Ok(Ev::End(s)) => {
                     code = 128 + s; // not 0: nobody at Dashboard asked for it, so it may start it again
@@ -1118,8 +1219,10 @@ impl Con {
                 Ok(Ev::Down(g, f)) if g == self.gen => self.down(f),
                 Ok(Ev::Frame(g, f)) if g == self.gen => self.frame(f),
                 Ok(Ev::Page(g, f)) if g == self.gen => self.page_own(&f),
-                Ok(Ev::Step(s)) => self.firm_step(s),
+                Ok(Ev::Firm(s)) => self.firm_step(s),
                 Ok(Ev::Wrote(e)) => self.firm_over(e),
+                Ok(Ev::Step(g, s)) if g == self.gen && self.up.is_none() => self.step(s),
+                Ok(Ev::Note(g, text)) if g == self.gen => self.tell(json!({"type": "note", "text": text})),
                 Ok(Ev::Lost(g)) if g == self.gen && self.up.is_some() => {
                     let f = self.up.as_ref().and_then(|u| u.road.end.lock().unwrap().clone());
                     self.down(f.unwrap_or_else(|| later(road::BROKE)));
@@ -1131,13 +1234,19 @@ impl Con {
                 break; // on purpose: Dashboard starts it again when a person wants it
             }
         }
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst); // nothing goes on calling
+        self.page_ends("released"); // the hub's BYE to the radio may leave a tune or a text
         self.run_out(rx);
         if let Some(u) = self.up.take() {
             let hub: Arc<Hub> = u.road.hub; // its close unkeys, says BYE and lets the port go
+            let (away, done) = (u.road.away, u.road.done);
             let (tx, rx) = channel();
             std::thread::spawn(move || {
                 hub.close();
                 std::thread::sleep(Duration::from_millis(100)); // the line's last frames
+                while away && !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(20)); // and the direct line's own end, 1.5 s at the most
+                }
                 let _ = tx.send(());
             });
             let _ = rx.recv_timeout(Duration::from_secs(2));
@@ -1155,6 +1264,16 @@ fn hello() -> Vec<u8> {
     let mut p = vec![1, 6, 0, 4, name.len() as u8];
     p.extend_from_slice(name);
     p
+}
+
+/// What this connector reaches on the internet, for "internet" in its connector.json, which Dashboard shows before a person
+/// says yes. The program says it itself, since the line from away is switched on for each system alone. Nothing while it is off.
+const INTERNET: [&str; 2] = ["your computer at home, straight, when you are away", "BitTorrent's public lookup network, to find it"];
+fn internet() -> &'static [&'static str] { if openpmr_link::far::FAR { &INTERNET } else { &[] } }
+#[test]
+fn while_the_line_from_away_is_off_nothing_names_the_internet() {
+    assert_eq!(internet().is_empty(), !openpmr_link::far::FAR);
+    assert!(!include_str!("../connector.json").contains("\"internet\""), "pack.sh writes it from --internet, once");
 }
 
 /// SIGTERM, SIGINT and SIGHUP come as `Ev::End`. Call it before any thread starts: they are held back in all of them. If
@@ -1194,6 +1313,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version") {
         println!("{VERSION}");
+        return;
+    }
+    if args.iter().any(|a| a == "--internet") {
+        println!("{}", json!(internet()));
         return;
     }
     let (tx, rx) = channel();

@@ -38,7 +38,12 @@ typedef struct
 
 extern agc_wdsp_params_t agc_wdsp_conf;
 
-void AudioAgc_RunAgcWdsp(int16_t blockSize, float32_t (*agcbuffer)[AUDIO_BLOCK_SIZE], const bool use_stereo );
+// the second channel of AudioAgc_RunAgcWdsp: none, one of two that set the gain together (stereo), or one that only gets
+// the first one's gain and delay
+#define AGC_MONO    0
+#define AGC_STEREO  1
+#define AGC_FOLLOW  2
+void AudioAgc_RunAgcWdsp(int16_t blockSize, float32_t (*agcbuffer)[AUDIO_BLOCK_SIZE], const uint8_t second );
 void AudioAgc_SetupAgcWdsp(float32_t sample_rate, bool remove_dc);
 void AudioAgc_AgcWdsp_Init(void);
 

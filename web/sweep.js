@@ -226,7 +226,94 @@
     return Object.assign(fromRadio(7000000, 7300000, arr, 'Stand-in (made up)', at), { madeUp: true });
   }
 
-  const api = { UNREAD, INF, MADE_UP, POINTS_MIN, POINTS_MAX, LIMIT_2_1, LIMIT_15_1, RL_CAP_DB, SAVED_MAX, KEY,
+  // The radio's own sweep over the link (SWEEP), for one session: one key starts it, the same key stops it, and the points come
+  // as they are read. The radio picks the band it is on and the power; every refusal and end is in its words. A start goes
+  // out only from press(), which the key's own click calls. hub: the page's one stop (txstop.js); say(text); change().
+  const NOT = 8, FLAT = 2, RUNS = 1, DONE = 1, ANSWER_MS = 3000;
+  class Run {
+    constructor(session, o) {
+      this.s = session; this.hub = o.hub; this.say = o.say || (() => {}); this.change = o.change || (() => {});
+      this.O = o.O || root.Oproto || require('./oproto.js');
+      this.timer = 'timer' in o ? o.timer : (fn, ms) => setTimeout(fn, ms);
+      this.st = null; this.rows = []; this.asked = null; this.mine = false; this.told = false; this.wanted = '';
+    }
+    can() { return !!this.s.connected && this.s.has2(this.O.Cap2.SWEEP); }
+    runs() { return !!this.st && this.st.run === RUNS; }
+    busy() { return this.runs() || !!this.asked; }
+    send(op) { return this.s.send(this.O.T.SWEEP, { op }); }
+    // the key: starts, or stops what runs, whoever started it
+    press() {
+      if (this.busy()) return this.stop();
+      if (!this.can()) return false;
+      if (this.s.access !== this.O.Access.CONTROL) { this.say('Ask for control first: a sweep transmits.'); return false; }
+      const seq = this.send(this.O.SweepOp.START);
+      if (seq < 0) { this.say((this.s.connected && this.s.barredBy) || 'Not connected.'); return false; }
+      const asked = this.asked = { seq };
+      this.mine = true; this.told = false;
+      this.hub.report('sweep', true);
+      this.say('');
+      if (this.timer) {
+        const h = this.timer(() => { if (this.asked === asked) this.noAnswer(); }, ANSWER_MS);
+        if (h && h.unref) h.unref();
+      }
+      this.change();
+      return true;
+    }
+    // no control needed; true: sent, and the radio's state confirms it
+    stop() { return !!this.s.connected && (this.can() || this.runs()) && this.send(this.O.SweepOp.STOP) >= 0; }
+    noAnswer() {
+      this.asked = null; this.mine = false;
+      this.stop();
+      this.say("The radio didn't answer: Stop was sent. Check the radio.");
+      if (!this.runs()) this.hub.drop('sweep');
+      this.change();
+    }
+    // the page is closed or hidden: the sweep it started ends
+    leave() { return this.mine && this.busy() && this.stop(); }
+    // every SWEEP frame; seq: its sequence, the start's own for its answer
+    frame(f, seq) {
+      const Op = this.O.SweepOp;
+      if (f.op === Op.POINTS) {
+        if (!this.st || f.id !== this.st.id) return;
+        f.points.forEach((p, i) => { this.rows[f.first + i] = p; });
+        this.change();
+        return;
+      }
+      if (f.op !== Op.STATE) return;
+      if (f.flags & NOT) { this.say(f.text); this.told = true; return; }   // why a start was refused; its ERROR follows
+      const was = this.runs(), next = !this.st || this.st.id !== f.id;
+      if (next) this.rows = [];
+      this.st = f;
+      if (this.asked && seq === this.asked.seq) this.asked = null;
+      if (this.runs()) this.hub.report('sweep', true);
+      else if (!this.asked) this.hub.report('sweep', false);
+      if (was && !this.runs()) { this.mine = false; this.say(f.end !== DONE || f.flags & FLAT ? f.text : ''); }
+      else if (next && this.runs()) this.say('');
+      // points this page missed (it came late, or a frame was lost): asked for once a sweep and state
+      const key = f.id + ' ' + f.run;
+      if ((next || !this.runs()) && this.wanted !== key && this.count() < f.done) { this.wanted = key; this.send(Op.ASK); }
+      this.change();
+    }
+    count() { let n = 0; while (this.rows[n]) n++; return n; }
+    // an ERROR about SWEEP: the start's refusal, in the radio's words when it sent them
+    error(f) {
+      if (f.about_type !== this.O.T.SWEEP || !this.asked || f.about_seq !== this.asked.seq) return false;
+      this.asked = null; this.mine = false;
+      if (!this.told) this.say(f.code === this.O.Err.LISTEN_ONLY ? 'Ask for control first: a sweep transmits.' : 'No sweep: ' + (this.O.ERRORS[f.code] || 'code ' + f.code) + '.');
+      if (!this.runs()) this.hub.drop('sweep');
+      this.change();
+      return true;
+    }
+    closed() { this.asked = null; this.mine = false; if (this.runs()) this.st = Object.assign({}, this.st, { run: 2 }); }
+    // the points so far as a sweep, the span its ends, so the chart is the whole band from the first point on; null: none
+    sweep(at, madeUp) {
+      if (!this.st || !this.st.total) return null;
+      const points = this.rows.slice(0, this.st.total).filter(Boolean).map(([hz, v]) => ({ hz, swr: v === UNREAD ? null : v === INF ? Infinity : v }));
+      return { name: '', at: at || 0, madeUp: !!madeUp, points, span: [this.st.lo_hz, this.st.hi_hz] };
+    }
+  }
+
+  const api = { Run, UNREAD, INF, MADE_UP, POINTS_MIN, POINTS_MAX, LIMIT_2_1, LIMIT_15_1, RL_CAP_DB, SAVED_MAX, KEY,
     swrX100, returnLoss, pointHz, fromRadio, calc, runs, toCsv, csvName, parseCsv, store, standIn,
     mhz, swrText, rlText, bandText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

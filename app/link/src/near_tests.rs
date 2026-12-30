@@ -15,6 +15,25 @@ fn sight(card_no: u32, peer: &str) -> Sight {
 }
 fn on(real_card: Card, gateway: &str, peer: &str) -> Sight { Sight { card: real_card.no, cards: vec![real_card], gateways: vec![ip(gateway)], peer: peer.parse().unwrap(), beside: true } }
 
+#[test]
+fn the_way_past_a_vpn_is_the_real_card_with_a_gateway() {
+    let l = |cards: Vec<Card>, g: &str| leads_out(&cards, &[ip("10.8.0.2"), ip(g)]);
+    let (vpn, home) = (|| card(VPN, false, "10.8.0.1", 24), || card(HOME, true, "192.168.1.10", 24));
+    assert_eq!(l(vec![vpn(), home()], "192.168.1.1"), Some(HOME));
+    assert_eq!(l(vec![vpn()], "192.168.1.1"), None, "a VPN alone");
+    assert_eq!(l(vec![vpn(), home()], "192.168.9.1"), None, "a card that leads nowhere");
+}
+
+#[test]
+fn a_vpn_that_carries_the_way_out_is_noticed() {
+    let s = sight(HOME, "192.168.1.20");
+    let vpn = |me: &str| by_vpn(&s.cards, &s.gateways, me.parse().unwrap());
+    assert!(vpn("10.8.0.1"), "sent from the VPN's card");
+    assert!(!vpn("192.168.1.10"), "the VPN is there, and carries only its own");
+    assert!(!vpn("10.99.0.1"), "no card of this computer's");
+    assert!(!by_vpn(&s.cards, &[], "10.8.0.1".parse().unwrap()), "no way out beside it");
+}
+
 /// The networks, by the last number of the address 127.9.0.x that stands for a device on each.
 type Place = (&'static str, bool, Box<dyn Fn() -> Sight>);
 fn networks() -> Vec<Place> {

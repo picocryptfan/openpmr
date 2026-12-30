@@ -61,3 +61,15 @@ test("the page's own hold is still let go by its release alone", () => {
   assert.deepEqual(p.wrote, ['PTT 1', 'PTT 0']);
   assert.equal(p.txHub.sending(), false);
 });
+
+test('Space held transmits in the app by itself, and not inside Dashboard', () => {
+  const S = require('../txstop.js'), line = cut("    if (k === ' ')", '\n');
+  for (const [road, keys] of [['window', true], ['cable', false]]) {
+    const p = page(road, O.Cap.PTT), said = [];
+    const space = repeat => new Function('k', 'e', 'keyWent', 'session', 'stopSay', 'pressPtt', 'PmrTxStop', '(() => {' + line + '})()')(
+      ' ', { target: null, repeat, preventDefault() {} }, () => false, p.session, t => said.push(t), p.pressPtt, S);
+    space(false); space(true);
+    assert.deepEqual([p.session.keep.held, p.wrote, said], keys ? [true, ['PTT 1'], []] : [false, [], [S.NO_SPACE]], road);
+    p.releasePtt();
+  }
+});

@@ -1780,6 +1780,96 @@ static void test_wspr_send(void);
 static void test_wspr_vu(void);
 #endif
 _Bool Pmr171Sstv_Armed(void) { return 0; }    /* window-guard */
+#ifndef PMR171_RX_ONLY
+/* link-stops: FT8's and JS8's runs, started by the app's message, by its KEY on the radio's screen and by a hand there,
+ * against each end of the computer's; runs_gone is the link's own (WSPRCUT) */
+static int ws_key_port, keyer_gone = -1;   /* ws_key_port: wsprsend.h's, the KEY's port */
+void Pmr171Keyer_LinkGone(int port) { keyer_gone = port; }
+static int key_gone = -1, acall_gone = -1, cwt_gone = -1, hell_gone = -1, oliv_gone = -1;
+static void link_key_gone(int port) { key_gone = port; }
+void Pmr171Acall_LinkGone(int port);
+void Pmr171Acall_LinkGone(int port) { acall_gone = port; }
+void Pmr171CwText_LinkGone(int port);
+void Pmr171CwText_LinkGone(int port) { cwt_gone = port; }
+void Pmr171Hell_LinkGone(int port);
+void Pmr171Hell_LinkGone(int port) { hell_gone = port; }
+void Pmr171Olivia_LinkGone(int port);
+void Pmr171Olivia_LinkGone(int port) { oliv_gone = port; }
+static void runs_gone(int port);
+static void test_link_stops(void)
+{
+    enum { E_STOP, E_GONE, E_CTL, E_OTHER_GONE, E_OTHER_CTL, E_ALL };
+    static const char *const en[] = { "the app's stop", "its port closed", "its control lost", "the other port closed", "the other port's control lost" };
+    static const char *const wn[] = { "a message's", "a KEY's", "a hand's" };
+    static const char *const js = "Q2DEF GOOD MORNING FROM THE RADIO ALONE";
+    ts.dmod_mode = DEMOD_USB;
+    for (int j = 0; j < 2; j++) for (int who = 0; who < 3; who++) for (int e = 0; e < E_ALL; e++) for (int at = 0; at < 2; at++) {
+        const char *const what = j ? "JS8" : "FT8";
+        pmr171_ft8_mode = j ? 3 : 1;
+        in_ctl[0] = in_ctl[1] = 1;
+        pass(1000);
+        ws_key_port = who == 1 ? 1 : -1;
+        if (j) CHECK(who ? Pmr171Js8_PanelSend(JS8R_TEXT, js, 1500) == NULL : js8_send(1, OPROTO_JS8_MSG, 1500, js) == 0, "%s %s: taken", wn[who], what);
+        else CHECK(Pmr171Ft8_Send(who ? -1 : 1, OPROTO_FT8_CQ, 0, 1500, (const uint8_t *)"", 0) == 0, "%s %s: taken", wn[who], what);
+        ws_key_port = -1;                           /* the KEY is over: only the run's own note counts */
+        if (at) { CHECK(until_keyed(61000), "%s %s: keyed", wn[who], what); pass(1000); }
+        else pass(20);
+        CHECK((j ? js8_running() : ft8_run()) != 0, "%s %s: runs", wn[who], what);
+        const int r0 = requests, o0 = offs;
+        if (e == E_STOP) (void)(j ? js8_send(1, OPROTO_JS8_STOP, 0, "") : Pmr171Ft8_Send(1, OPROTO_FT8_STOP, 0, 0, NULL, 0));
+        if (e == E_GONE || e == E_OTHER_GONE) runs_gone(e == E_GONE ? 1 : 0);   /* and a new session in control at once */
+        if (e == E_CTL) in_ctl[1] = 0;
+        if (e == E_OTHER_CTL) in_ctl[0] = 0;
+        pass(20);
+        const int run = j ? js8_running() : ft8_run(), why = j ? RUN.stop : ft8_stop();
+        if (e == E_STOP || (who != 2 && (e == E_GONE || e == E_CTL))) {
+            CHECK(run == 0 && why == (e == E_STOP ? (int)FXR_S_LINK : (int)FXR_S_LINK_LOST), "%s %s %d, %s: ended, stop %d", wn[who], what, at, en[e], why);
+            CHECK(ts.txrx_mode == TRX_MODE_RX && !Pmr171Ft8_Holding() && offs == o0 + at, "%s %s %d, %s: unkeyed, %d", wn[who], what, at, en[e], offs - o0);
+            pass(31000);
+            CHECK(requests == r0, "%s %s %d, %s: nothing keys after it", wn[who], what, at, en[e]);
+        } else {
+            CHECK(run != 0 && (at == 0 || ts.txrx_mode == TRX_MODE_TX) && offs == o0, "%s %s %d, %s: goes on, stop %d", wn[who], what, at, en[e], why);
+            if (!at) CHECK(until_keyed(61000) && requests == r0 + 1, "%s %s, %s: keys in its slot", wn[who], what, en[e]);
+            (void)(j ? js8_send(1, OPROTO_JS8_STOP, 0, "") : Pmr171Ft8_Send(1, OPROTO_FT8_STOP, 0, 0, NULL, 0));
+            pass(20);
+        }
+        (void)Pmr171Ft8_PanelEnded();
+        { const char *y; (void)Pmr171Js8_PanelEnd(&y); }
+    }
+    CHECK(keyer_gone == 0, "the KEYER is told too (%d)", keyer_gone);
+    CHECK(key_gone == 0 && acall_gone == 0 && cwt_gone == 0 && hell_gone == 0 && oliv_gone == 0, "a KEY on its way, A-CALL, the CW beacon and typed text too");
+    /* F3: the replies end with their link's session, though a new one is in control before the next tick; the other's don't */
+    for (int own = 0; own < 2; own++) for (int reply = 0; reply < 2; reply++) {
+        in_ctl[0] = in_ctl[1] = 1;
+        pmr171_ft8_mode = 3; pass(1000);
+        CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0 && auto_bits == 0x01, "the replies on");
+        if (reply) { auto_reply("K1ABC SNR?", now_ms); CHECK(RUN.autoreply && RUN.run != JS8R_IDLE, "a reply runs"); }
+        const int r0 = requests;
+        runs_gone(own ? 1 : 0);
+        pass(20);
+        CHECK((auto_bits == 0) == own && (st.set.autoreply == 0) == own, "%s session began anew: the replies %s", own ? "their" : "the other", own ? "off" : "stay");
+        CHECK(!reply || (RUN.run == JS8R_IDLE) == own, "and the one that runs");
+        if (own) { auto_reply("K1ABC SNR?", now_ms); pass(31000); CHECK(RUN.run == JS8R_IDLE && requests == r0, "none after it"); }
+        in_ctl[1] = 0; pass(20); in_ctl[1] = 1;
+    }
+    /* an automatic reply is held by the link that set the replies, not by the last message's */
+    in_ctl[0] = in_ctl[1] = 1;
+    pmr171_ft8_mode = 3; pass(1000);
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, js) == 0 && js8_send(0, OPROTO_JS8_STOP, 0, "") == 0, "a message of port 0's");
+    pass(20);
+    CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0, "the replies on from port 1");
+    auto_reply("K1ABC SNR?", now_ms);
+    runs_gone(0); in_ctl[0] = 0;
+    pass(20);
+    CHECK(RUN.autoreply && RUN.run != JS8R_IDLE, "port 0 gone: port 1's reply goes on");
+    in_ctl[1] = 0;
+    pass(20);
+    CHECK(RUN.run == JS8R_IDLE && RUN.stop == JS8R_S_LINK_LOST, "port 1 gone: it ends");
+    in_ctl[0] = in_ctl[1] = 1;
+    pass(500);
+}
+#endif
+
 int main(int argc, char **argv)
 {
 #ifndef PMR171_RX_ONLY
@@ -1839,6 +1929,7 @@ int main(int argc, char **argv)
     replies_limited();
     for (int on = 0; on < 2; on++) { pmr171_js8_all = (uint8_t)on; test_js8_heard_slots(); }   /* one speed alone, then all: the chosen one the same */
     test_js8_speeds();
+    test_link_stops();
 #endif
 #ifndef PMR171_RX_ONLY
     test_key_ups();

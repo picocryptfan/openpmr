@@ -77,6 +77,7 @@ static bool upd_chunk_ok(uint32_t c) { return c >= OPROTO_UPD_CHUNK_MIN && c <= 
 #ifdef PMR171_DEV_PEEK
 static bool peek_len_ok(uint8_t type, size_t n)
 {
+    if (type == OP_RELAY_TRY) return n == 12u;
     if (type == OP_PEEK) return n != 0u && n % OPROTO_PEEK_SPAN == 0u && n <= OPROTO_PEEK_SPANS * OPROTO_PEEK_SPAN;
     return n > OPROTO_PEEK_SPAN && n <= OPROTO_PAYLOAD_MAX;
 }
@@ -94,6 +95,8 @@ static bool upd_begin_ok(uint32_t size, uint8_t flags)
     if (flags != 0u && flags != OPROTO_UPD_FLAG_STOCK && flags != (OPROTO_UPD_FLAG_STOCK | OPROTO_UPD_FLAG_ERASE)) return false;
     return size >= 1u && size <= (flags ? OPROTO_UPD_STOCK_END : OPROTO_UPD_END);
 }
+
+static bool sweep_rows_ok(uint16_t len) { return len && len % OPROTO_SWEEP_ROW == 0u && len <= OPROTO_SWEEP_ROWS * OPROTO_SWEEP_ROW; }
 
 int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
 {
@@ -140,9 +143,10 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
             if (m->u.state.power_step || offs || tops) w8(&w, m->u.state.power_step);   /* 1.6 (power-steps): only a radio in steps */
             if (offs || tops) { w16(&w, (uint16_t)m->u.state.rit_hz); w16(&w, (uint16_t)m->u.state.xit_hz); }
             if (tops) { w8(&w, m->u.state.step_top); w8(&w, m->u.state.step_fm_top); }
-            const int lims = m->u.state.trip_dw != 0 || m->u.state.tune_dw != 0;
+            const int held = m->u.state.held != 0, lims = held || m->u.state.trip_dw != 0 || m->u.state.tune_dw != 0;
             if (tops && (m->u.state.drive_dw || m->u.state.top_dw || lims)) { w16(&w, m->u.state.drive_dw); w16(&w, m->u.state.top_dw); }   /* watts-app */
             if (tops && lims) { w16(&w, m->u.state.trip_dw); w16(&w, m->u.state.tune_dw); }
+            if (tops && held) { w8(&w, m->u.state.held); w8(&w, (uint8_t)m->u.state.held_c); }   /* full-power */
         }
         break;
     case OP_STATE_SET: {
@@ -480,12 +484,27 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w16(&w, m->u.wspr_state.next_s); w32(&w, m->u.wspr_state.end_s);
         wbytes(&w, m->u.wspr_state.text, m->u.wspr_state.len);
         break;
+    case OP_SWEEP:
+        w8(&w, m->u.sweep.op);
+        if (m->u.sweep.op == OPROTO_SWEEP_STATE) {
+            if (m->u.sweep.len > OPROTO_SWEEP_TEXT_MAX) return -1;
+            w8(&w, m->u.sweep.run); w8(&w, m->u.sweep.end); w8(&w, m->u.sweep.flags); w8(&w, m->u.sweep.id);
+            w16(&w, m->u.sweep.done); w16(&w, m->u.sweep.total); w32(&w, m->u.sweep.lo_hz); w32(&w, m->u.sweep.hi_hz);
+            w8(&w, m->u.sweep.watts);
+        } else if (m->u.sweep.op == OPROTO_SWEEP_POINTS) {
+            if (!sweep_rows_ok(m->u.sweep.len)) return -1;
+            w8(&w, m->u.sweep.id); w16(&w, m->u.sweep.first);
+        } else
+            break;
+        wbytes(&w, m->u.sweep.data, m->u.sweep.len);
+        break;
     case OP_JS8_CTL:
         w8(&w, m->u.js8_ctl.mode); w16(&w, (uint16_t)m->u.js8_ctl.offset_ms);
         break;
     case OP_TEXT_STATE:
         w8(&w, m->u.text_state.target); w8(&w, m->u.text_state.wpm); w16(&w, m->u.text_state.queued);
         w16(&w, m->u.text_state.room);
+        if (m->u.text_state.has_stops) w8(&w, m->u.text_state.stops);
         break;
     case OP_TEXT_STATE_GET:
         w8(&w, m->u.text_state.target);
@@ -532,7 +551,7 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.restart.how);
         break;
 #ifdef PMR171_DEV_PEEK
-    case OP_PEEK: case OP_PEEK_DATA:
+    case OP_PEEK: case OP_PEEK_DATA: case OP_RELAY_TRY:
         if (!m->u.peek.data || !peek_len_ok(m->type, m->u.peek.len)) return -1;
         wbytes(&w, m->u.peek.data, m->u.peek.len);
         break;
@@ -621,6 +640,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (!r.bad && r.i < r.n) { m->u.state.step_top = r8(&r); m->u.state.step_fm_top = r8(&r); }   /* steps-30-fix */
         if (!r.bad && r.i < r.n) { m->u.state.drive_dw = r16(&r); m->u.state.top_dw = r16(&r); }   /* watts-app */
         if (!r.bad && r.i < r.n) { m->u.state.trip_dw = r16(&r); m->u.state.tune_dw = r16(&r); }
+        if (!r.bad && r.i < r.n) { m->u.state.held = r8(&r); m->u.state.held_c = (int8_t)r8(&r); }   /* full-power */
         break;
     case OP_STATE_SET: {
         struct oproto_state *v = &m->u.state_set.v;
@@ -1157,6 +1177,24 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.wspr_state.text = rrest(&r, &m->u.wspr_state.len);
         if (m->u.wspr_state.run > 3u || m->u.wspr_state.len > OPROTO_WSPR_TEXT_MAX) return OPE_BAD_VALUE;
         break;
+    case OP_SWEEP:
+        m->u.sweep.op = r8(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        if (m->u.sweep.op > OPROTO_SWEEP_POINTS) return OPE_BAD_VALUE;
+        if (m->u.sweep.op == OPROTO_SWEEP_STATE) {
+            m->u.sweep.run = r8(&r); m->u.sweep.end = r8(&r); m->u.sweep.flags = r8(&r); m->u.sweep.id = r8(&r);
+            m->u.sweep.done = r16(&r); m->u.sweep.total = r16(&r); m->u.sweep.lo_hz = r32(&r); m->u.sweep.hi_hz = r32(&r);
+            m->u.sweep.watts = r8(&r);
+            if (r.bad) return OPE_BAD_LENGTH;
+            m->u.sweep.data = rrest(&r, &m->u.sweep.len);
+            if (m->u.sweep.run > OPROTO_SWEEP_ENDED || m->u.sweep.len > OPROTO_SWEEP_TEXT_MAX) return OPE_BAD_VALUE;
+        } else if (m->u.sweep.op == OPROTO_SWEEP_POINTS) {
+            m->u.sweep.id = r8(&r); m->u.sweep.first = r16(&r);
+            if (r.bad) return OPE_BAD_LENGTH;
+            m->u.sweep.data = rrest(&r, &m->u.sweep.len);
+            if (!sweep_rows_ok(m->u.sweep.len)) return OPE_BAD_LENGTH;
+        }
+        break;
     case OP_JS8_CTL:
         m->u.js8_ctl.mode = r8(&r); m->u.js8_ctl.offset_ms = (int16_t)r16(&r);
         FIXED_OK();
@@ -1166,6 +1204,8 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
     case OP_TEXT_STATE:
         m->u.text_state.target = r8(&r); m->u.text_state.wpm = r8(&r); m->u.text_state.queued = r16(&r);
         m->u.text_state.room = r16(&r);
+        m->u.text_state.has_stops = !r.bad && r.i < r.n;   /* CW from radios that count their stops */
+        m->u.text_state.stops = m->u.text_state.has_stops ? r8(&r) : 0u;
         break;
     case OP_TEXT_STATE_GET:
         m->u.text_state.target = r8(&r);
@@ -1229,7 +1269,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (m->u.restart.how > OPROTO_RESTART_NOT_SAVED) return OPE_BAD_VALUE;
         break;
 #ifdef PMR171_DEV_PEEK
-    case OP_PEEK: case OP_PEEK_DATA:
+    case OP_PEEK: case OP_PEEK_DATA: case OP_RELAY_TRY:
         if (!peek_len_ok(type, n)) return OPE_BAD_LENGTH;
         m->u.peek.len = (uint16_t)n; m->u.peek.data = rbytes(&r, n);
         break;
@@ -1432,7 +1472,10 @@ uint8_t oproto_type_from(uint8_t type)
 #endif
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
-    case OP_KEY_LIST: case OP_SAT_LIST: case OP_TUNER_MEM: case OP_RESTART:
+    case OP_KEY_LIST: case OP_SAT_LIST: case OP_TUNER_MEM: case OP_RESTART: case OP_SWEEP:
+#ifdef PMR171_DEV_PEEK
+    case OP_RELAY_TRY:
+#endif
         return 3;
     default:
         return 0;
@@ -1457,6 +1500,8 @@ bool oproto_needs_control(const struct oproto_msg *m)
         return m->u.scan_ctl.action != OPROTO_SCAN_STOP;
     case OP_WSPR_CTL:  /* wspr-send-3: a stop needs no control */
         return m->u.wspr_ctl.action != OPROTO_WSPR_STOP;
+    case OP_SWEEP:       /* sweep-app: only a start needs it */
+        return m->u.sweep.op == OPROTO_SWEEP_START;
     case OP_TUNER_CTL:   /* ctl-tune: a stop needs no control */
         return m->u.tuner_ctl.action != OPROTO_TUNE_STOP;
     case OP_SSTV_PUT:
@@ -1550,7 +1595,7 @@ void oproto_ka_set(struct oproto_ka *k, bool on, uint32_t now_ms) { k->keyed = o
 
 bool oproto_ka_expired(const struct oproto_ka *k, uint32_t now_ms)
 {
-    return k->keyed && (uint32_t)(now_ms - k->last_ms) >= OPROTO_PTT_TIMEOUT_MS;
+    return k->keyed && oproto_elapsed(now_ms, k->last_ms, OPROTO_PTT_TIMEOUT_MS);
 }
 
 size_t oproto_reduce(const uint8_t *in, size_t n_in, uint8_t *out, size_t n_out)
@@ -1794,7 +1839,7 @@ static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, u
         return;
     }
 #ifdef PMR171_DEV_PEEK
-    if ((type == OP_PEEK || type == OP_SCREEN_GET) && l->kind != OPL_USB) {   /* the cable alone: never Bluetooth, a network or another port */
+    if ((type == OP_PEEK || type == OP_SCREEN_GET || type == OP_RELAY_TRY) && l->kind != OPL_USB) {   /* the cable alone: never Bluetooth, a network or another port */
         link_error(l, OPE_LINK_REFUSED, type, seq, OPROTO_WHY_NOT_USB);
         return;
     }

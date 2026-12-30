@@ -19,6 +19,10 @@ extern uint8_t pmr171_expanders_failed; /* bit n: expander n did not answer at s
 /* Sets up PH7/PH8 open drain and puts the expanders in the stock's start-up state.
  * Run once, early, after the power hold. */
 void Pmr171Expander_Init(void);
+void Pmr171Expander_SpeakerSleep(int asleep); /* each main-loop pass: the speaker amp off while CAT 0x0C's sleep lasts */
+#define PMR171_FRONT_RETRY_MS 250u
+void Pmr171Expander_FrontRetry(uint32_t ms); /* main loop, in receive: again when that failed */
+void Pmr171Expander_FrontOn(void); /* after a receive tune: the front end on, once a start (expander_front_on) */
 void Pmr171Expander_WaitMs(unsigned ms);   /* ms on the bus delay's cycle counter (any context): the tuner latch's wait */
 
 /* The display reset, expander 0 bit 5, with the stock's timing: high, 1 ms, low,

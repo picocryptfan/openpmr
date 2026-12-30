@@ -242,7 +242,7 @@ int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v)
  * lets a radio with another model's settings transmit. And the FT8 TX watchdog, a send limit like the TX timer. */
 static bool mw_ee_cal(unsigned row)
 {
-    return row == ST_R_VOLT_CAL || row == ST_R_LOWV_AT || row == ST_R_DBM_CAL || row == ST_R_FREQ_CAL
+    return row == ST_R_VOLT_CAL || (row >= ST_R_USER_RXF && row <= ST_R_USER_DBM) || row == ST_R_LOWV_AT || row == ST_R_DBM_CAL || row == ST_R_FREQ_CAL
         || row == ST_R_RTC_CAL || (row >= ST_R_RXIQ0 && row <= ST_R_TXIQ19);
 }
 

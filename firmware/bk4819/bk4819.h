@@ -21,7 +21,7 @@
 
 typedef struct {
     void (*send)(void *ctx, const uint8_t frame[3]); /* one transfer, select low around it */
-    void (*wait_ms)(void *ctx, unsigned ms);
+    void (*wait_us)(void *ctx, unsigned us);
     void *ctx;
 } bk4819_t;
 

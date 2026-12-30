@@ -19,6 +19,9 @@
 // For spectrum display struct
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
 #include "../../pmr171/pmr171_afx.h"
+#ifdef PMR171_BOARD
+#include "../../pmr171/pmr171_chanui_glue.h"
+#endif
 #endif
 #include "audio_driver.h"
 #include "ui_driver.h"
@@ -2371,6 +2374,9 @@ void UiSpectrum_CwSnapDisplay (float32_t delta)
 }
 
 
+#ifdef PMR171_BOARD
+#define SNAP_WAIT 500u   // 5 s of ts.sysclock: long enough for slow CW, whose passes count only while a dot or dash is heard
+#endif
 void UiSpectrum_CalculateSnap(float32_t Lbin, float32_t Ubin, int posbin, float32_t bin_BW)
 {
 	// SNAP is used to estimate the frequency of a carrier and subsequently tune the Rx frequency to that carrier frequency
@@ -2460,12 +2466,28 @@ void UiSpectrum_CalculateSnap(float32_t Lbin, float32_t Ubin, int posbin, float3
     ads.snap_carrier_freq = (ulong) (help_freq);
     freq_old = help_freq;
 
+#ifndef PMR171_BOARD
 	static uint8_t snap_counter = 0;
+#endif
 #if	defined(STM32F7) || defined(STM32H7)
 	const int SNAP_COUNT_MAX = 10;
 #else
 	const int SNAP_COUNT_MAX = 6;
 #endif
+#ifdef PMR171_BOARD   // key 7 held (snap_start, pmr171_uikeys_glue.c): averaged as a distance from the dial, from the first pass on, so where the dial was before leaves nothing in it
+    static float32_t snap_delta = 0.0;
+    if(sc.snap == true)
+    {
+        snap_delta = sc.n == 0 ? delta : 0.2f * delta + 0.8f * snap_delta;
+        if(++sc.n >= SNAP_COUNT_MAX)
+        {
+            const uint32_t snap_hz = (uint32_t)((int32_t)df.tune_old + (int32_t)lroundf(snap_delta));
+            sc.snap = false;
+            Pmr171ChanUi_FreqMoved(df.tune_new, snap_hz);
+            df.tune_new = snap_hz;   // the main loop tunes to it
+        }
+    }
+#else
     if(sc.snap == true)
     {
     	snap_counter++;
@@ -2479,6 +2501,7 @@ void UiSpectrum_CalculateSnap(float32_t Lbin, float32_t Ubin, int posbin, float3
     		sc.snap = false;
     	}
     }
+#endif
     // graphical TUNE HELPER display
     UiSpectrum_CwSnapDisplay (delta);
 
@@ -2617,6 +2640,12 @@ static void UiSpectrum_CalculateDBm()
         }
 
         // here would be the right place to start with the SNAP mode!
+#ifdef PMR171_BOARD
+        if(sc.snap && (uint32_t)(ts.sysclock - sc.since) > SNAP_WAIT)
+        {
+            sc.snap = false;   // nothing heard to tune to: no jump later on
+        }
+#endif
         if(cw_decoder_config.snap_enable && (ts.dmod_mode == DEMOD_CW || ts.dmod_mode == DEMOD_AM || ts.dmod_mode == DEMOD_SAM || (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_BPSK)))
         {
             UiSpectrum_CalculateSnap(snap_Lbin, snap_Ubin, posbin, bin_BW);

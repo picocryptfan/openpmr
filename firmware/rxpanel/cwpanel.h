@@ -19,7 +19,7 @@ typedef enum {
     CWP_STG,      /* sidetone gain 0-15 (0x30) */
     CWP_STF,      /* sidetone frequency 400-2000 Hz, step 10 (0x31, d x 10) */
     CWP_DELAY,    /* TX-to-RX delay 0-50 (0x32) */
-    CWP_C33,      /* 0x33's value: d + 1 in 1-5, then 1-2 (field not traced) */
+    CWP_C33,      /* 0x33's value, the stock's sound source: 1 USB audio, 2 USB I/Q */
     CWP_PRACTICE, /* TRAINING on/off (0x34) */
     CWP_SPEED,    /* keyer speed 5-48 wpm (0x35, and 0x08) */
     CWP_DECODE,   /* decoder on/off (0x36) */

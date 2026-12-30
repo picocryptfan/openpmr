@@ -156,6 +156,7 @@ uint8_t Pmr171RfPath_LowPass(void)
  * identity 0-7. The PMR-171's front end has about 12 dB more gain: with no antenna test.6 read S3 (-109 dBm) at 7.1 MHz
  * where a sound receiver reads S0-S1 (-121 or less), the owner, 7 Dec 2026. The other models copy it until measured. */
 static const int8_t dbm_offset[8] = { -12, -12, -12, -12, -12, -12, -12, -12 };
+int32_t pmr171_user_dbm;   /* pmr171_usercal.h: the user's own, on top */
 int32_t Pmr171RfPath_DbmOffset(void);
 int32_t Pmr171RfPath_DbmOffset(void)
 {
@@ -165,5 +166,5 @@ int32_t Pmr171RfPath_DbmOffset(void)
      * dBm calibration (id 379), which the stock centres on its default, -25: so the offset moves
      * by +25, the floor stays where it was at the nominal value and moves by the unit's own
      * difference from it (tx-enable report). */
-    return Pmr171EepromCal_Loaded() ? off - PMR171_DBM_STOCK_NOMINAL : off;
+    return (Pmr171EepromCal_Loaded() ? off - PMR171_DBM_STOCK_NOMINAL : off) + pmr171_user_dbm;
 }

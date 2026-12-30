@@ -199,11 +199,17 @@ struct Fake {
     stock: bool,
     heard_by_stock: usize,
     lose_end: bool,
+    /// It loses the link at each start, and knows nothing of that start after.
+    forgets: bool,
+    /// Whether it transmits, as its STATE says; None: it doesn't answer that.
+    sends: Option<bool>,
+    /// The link goes, so many times, as it is asked that.
+    cut_asked: usize,
 }
 impl Fake {
     fn new() -> Fake {
         Fake { flash: vec![0xFF; MOST], next: 0, size: 0, sha: vec![0; 32], state: st::IDLE, updater: false, release: "old".into(), begins: 0,
-            chunks: 0, cut: None, refuse: 0, noise: None, stock: false, heard_by_stock: 0, lose_end: false }
+            chunks: 0, cut: None, refuse: 0, noise: None, stock: false, heard_by_stock: 0, lose_end: false, forgets: false, sends: Some(false), cut_asked: 0 }
     }
     fn status(&self, sha: &[u8]) -> (u8, Vec<u8>) {
         let mut p = vec![self.state, self.refuse];
@@ -234,6 +240,11 @@ impl Fake {
                 (said, false)
             }
             t::CONTROL => (vec![(t::ACCESS, vec![CONTROL, 0])], false),
+            t::STATE_GET if self.cut_asked > 0 => {
+                self.cut_asked -= 1;
+                (vec![], true)
+            }
+            t::STATE_GET => (self.sends.map(|on| (t::STATE, [&[0; 9][..], &[on as u8, 0, 0, 0, 0, 0]].concat())).into_iter().collect(), false),
             t::UPDATE_GET if p.len() == 4 => {
                 let sha = ring::digest::digest(&ring::digest::SHA256, &self.flash[..u32le(p, 0) as usize]);
                 self.size = u32le(p, 0) as usize;
@@ -242,6 +253,9 @@ impl Fake {
             t::UPDATE_GET => (vec![self.status(&self.sha.clone())], false),
             t::UPDATE_BEGIN => {
                 self.begins += 1;
+                if self.forgets {
+                    return (vec![], true);
+                }
                 if self.refuse != 0 {
                     self.state = st::REFUSED;
                     return (vec![self.status(&[0; 32])], false);
@@ -348,6 +362,12 @@ fn write(r: &Arc<Mutex<Fake>>, d: &Path, fresh: Option<(Job, Vec<u8>)>, flags: &
     };
     Writer { job, image, fresh: is, dir: d, flags, known, times: fast(), open: Box::new(open), say: Box::new(at) }.run()
 }
+/// What `f` gives, or a failure: a writer that never ends would hang the tests.
+fn within<T: Send + 'static>(most: Duration, f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(f()));
+    rx.recv_timeout(most).expect("it did not end in time")
+}
 fn whole(r: &Arc<Mutex<Fake>>, b: &[u8]) -> bool { r.lock().unwrap().flash[..b.len()] == *b }
 fn done() -> End { End::Done { release: "new".into(), stock: false } }
 
@@ -406,6 +426,12 @@ fn a_refusal_and_a_leaving_before_it_began_change_nothing() {
     let end = write(&r, &d, Some((job(&b), b.clone())), &Flags::default(), &[], || true, |_| {});
     assert!(matches!(&end, End::Refused(w) if w.contains("battery")), "{end:?}");
     assert_eq!((r.lock().unwrap().updater, kept(&d)), (false, None));
+    for (sends, word) in [(Some(true), "is sending"), (None, "whether it is sending")] {
+        let r = Arc::new(Mutex::new(Fake { sends, ..Fake::new() }));
+        let end = write(&r, &d, Some((job(&b), b.clone())), &Flags::default(), &[], || true, |_| {});
+        assert!(matches!(&end, End::Refused(w) if w.contains(word) && w.contains("Nothing was written")), "{end:?}");
+        assert_eq!((r.lock().unwrap().begins, kept(&d)), (0, None));
+    }
     let r = Arc::new(Mutex::new(Fake::new()));
     let flags = Flags { leave: true.into(), ..Flags::default() };
     let end = write(&r, &d, Some((job(&b), b.clone())), &flags, &[], || true, |_| {});
@@ -424,6 +450,47 @@ fn a_radio_whose_last_update_failed_is_written_again() {
     assert!(whole(&r, &b));
     assert_eq!(r.lock().unwrap().begins, 1);
     let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_start_that_never_holds_is_not_tried_for_ever() {
+    let d = folder("forgets");
+    let b = image(64_000);
+    let r = Arc::new(Mutex::new(Fake { updater: true, forgets: true, ..Fake::new() }));
+    let (its, at) = (r.clone(), d.clone());
+    let end = within(Duration::from_secs(20), move || {
+        let there = its.clone();
+        write(&its, &at, Some((job(&b), b.clone())), &Flags::default(), &[], move || there.lock().unwrap().begins < 6, |_| {})
+    });
+    assert!(matches!(&end, End::Stopped(w) if w.contains("again and again")), "{end:?}");
+    assert_eq!(r.lock().unwrap().begins, 2);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_link_that_goes_just_before_the_start_began_nothing() {
+    let b = image(64_000);
+    // the cable out for good then; the cable back each time, and the link gone at the same place; and once only
+    for (name, cut_asked, back) in [("out", 1, false), ("breaks", usize::MAX, true), ("once", 1, true)] {
+        let d = folder(name);
+        let r = Arc::new(Mutex::new(Fake { cut_asked, ..Fake::new() }));
+        let (its, at, b2) = (r.clone(), d.clone(), b.clone());
+        let (end, begun) = within(Duration::from_secs(20), move || {
+            let (flags, there, asked) = (Flags::default(), its.clone(), its.lock().unwrap().cut_asked);
+            let mut begun = false;
+            let end = write(&its, &at, Some((job(&b2), b2.clone())), &flags, &[], move || back || there.lock().unwrap().cut_asked == asked,
+                |s| begun |= matches!(s, Step::Gone(_)) && flags.begun.load(Ordering::Relaxed));
+            (end, begun || !back && flags.begun.load(Ordering::Relaxed))
+        });
+        assert!(!begun, "{name}: told as an update under way");
+        if name == "once" {
+            assert_eq!((end, r.lock().unwrap().begins), (done(), 1));
+        } else {
+            assert!(matches!(&end, End::Refused(w) if w.contains("Nothing was written")), "{name}: {end:?}");
+            assert_eq!((r.lock().unwrap().begins, kept(&d)), (0, None));
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
 }
 
 #[test]

@@ -17,7 +17,7 @@
   }
   async function connected(ack, isDemo) {
     const mine = ++run;
-    if (isDemo || !N.isOn(storage)) { draw(null); return; }
+    if (isDemo || window.radioPage || !N.isOn(storage)) { draw(null); return; }
     let n = null;
     try {
       n = await N.check({ storage, fx, token: tokens.get(), now: Date.now(), release: ack && ack.release, list: L.listReleases });

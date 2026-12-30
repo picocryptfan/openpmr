@@ -94,7 +94,7 @@ static bool held_elsewhere(const struct opctl *c)
     return false;
 }
 
-static bool held_off(const struct opctl *c, uint32_t now) { return c->refused && now - c->refused_ms < OPCTL_REFUSE_MS; }
+static bool held_off(const struct opctl *c, uint32_t now) { return c->refused && !oproto_elapsed(now, c->refused_ms, OPCTL_REFUSE_MS); }   /* a CONTROL that came before the refusal and is read after it too */
 static bool usb_allows(const struct opctl *c) { return c->usb && c->usb_ctl == OPCTL_USB_ALLOW; }
 
 bool opctl_grant_now(const struct opctl *c, uint32_t now)
@@ -214,14 +214,14 @@ uint8_t opctl_poll(struct opctl *c, struct oproto_link *l, const struct opctl_ra
     if (c->ptt) {
         if (r->tx) {
             c->saw_tx = true;
-        } else if (c->saw_tx || now - c->ptt_ms >= OPCTL_TX_WAIT_MS) {
+        } else if (c->saw_tx || oproto_elapsed(now, c->ptt_ms, OPCTL_TX_WAIT_MS)) {
             const uint8_t reason = c->saw_tx ? OPP_OPERATOR : OPP_TX_CHECK;
             tx = tx_or(tx, release(c));
             unasked(c, reason);
             oproto_link_ptt_result(l, -1, false, reason, 0, now);
         }
     }
-    if (c->prompt != OPCTL_PROMPT_NONE && now - c->prompt_ms >= OPCTL_PROMPT_MS)
+    if (c->prompt != OPCTL_PROMPT_NONE && oproto_elapsed(now, c->prompt_ms, OPCTL_PROMPT_MS))
         tx = tx_or(tx, refuse(c, l, now));
     return tx;
 }

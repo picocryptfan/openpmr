@@ -57,13 +57,13 @@ function picker() {
   const page = { checks: ['old'], shown: 0 }, els = {};
   const $ = id => els[id] || (els[id] = { open: false, addEventListener(what, fn) { this[what] = fn; },
     replaceChildren(...l) { page.checks = l; } });
-  const h = new Function('$', 'window', 'I', 'li', 'updShow', 'update',
+  const h = new Function('$', 'window', 'I', 'li', 'updShow', 'update', 'another',
     'let updBusy = false, fw = "old", fwWhy = "", upd = null;' +
     src.slice(at, src.indexOf('\n  });\n', at) + 7) +
     'return { fw: () => fw, set: u => { updBusy = u; } };'
   )($, { PmrImage: { checkFile: b => ({ ok: true, info: { size: b.length, lastSector: 1 }, errs: [], padded: b }) },
     PmrStock: { match: async () => { await page.match; return null; } } },
-  { APP_END: 9, APP_BASE: 0 }, t => t, () => {}, () => { page.shown++; });
+  { APP_END: 9, APP_BASE: 0 }, t => t, () => {}, () => { page.shown++; }, () => {});
   const pick = bytes => { const target = { files: [{ name: 'new.bin', arrayBuffer: async () => { await bytes; return new ArrayBuffer(4); } }], value: 'new.bin' };
     return { target, done: els['dfu-file'].change({ target }) }; };
   return { h, page, pick };

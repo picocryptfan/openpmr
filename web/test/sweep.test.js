@@ -173,11 +173,16 @@ test('a made-up sweep stays marked: renamed, saved, loaded, CSV out and back; re
   assert.equal(S.store(old).get(1).madeUp, false, 'a sweep saved before the mark');
 });
 
-test('the sweep page sends nothing to the radio: no session, request or TX in its code', () => {
-  for (const f of ['sweep.js', 'sweep-ui.js']) {
-    const src = fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').replace(/'--[a-z-]+'/g, '');   // colour names such as --tx are not TX
-    assert.ok(!/session|request\(|\.send\(|pmrViews|Oproto|\bTX\b|tx_|key ?up/i.test(src), f);
-  }
+test('the sweep page sends the radio SWEEP and nothing else, a start only from its key', () => {
+  const [code, ui] = ['sweep.js', 'sweep-ui.js'].map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''));
+  assert.deepEqual(code.match(/\.s\.\w+\([^)]*\)/g).filter(x => !/has2/.test(x)), ['.s.send(this.O.T.SWEEP, { op })'], 'one way out');
+  assert.equal(code.match(/SweepOp\.START/g).length, 1);
+  assert.match(code, /press\(\) \{[^}]*\}?[\s\S]{0,400}?SweepOp\.START/);
+  assert.ok(!/\.send\(|request\(|SweepOp|T\.PTT/.test(ui), 'the view sends nothing by itself');
+  assert.equal(ui.match(/run\.press\(\)/g).length, 1);
+});
+
+test('the sweep page loads its code before its view', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.ok(html.indexOf('<script src="sweep.js">') < html.indexOf('<script src="sweep-ui.js">'));
 });

@@ -82,6 +82,8 @@ pub fn pump<R: Read>(mut r: R, stop: &AtomicBool, mut sink: impl FnMut(Vec<u8>) 
 pub enum Event {
     /// `again` false: ended on purpose at the other end of a line (road.rs), so the page doesn't come back by itself.
     Lost { why: String, again: bool },
+    /// A line to a radio at home isn't there yet, and what is done about it (reach.rs).
+    Looks { why: String },
 }
 
 #[cfg(test)]

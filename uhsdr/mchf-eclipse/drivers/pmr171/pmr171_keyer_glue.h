@@ -35,7 +35,9 @@ void Pmr171Keyer_Init(void);    /* empty slots, idle; never keys */
 /* Replaces slot's clip with n 8 kHz samples at once (the host tests). */
 int  Pmr171Keyer_Fill(unsigned slot, const int16_t *pcm, uint32_t n);
 int  Pmr171Keyer_Send(unsigned slot, unsigned loop);   /* keyer_send's results (keyer.h) */
-void Pmr171Keyer_Stop(void);    /* a stop from the app: as a panel key */
+void Pmr171Keyer_Stop(void);    /* the KEYER screen: its stop key, or left */
+void Pmr171Keyer_LinkStop(void);        /* the app's PTT off or its stop of a send: ends a send or a loop, whoever started it */
+void Pmr171Keyer_LinkGone(int port);    /* port's session or control ended: what its KEY started ends */
 void Pmr171Keyer_PttPress(void);/* any PTT source (Pmr171Ptt_Press), interrupts too: the next tick stops the send */
 void Pmr171Keyer_Tick(void);    /* the main loop: stop causes, the key-up's outcome, the clip's end, a loop's gap */
 int  Pmr171Keyer_Sound(void);   /* a clip has the TX sound, from before its key-up to its end */

@@ -30,7 +30,9 @@ static struct { uint32_t tune_new, tune_old; } df;
 #define CW_DIT_L    0x01u
 #define CW_DAH_L    0x02u
 #define CW_END_PROC 0x10u
-static struct { uint32_t sending_char, port_state, space_timer, space_time, dah_time; } ps;
+enum { CW_HAND = 8 };
+static void CwGen_HandClear(void) {}   /* the bug's presses: test_cwkeep */
+static struct { uint32_t cw_state, sending_char, port_state, space_timer, space_time, dah_time; } ps;
 #define CW_CHAR_CODES 2
 static const uint8_t cw_char_chars[CW_CHAR_CODES] = { 'E', 'T' };
 static const uint32_t cw_char_codes[CW_CHAR_CODES] = { 2u, 3u };

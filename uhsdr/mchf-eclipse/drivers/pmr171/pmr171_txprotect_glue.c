@@ -46,6 +46,7 @@ static uint8_t Pmr171TxProtect_ForcedModel(void)
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 uint8_t pmr171_watt_w = TXPR_WATT_HF_DEFAULT;
 uint8_t pmr171_pa_temp_limit = TXPR_TEMP_DEFAULT;   /* pa-temp-limit: setting 878 */
+uint8_t pmr171_pa_throttle = TXPR_THROTTLE_DEFAULT;   /* full-power: setting 637 */
 volatile uint32_t pmr171_txpr_trip_count;
 volatile uint8_t  pmr171_txpr_trip_last;
 static float  fwd_last;                /* the last result's forward power, W */
@@ -115,9 +116,14 @@ int Pmr171TxProtect_HeldFor(void)
     const txpr_t *p = Pmr171TxProtect_State();
     if (level_cap == 0u)
         return (int)TXPR_OK;
-    return (int)(p->b != NULL && p->duty_cap && !p->hot_idle && !p->hot_keyed && p->b->duty_cap_step <= p->t_cap ? TXPR_PA_DUTY : TXPR_HIGH_TEMP);
+    return (int)(txpr_held_long(p) ? TXPR_PA_DUTY : TXPR_HIGH_TEMP);
 }
-uint8_t Pmr171TxProtect_DutyAhead(uint32_t ms) { return txpr_duty_ahead(Pmr171TxProtect_State(), ms); }
+uint8_t Pmr171TxProtect_DutyAhead(uint32_t hz, uint32_t ms)
+{
+    const txpr_t *p = Pmr171TxProtect_State();
+    const uint8_t s = txpr_duty_ahead(p, ms), w = s != 0u ? Pmr171EepromCal_DwStep(hz, p->b->duty_cap_dw) : 0u;
+    return w != 0u ? w : s;             /* the step of the budget's watts on hz; its own step where they aren't known */
+}
 
 /* fix-374-2: the unkeyed tick's own restore, now: before a set by the computer in the 10 ms after an unkey, so the set
  * comes on top of it. In the main loop, as the tick; keyed, or with a tune's key-up under way, nothing */
@@ -277,7 +283,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
 {
     txpr_t *p = Pmr171TxProtect_State();
     // tune-fix: the time now, next to the audio clock's read below, not the 10 ms block's start: a key-up
-    // earlier in the block (the tuner's or the sweep's, with the carrier's 150 ms wait) read as a clock stall
+    // earlier in the block (the tuner's or the sweep's) read as a clock stall
     ms = HAL_GetTick();
     const uint32_t dt = ms - last_ms;   // SysTick, not the audio clock; a stall counts in full
     const _Bool keyed = ts.txrx_mode == TRX_MODE_TX;
@@ -301,12 +307,13 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .watt_early = watt_early,
         .vu_low = Pmr171TxCarrier_VuLow() != 0,
         .swr = swr_last,
-        // only while the sweep is keyed, at the lowest power step; meter-reads: not while reads fail
+        // only while the sweep is keyed, a live one only at the lowest power step (sweep-fix-2); meter-reads: not while reads fail
         .swr_scan = Pmr171SwrSweep_Scan() != 0 && !Pmr171SwrSweep_Raised() && !Pmr171Meters_PwrFailing(),
-        // a tune runs: the trip only over the board's tune limit (fix-133-tune); the sweep over the lowest step too (sweep-power-2)
+        // a tune runs: the trip only over the board's tune limit (fix-133-tune); a live sweep over the lowest step too (sweep-power-2)
         .swr_tune = Pmr171Tuner_SwrHeld() != 0 || Pmr171SwrSweep_Raised() != 0,
         // tune-outside: the carrier for an outside tuner: the trip over 10 for its first 3 s only
         .tune_out = ts.tune != 0 && Pmr171Tuner_OutCarrier() != 0,
+        .tune_low = Pmr171Tuner_OutCarrier() == 2,   // tune-wire
         // fix-133-4: a key-up not the tune's (the tuner's keyed is TX and ts.tune) gets the normal limits; meter-reads:
         // failing power reads lift the tune's watchdog hold through tune_other, and keep the tune's counts
         .tune_other = (keyed && !ts.tune) || Pmr171Meters_PwrFailing(),
@@ -335,6 +342,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .rev_seen = carr_rev,
         .watt_w = pmr171_watt_w,
         .temp_limit_c = pmr171_pa_temp_limit,
+        .throttle_c = pmr171_pa_throttle,
     };
     in.send_other = Pmr171TxProtect_OtherKey();                                // tx-timer-long: a send's own limit
     in.send_ms = txpr_send_in(&send_ask, ms, keyed, in.send_other);
@@ -348,12 +356,15 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     txpr_tick(p, &in, &out);
     const uint8_t cap_was = level_cap;
     {
-        // pa-derate: the step cap as a level (step s is level 25 - s); step 1, or not in steps: the lowest level
+        // pa-derate: the hold's watts as a step of the band in use, the row's own step where its watts aren't known, V/UHF
+        // too; then as a level (step s is level 30 - s); step 1, or not in steps: the lowest level
         const uint8_t lmin = RadioManagement_PowerLevelMin();
+        const uint8_t by_dw = out.dw_max == TXPR_DW_ANY ? 0u : Pmr171EepromCal_DwStep(freq, out.dw_max);
+        const uint8_t step_max = by_dw != 0u ? by_dw : out.step_max;
         level_cap = (out.power_min || out.hold_next) ? lmin
-                  : out.step_max >= TXPR_POWER_STEPS ? 0u
-                  : (out.step_max <= 1u || RadioManagement_PowerStepSet() == 0u) ? lmin
-                  : (uint8_t)(TXPR_POWER_STEPS - out.step_max);
+                  : step_max >= TXPR_POWER_STEPS ? 0u
+                  : (step_max <= 1u || RadioManagement_PowerStepSet() == 0u) ? lmin
+                  : (uint8_t)(TXPR_POWER_STEPS - step_max);
     }
                                                   // band-drive-2: before the step below, which may call RadioManagement_SetPowerLevel;
                                                   // band-drive-3: unkeyed too, so the next key-up's own call is held (only keyed calls are)
@@ -478,7 +489,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         long_shown = 1;
         long_ms = ms;
         return Pmr171TxCarrier_FmByChip(freq) ? TXPR_LONG_TX_CHIP_TEXT
-             : RadioManagement_PowerStepSet() != 0u ? TXPR_LONG_TX_TEXT : TXPR_LONG_TX_MIN_TEXT;
+             : RadioManagement_PowerStepSet() == 0u ? TXPR_LONG_TX_MIN_TEXT
+             : Pmr171EepromCal_DwStep(freq, out.dw_max) != 0u ? TXPR_LONG_TX_W_TEXT : TXPR_LONG_TX_TEXT;
     }
     return NULL;
 }

@@ -346,8 +346,9 @@ loadWcpAGC(a);
  * @param agcbuffer a pointer to the list of buffers of size blockSize containing the audio data
  * @param num_channels
  */
-void AudioAgc_RunAgcWdsp(int16_t blockSize, float32_t (*agcbuffer)[AUDIO_BLOCK_SIZE], const bool use_stereo )
+void AudioAgc_RunAgcWdsp(int16_t blockSize, float32_t (*agcbuffer)[AUDIO_BLOCK_SIZE], const uint8_t second )
 {
+    const bool use_stereo = second != AGC_MONO;
     // Be careful: the original source code has no comments,
     // all comments added by DD4WH, February 2017: comments could be wrong, misinterpreting or highly misleading!
     //
@@ -387,7 +388,7 @@ void AudioAgc_RunAgcWdsp(int16_t blockSize, float32_t (*agcbuffer)[AUDIO_BLOCK_S
             agc_wdsp.ring[2 * agc_wdsp.in_index + 1] = agcbuffer[1][i];
         }
         agc_wdsp.abs_ring[agc_wdsp.in_index] = fabsf(agcbuffer[0][i]);
-        if(use_stereo)
+        if(second == AGC_STEREO)
         {
             if(agc_wdsp.abs_ring[agc_wdsp.in_index] < fabsf(agcbuffer[1][i]))
             {

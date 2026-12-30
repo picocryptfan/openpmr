@@ -412,6 +412,16 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
     return 0;
 }
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+/* link-stops: the app's key on its way (in the scan, in the double press's wait, in the screens' queue) never acts */
+void Pmr171Keys_LinkForget(void)
+{
+    keys_link_forget(&km_state, &km_dbl);
+    km_link_scan = 0u;
+    Pmr171UiKeys_LinkForget();
+}
+#endif
+
 /* The encoder: a full-state decoder (firmware/keys), one step per detent (one whole
  * cycle of four states, rest A=1 B=1), fed by a 1 kHz poll from SysTick. The stock counts
  * at each A edge, +1 when A equals B, so a B-first turn counts up; sign -1 keeps that
@@ -544,10 +554,12 @@ uint32_t Pmr171Keys_EncoderCount(void)
         int32_t s = d + l;
         if (!s) { if (l) pmr171_linkdiag.drop_cancel++; d = l = 0; }              /* a knob turn and a link turn that cancel: nothing */
         if (s && CHAN_KEYS()) { if (l) pmr171_linkdiag.drop_chan++; Pmr171ChanUi_Turn(s); d = l = s = 0; }   /* channel mode steps channels */
+        Pmr171UiKeys_FromLink(l != 0);   /* link-stops: what the app's turn sets on a screen is the app's */
         if (s && Pmr171UiKeys_TakeTurn(s)) {   /* the band list moves its row */
             if (l) { pmr171_linkdiag.drop_take++; pmr171_linkdiag.take_why = (Pmr171UiKeys_Covers() ? 1u : 0u) | (Pmr171UiModes_Up() ? 2u : 0u) | (ts.menu_mode ? 4u : 0u); }
             d = l = 0;
         }
+        Pmr171UiKeys_FromLink(false);
         if (l) pmr171_linkdiag.to_dial++;
         km_link_steps += l;             /* link-keys: the dial takes these step for step (UiDriver_CheckFrequencyEncoder) */
     }

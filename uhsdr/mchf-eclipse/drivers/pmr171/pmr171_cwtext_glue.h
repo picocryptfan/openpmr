@@ -37,6 +37,7 @@ void Pmr171CwText_Cancel(void);
 int  Pmr171CwText_Cat(void);
 /* acall: a send's text still going out (any target); and whether TX dropped under a send since the last call */
 int  Pmr171CwText_Busy(void);
+void Pmr171CwText_LinkGone(int port);   /* TX image: port's session or control ended */
 /* RTTY or PSK: a send's text is in UHSDR's own queue; held for its send, or not yet started, it waits in one of its own */
 int  Pmr171CwText_InQueue(void);
 int  Pmr171CwText_TakeDrop(void);

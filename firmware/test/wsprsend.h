@@ -17,7 +17,7 @@ uint16_t Pmr171EepromCal_SendGives(uint32_t hz, uint16_t dw) { (void)hz; return 
 uint16_t Pmr171EepromCal_SendStart(uint32_t hz, uint16_t dw) { return ws_on = Pmr171EepromCal_SendGives(hz, dw); }
 void Pmr171EepromCal_SendEnd(void) { ws_on = 0; }
 int Pmr171EepromCal_SendCut(uint32_t hz, uint16_t dw, uint8_t cap) { (void)hz; (void)dw; return cap == 10u && ws_cut; }
-uint8_t Pmr171TxProtect_DutyAhead(uint32_t ms) { return ms >= 110592u ? 10u : 0u; }
+uint8_t Pmr171TxProtect_DutyAhead(uint32_t hz, uint32_t ms) { (void)hz; return ms >= 110592u ? 10u : 0u; }
 float Pmr171TxProtect_SwrLast(void) { return 1.25f; }
 const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return NULL; }
 bool RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t l) { (void)b; CHECK(l == ts.power_level && !ws_on, "the level set, at the power set"); ws_sets++; return false; }

@@ -82,7 +82,8 @@ typedef enum {
 #define CW_KEYER_MODE_IAM_A				1
 #define CW_KEYER_MODE_STRAIGHT			2
 #define CW_KEYER_MODE_ULTIMATE			3
-#define CW_KEYER_MAX_MODE				3
+#define CW_KEYER_MODE_BUG				4
+#define CW_KEYER_MAX_MODE				4
 
 #define	SSB_TUNE_FREQ			750	// Frequency at which the SSB TX IQ gain and phase adjustment is to be done
 //

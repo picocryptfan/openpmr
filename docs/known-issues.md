@@ -13,13 +13,15 @@ If you meet something that isn't here, [Report a problem](../README.md#report-a-
 - 17 and 12 m, near 1 W at 12.0 V: a signal at half your frequency, about 26 to 37 dB below. On 17 m at 2.4 W it was 53 dB below.
 - 15 m, steps 5 and 6 in CW: 26 to 38 dB under a carrier of 0.02 W or less, at every supply from 12.4 to 13.8 V. Use step 7 or more.
 
-A 13.8 V supply helps with many of these, not all. On a PMR-171 with board variant 2 on power range 1, a steady carrier stays out of the worst power ranges on 17, 12 and 10 m (29.0 to 29.7 MHz), and goes out lower, with the screen saying so ([Transmitting](manual/05-transmitting.md#power-the-radio-holds-back-on-17-12-and-10-m)). SSB, AM, PSK31, a computer's sound, the SWR sweep and the radio's own tuner are not covered. The stock firmware has a weaker signal of its own on 28.5 MHz; whether it has the others isn't known. Measured by @aramder; the figures are in [#411](https://github.com/picocryptfan/openpmr/issues/411). <!-- TX -->
+A 13.8 V supply helps with many of these, not all. On a PMR-171 with board variant 2 on power range 1, a steady carrier stays out of the worst power ranges on 17, 12 and 10 m (29.0 to 29.7 MHz), and goes out lower, with the screen saying so ([Transmitting](manual/05-transmitting.md#power-the-radio-holds-back-on-17-12-and-10-m)). SSB, AM, PSK31, a computer's sound, the SWR sweep, the radio's own tuner and a held TUNE for an outside tuner are not covered. A held TUNE on 17 or 12 m, or on 10 m from 29.0 to 29.7 MHz, may send the signal at half your frequency for up to 10 seconds. On 10 m from 29.0 MHz up, tune it just under 29.0 MHz instead, then go to your frequency and look at the SWR. On 12 m, on 13.8 V or less, 5 W under Settings › Radio › Outside tuner W keeps most of that carrier above the range (worked out, not yet tried). The stock firmware has a weaker signal of its own on 28.5 MHz; whether it has the others isn't known. Measured by @aramder; the figures are in [#411](https://github.com/picocryptfan/openpmr/issues/411). <!-- TX -->
 
 With an outside tuner and plain TUNE on a supply around 12 V, set step 11 or more on 17 m and 10 or more on 12 m (13 and 12 in FM), since the steps under those now give about 0.3 W. <!-- TX -->
 
 **31. Pairs of weaker signals close to your frequency.** A few kHz either side: on 6 m in CW at about 3.5 W, 35 to 44 dB below; on 20 m in CW, 40 dB below at 2 W and 56 dB below at 15 W. The cause isn't known. <!-- TX -->
 
 **10. 2 m and 70 cm don't transmit.** Receive works. Transmit there isn't in yet. <!-- TX -->
+
+**41. The SWR sweep is not yet confirmed on a radio.** In its first runs on one, it drew a flat line. The mend is in, tested on a computer only. If a sweep has no dip where you expect one, check it with TUNE at two or three frequencies. <!-- TX -->
 
 **5. The SWR reading is wrong.** It can read 1.3 to 2.6 into a good 50 ohm load. Part of the cause is a fixed offset on HF that isn't corrected ([study](reports/reflected-offset.md)). Trust an outside SWR meter. <!-- TX -->
 
@@ -41,7 +43,7 @@ With an outside tuner and plain TUNE on a supply around 12 V, set step 11 or mor
 
 **38. 60 m in the United States.** The limit from 5351.5 to 5366.5 kHz is 9.15 W ERP, and the radio doesn't hold its power to it. Set a low enough power for your antenna. <!-- TX -->
 
-**11. The radio's own tuner hasn't matched an antenna.** It is off by default. Use an outside tuner, or a band your antenna already matches. Hold TUNE only on a supply of 13.8 V or less. With an outside automatic tuner on a band it hasn't matched, the radio's SWR trip may end the first key-up: let go and key again. <!-- TX -->
+**11. The radio's own tuner hasn't matched an antenna.** The new tuning at about 1 W is tested on a computer only, and on 60, 6 and 4 m neither tuner may tune yet. An outside tuner that needs 5 W may not start on 160 m on a 13.8 V supply, where the carrier stops at about 4.4 W. It is off by default. Use an outside tuner, or a band your antenna already matches. Hold TUNE only on a supply of 13.8 V or less. With an outside automatic tuner on a band it hasn't matched, the radio's SWR trip may end the first key-up: let go and key again. <!-- TX -->
 
 **12. A tune trips only over an SWR of 10.** Holding TUNE again and again at an SWR of 3 to 10 doesn't add up to a trip. Don't repeat TUNE into a bad load. <!-- TX -->
 

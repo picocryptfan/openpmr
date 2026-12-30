@@ -46,7 +46,7 @@ STREAMS = {"meter", "spectrum", "sound", "iq", "supply", "position", "time", "he
 COUNTED = {"spectrum", "sound", "iq"}                               # these must carry n and at
 ENDED = {"released", "done", "no-repeat", "stop", "radio", "timer"}
 UNITS = ["km", "m", "nm", "a-unit-from-later"]
-TYPES = STREAMS | {"radio", "state", "done", "refused", "page", "note"}
+TYPES = STREAMS | {"radio", "state", "done", "refused", "page", "note", "road"}
 WHAT = {"station", "ship", "aircraft", "object", "weather", "distress", "text"}
 PLACE = 12.3456, -123.4567      # handed to the connector as "ours": it must never come back
 

@@ -26,6 +26,7 @@ enum cat_iface { CAT_IF_USB = 0, CAT_IF_BT, CAT_IF_BLE, CAT_IF_RS232, CAT_IF_NET
                   CAT_IF_COUNT };
 
 /* --- what the protocol layer needs from the radio ------------------------- */
+enum cat_broadcast { CAT_BC_OPEN = 0, CAT_BC_UP, CAT_BC_DOWN, CAT_BC_CLOSE };   /* the broadcast FM radio */
 #define CAT_CW_TEXT_MAX 101u   /* the longest frame's data (CAT_MAX_LEN) less the speed */
 struct cat_radio_ops {
     /* tuning */
@@ -54,7 +55,7 @@ struct cat_radio_ops {
     /* 0x44: channel idx's 26-byte summary (chan_summary_wire); 0 on success */
     int  (*chan_summary)(uint16_t idx, uint8_t out26[26]);
     /* power */
-    void (*power_off)(void);
+    void (*sleep)(int on);       /* 0x0C: d0 0 sleeps, anything else wakes; after the echo */
     /* true while transmitting; NULL: the dispatcher's own CAT key state     */
     bool (*in_tx)(void);
     /* the 32-bit value 0x66 reports. The stock appears to send the STM32 unique
@@ -84,6 +85,7 @@ struct cat_radio_ops {
     int     (*tune_busy)(void);           /* 1: a tune runs, so any TUNE press only stops it; NULL: none runs */
     /* cat-cwtext: 0x08's text after its speed byte, 1 to CAT_CW_TEXT_MAX bytes: sent whole or not at all; NULL: none sent */
     void    (*cw_text)(const uint8_t *text, uint8_t n);
+    void    (*broadcast)(uint8_t what);   /* 0x02-0x04, enum cat_broadcast: a seek's reply is the glue's, once it has ended */
     void    (*chan_mode)(uint8_t chan);   /* 0x42: 0 VFO mode, 1 channel mode (stock: the AF key's long press); never in TX */
 };
 
@@ -219,7 +221,7 @@ enum cat_model { CAT_MODEL_PMR171 = 0, CAT_MODEL_TBR119, CAT_MODEL_Q900,
 
 /* 0x1D data byte -> stock band index for a board model, CAT_BAND_NONE when the
  * model has no such band. */
-uint8_t cat_band_from_wire(enum cat_model m, uint8_t n);
+uint8_t cat_band_from_wire(enum cat_model m, uint8_t n, uint8_t region);   /* region: 0x54's */
 
 /* bt-cat-ask: what each handler (0x00-0x67, after the stock's remap) does, so a frame from Bluetooth that
  * changes, stores, keys, tunes or switches off waits for the owner's allow. A handler with no kind (0) counts

@@ -591,10 +591,21 @@ static void UiDriver_DisplayMessageStop()
 /**
  * @brief restarts lcd blanking timer, called in all functions which detect user interaction with the device
  */
+#ifdef PMR171_BOARD
+#include "pmr171_pttstop_glue.h"   // pmr171_cat_asleep
+#include "pmr171_expander_glue.h"
+#endif
 static volatile uint32_t ui_input_ms;   // page-roll: the last key or knob turn, for the settings page's turn-over
 void UiDriver_LcdBlankingStartTimer()
 {
 	ui_input_ms = HAL_GetTick();
+#ifdef PMR171_BOARD
+	if (pmr171_cat_asleep)
+	{
+		pmr171_cat_asleep = 0;       // CAT 0x0C's sleep: a key, a knob or a question wakes it
+		ts.lcd_blanking_flag = false;
+	}
+#endif
 	if(ts.lcd_backlight_blanking & LCD_BLANKING_ENABLE)     // is LCD blanking enabled?
 	{
 		uint32_t ltemp = (ulong)(ts.lcd_backlight_blanking & LCD_BLANKING_TIMEMASK);      // get setting of LCD blanking timing
@@ -621,6 +632,22 @@ static void UiDriver_LightForNote(void)
 
 static void   UiDriver_LcdBlankingProcessTimer()
 {
+#ifdef PMR171_BOARD
+	static uint8_t was_asleep;
+	const uint8_t asleep = pmr171_cat_asleep;   // CAT 0x0C's sleep, as the stock's: dark, the speaker off, the radio running on
+	Pmr171Expander_SpeakerSleep(asleep);
+	if (asleep)
+	{
+		was_asleep = 1;
+		ts.lcd_blanking_flag = true;
+		return;
+	}
+	if (was_asleep)
+	{
+		was_asleep = 0;
+		UiDriver_LcdBlankingStartTimer();       // woken over CAT or by the PTT: AUTO-SLEEP's time runs from here
+	}
+#endif
 	// Process LCD auto-blanking
 	if(ts.lcd_backlight_blanking & LCD_BLANKING_ENABLE)      // is LCD auto-blanking enabled?
 	{
@@ -3225,6 +3252,11 @@ static void UiDriver_ShowTxProtect(const char *txt)
     if (Pmr171UiKeys_PageNote(txt)) { return; }   // chan-draw: a list, panel or page is up: its own line, or later
 #endif
     UiDriver_DrawNote(txt);
+    if (Pmr171Tuner_EndWords(txt))   // tune-wire: a tune's end words, longer (uitime.h)
+    {
+        uitime_note_words(&ui_note, HAL_GetTick(), ts.txrx_mode == TRX_MODE_TX);
+        return;
+    }
     uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_HOLD_MS);
 }
 // fix-364c: a note that is no protection's: on the key line while a panel is open (over the spectrum it would cut the panel)
@@ -7033,6 +7065,16 @@ static void Pmr171_StartupModel(void)
     su_row = rfp_su_row_or_pmr171(pmr171_board.model, pmr171_board.a);
     for (int i = 0; i < SU_CHECKS; i++) { if (su_row->how[i] != RFP_SU_RUN) { Pmr171_StartupSet(i, "", SU_DIM); } }
 }
+/* The operator's call sign beside the name, as the stock shows it (stock-small M18): the station of Settings, Modes, FT8 station,
+ * loaded by now. None set, or the store never written: nothing */
+static void Pmr171_StartupCall(void)
+{
+    char call[20];
+    Pmr171Ft8_StationText(call, sizeof call);
+    call[strcspn(call, " ")] = 0;   /* the call alone, not the grid */
+    if (call[0] == 0 || call[0] == '?') { return; }
+    Pmr171Font_PrintRight(304, 32, call, SU_AMB, SU_BG, P171_FONT_14);
+}
 /* The checks, once they have run */
 static void Pmr171_StartupChecks(void)
 {
@@ -7192,6 +7234,7 @@ void UiDriver_StartUpScreenFinish()
 	if (ts.configstore_in_use == CONFIGSTORE_IN_USE_ERROR && ts.ee_init_stat != HAL_OK) { Pmr171_StartupSet(SU_STORE, "error", SU_RED); }
 #endif
 	Pmr171_StartupChecks();
+	Pmr171_StartupCall();
 #ifdef PMR171_TEST_UNKNOWN_BOARD
 	Pmr171_StartupLine("Test image: board forced unknown", "", SU_AMB);   /* never a release (test row A9) */
 #endif
@@ -7860,7 +7903,11 @@ static void UiAction_ChangeRxFilterOrFmToneBurst()
 		if(ts.fm_tone_burst_mode != FM_TONE_BURST_OFF)	 	// is tone burst mode enabled?
 		{
 			ads.fm_conf.tone_burst_active = 1;					// activate the tone burst
+#ifdef PMR171_BOARD
+			ts.fm_tone_burst_timing = ts.sysclock + pmr171_burst_time;	// the stock's L-Time, 0.5 to 3 s
+#else
 			ts.fm_tone_burst_timing = ts.sysclock + FM_TONE_BURST_DURATION;	// set the duration/timing of the tone burst
+#endif
 		}
 	}
 }
@@ -8806,9 +8853,28 @@ void UiDriver_TaskHandler_MainTasks()
 	            }
 	        }
 #endif
+	        if (ts.txrx_mode == TRX_MODE_RX)
+	        {
+	            Pmr171Expander_FrontRetry(ms);   // the front end not on after a tune: a write was lost
+	        }
 	        if (Pmr171Meters_Tick(ms))   // the battery and PA temperature reads, on the meters' 80 ms cadence
 	        {
 	            UiDriver_DisplayVoltage();
+	        }
+	        {   // Low voltage cutoff: under the level for 60 s of receive in all, then saved and off (meters.h)
+	            static int said = -1;
+	            static char note[32];
+	            const int left = Pmr171Meters_LowVoltLeft(HAL_GetTick(), Pmr171Update_Up(), ui_input_ms);
+	            if (left > 0 && left <= 30 && left % 10 == 0 && left != said)
+	            {
+	                snprintf(note, sizeof note, "Low voltage: off in %d s", left);
+	                UiDriver_ShowNote(note);
+	            }
+	            said = left;
+	            if (left == 0)
+	            {
+	                UiDriver_PowerOffRequest();
+	            }
 	        }
 	        UiDriver_HoldNote(Pmr171PttStop_Note());    // the PTT pressed stopped a send and keys nothing: said while it's held
 	        const char *txt = Pmr171TxProtect_Tick(ms); // SWR, PA temperature, battery, TX timer, watchdogs
@@ -8841,10 +8907,16 @@ void UiDriver_TaskHandler_MainTasks()
 	            }
 	        }
 #endif
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+	        uitime_note_pass(&ui_note, ms, Pmr171UiKeys_NoteKey(), ts.txrx_mode == TRX_MODE_TX, !Pmr171Tuner_CwHeld(), df.tune_new);
+#endif
 	        if (uitime_note_due(&ui_note, ms))
 	        {
 	            UiDriver_DisplayMessageStop();   // the note's 1 s is up: the spectrum or menu back
 	        }
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+	        Pmr171UiKeys_WordsUp(ui_note.up && ui_note.words);
+#endif
 #if defined(PMR171_CAT)
 	        if (ui_note.up == false && ts.txrx_mode != TRX_MODE_TX)   // after a trip's or a refusal's own note, not over it
 	        {
@@ -8944,7 +9016,11 @@ void UiDriver_TaskHandler_MainTasks()
 #endif
 
 #ifdef PMR171_BOARD
-	if (!ui_note.up)   // parity-fix: a note holds the spectrum window for its 1 s
+	if (!ui_note.up   // parity-fix: a note holds the spectrum window for its 1 s
+#if defined(PMR171_CAT) || defined(PMR171_PANELSIM)
+	    || Pmr171UiKeys_TripUp()   // tune-wire: under a tune's end words (4 s) the S-meter goes on, as under a trip's text
+#endif
+	    )
 #endif
 	UiSpectrum_Redraw();
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)

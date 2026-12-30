@@ -1,5 +1,7 @@
 # Test record: Beta 1's rows
 
+**The results are in [function-record.md](reports/function-record.md); the result cells below were not kept.**
+
 One row for each test Beta 1 needs, in the order of `docs/release-1-roadmap.md` § What Beta 1 holds. Written 3 Dec 2026 from the roadmap, `docs/device-runs.md`, `docs/install.md`, `docs/reports/usb-update.md`, `docs/reports/tx-protect.md`, `docs/reports/tx-policy.md`, `docs/reports/board-check.md` and `docs/coverage.md`. Nothing here has been run.
 
 ## How a row is run and recorded

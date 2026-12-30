@@ -7,6 +7,8 @@
 #include "uhsdr_board.h"
 #include "codec.h"   /* Codec_VolumeLineOut: HVOL (dead-settings) */
 #include "pmr171_pttstop_glue.h"
+#include "pmr171_wsprtx_glue.h"
+#include "pmr171_usb_glue.h"
 #include "pmr171_chanui_glue.h"
 #include "wattset.h"
 #include "pmr171_eepromcal_glue.h"   /* watts-power: the percent as watts */
@@ -33,6 +35,7 @@
 #include "pmr171_pll_glue.h"
 #include "pmr171_rfpath_glue.h"
 #include "rxpanel.h"
+#include "pmr171_rxsql_glue.h"
 #include "cwpanel.h"
 #include "cw_gen.h"
 #include "cw_decoder.h"
@@ -83,6 +86,7 @@ uhsdr_bool Ft817Cat_CatPttActive(void);
 #ifdef PMR171_BOARD
 #include "pmr171_uart_glue.h"
 #include "pmr171_oproto_glue.h"
+#include "pmr171_aprs_glue.h"      /* pmr171_kiss_tnc */
 #include "pmr171_crypt_glue.h"
 #include "pmr171_bt_glue.h"
 #include "pmr171_nor_glue.h"   /* the SPI NOR, read only */
@@ -168,14 +172,27 @@ static void stock_count(struct stock_at *s, uint8_t b)
 
 /* The link UHSDR's FT-817 driver last took bytes from: its replies go there. */
 static volatile uint8_t ft817_port = CAT_IF_USB;
+/* The link that last sent CAT bytes of either kind: GPS sentences go there (Pmr171Cat_GpsLine); USB until one has. */
+static volatile uint8_t gps_port = CAT_IF_USB;
+/* and when: for GPS_CAT_QUIET_MS after a CAT byte no sentence goes out. An FT-817 program (5 bytes, no header) would read one that
+ * comes between its request and the answer as a frequency */
+#define GPS_CAT_QUIET_MS 2000u
+static volatile uint32_t gps_cat_ms;
+static void cat_from(enum cat_iface port)
+{
+    gps_port = (uint8_t)port;
+    gps_cat_ms = HAL_GetTick();
+}
 struct pmr171_ft817_link pmr171_ft817_link;
 static int ft817_put(enum cat_iface port, uint8_t c, uint32_t at_ms)
 {
     if (port == CAT_IF_USB)
         usb_cat_n++;                   /* cat-tx-idle */
     const int r = Ft817Cat_AddDataOn(c, (uint8_t)port, at_ms);
-    if (r)                             /* a refused byte doesn't move the replies to its link */
+    if (r) {                           /* a refused byte doesn't move the replies to its link */
         ft817_port = (uint8_t)port;
+        cat_from(port);
+    }
     return r;
 }
 /* fix-376: a PTT on that comes late never keys: over 1 s after its last byte came to the radio, or,
@@ -485,6 +502,23 @@ static void glue_send(enum cat_iface iface, const uint8_t *frame, size_t len)
     if (CatDriver_GetInterfaceState() == CAT_CONNECTED && len <= CDC_Tx_Free())
         CDC_Transmit_FS((uint8_t *)frame, (uint16_t)len);
 }
+
+#ifdef PMR171_BOARD
+/* stock-small M17, the stock's GPS_TRANS: a sentence of the GPS module, whole, to the link that last sent CAT bytes. Main
+ * loop. Never into a link our own app has open, nor among KISS's packets: both frame what they send; nor while a program sends
+ * CAT: that one is left out, the next is a second away. 1 when it was offered */
+int Pmr171Cat_GpsLine(const uint8_t *line, uint32_t n)
+{
+    const uint32_t last = gps_cat_ms;   /* before the clock is read: a byte may come in between */
+    if (HAL_GetTick() - last < GPS_CAT_QUIET_MS)
+        return 0;
+    const enum cat_iface to = (enum cat_iface)gps_port;
+    if (to != CAT_IF_RS232 && (pmr171_kiss_tnc || (Pmr171Oproto_LinkState(to == CAT_IF_BT ? 1 : 0, NULL) & 1)))
+        return 0;
+    glue_send(to, line, n);
+    return 1;
+}
+#endif
 
 /* ---- helpers --------------------------------------------------------------- */
 /* Same correction as the FT-817 emulation: in digital IQ output mode the host
@@ -857,7 +891,7 @@ static void glue_rx_ctl(rxp_ctl_t c, int32_t f)
         agc_wdsp_conf.switch_mode = 1;
         AudioDriver_AgcWdsp_Set();
         break;
-    case RXP_SQL:  ts.fm_sql_threshold = (uint8_t)f; break;
+    case RXP_SQL:  *Pmr171RxSql_Now() = (uint8_t)f; break;
     case RXP_NR:   /* UHSDR's NR strength: the alpha only, while NR is on */
         ts.dsp.nr_strength = (uint8_t)f;
         if (ts.dsp.active & DSP_NR_ENABLE)
@@ -892,8 +926,6 @@ static int32_t cw_key_mode(void)
     return ts.cw_paddle_reverse ? CWP_KEY_AUTO_R : CWP_KEY_AUTO_L;
 }
 
-static uint8_t pmr171_cw33 = 1;   /* 0x33's value, 1-2: RAM only, field untraced */
-
 /* A CW panel control's value (firmware/rxpanel/cwpanel, already in its range) on
  * UHSDR's field, applied as UHSDR applied it. */
 static void glue_cw_ctl(cwp_ctl_t c, int32_t f)
@@ -919,7 +951,7 @@ static void glue_cw_ctl(cwp_ctl_t c, int32_t f)
         }
         break;
     case CWP_DELAY:    ts.cw_rx_delay = (uint8_t)f; break;
-    case CWP_C33:      pmr171_cw33 = (uint8_t)f; break;
+    case CWP_C33:      pmr171_usb_sdr = f == 2 ? PMR171_USB_SDR_IQ : PMR171_USB_SDR_AUDIO; break;   /* Settings' USB row */
     case CWP_PRACTICE: pmr171_cw_practice = (uint8_t)f; break;
     case CWP_SPEED:
         ts.cw_keyer_speed = (uint8_t)f;
@@ -1049,7 +1081,6 @@ static bool glue_spectrum_read(uint8_t out[CAT_SPEC_POINTS])
 
 extern uint8_t pmr171_meter_top, pmr171_meter_btm;   /* ui_driver.c (cat-fill) */
 void UiAction_CopyVfoABQuiet(void);                   /* ui_driver.c: UHSDR's A=B, no 3 s note (cat-fill-2) */
-void UiDriver_PowerOffRequest(void);                  /* ui_driver.c: off as the power key's hold (cat-fill-2) */
 
 /* cat25-regionx: CAT 0x25, the stock's Spectrum Type (0 both, 1 scope, 2 waterfall): the layout, as Settings' row sets it */
 static void glue_spec_type(uint8_t t) { Pmr171UiApps_RowSet(ST_R_LAYOUT, mv_disp_by_spec(pmr171_mv_disp, t)); }
@@ -1097,13 +1128,15 @@ static int glue_vfo_ab_busy(uint8_t d0)
     return Pmr171ChanUi_AbBusy();
 }
 
-/* cat-fill-2: 0x0C d0 0, after the echo: the next main-loop pass saves the store and powers off as the
- * power key's 3 s hold does (UiDriver_PowerDownCleanup(true), Board_HandlePowerDown); RX only, as the key;
- * asked after the PTT was let go, it waits for RX */
-static void glue_power_off(void)
+/* 0x0C, the stock's sleep (0x0806d374): the screen dark and the speaker amp off, the radio running on and taking CAT and
+ * the app; 1 wakes, and so does any key (pmr171_cat_asleep). Refused while anything sends or waits to. */
+static void glue_sleep(int on)
 {
-    if (ts.txrx_mode == TRX_MODE_RX || RadioManagement_LettingGo())
-        UiDriver_PowerOffRequest();
+    if (!on)
+        pmr171_cat_asleep = 0;
+    else if ((ts.txrx_mode == TRX_MODE_RX || RadioManagement_LettingGo()) && !ts.ptt_req && !Pmr171PttStop_Sending()
+             && !Pmr171WsprTx_Sending())
+        pmr171_cat_asleep = 1;
 }
 
 /* 0x52: the RTC set as the GPS's clock sets it, then the time base takes it again */
@@ -1258,7 +1291,7 @@ int32_t Pmr171Cat_RxGet(int c)
     case RXP_AMP:  return pmr171_ab;
     case RXP_IFG:  return agc_wdsp_conf.thresh;
     case RXP_AGC:  return agc_wdsp_conf.mode;
-    case RXP_SQL:  return ts.fm_sql_threshold;
+    case RXP_SQL:  return *Pmr171RxSql_Now();
     case RXP_NR:   return ts.dsp.nr_strength;
     case RXP_NB:   return ts.dsp.nb_setting;
     case RXP_PEAK: return ts.dsp.peak_frequency;
@@ -1312,7 +1345,7 @@ static uint8_t glue_fill_params(uint8_t out[30])
     out[CAT_P_TREBLE] = rxp_param_byte(r, RXP_TRB, ab, ts.dsp.treble_gain);
     out[CAT_P_RFG]    = rxp_param_byte(r, RXP_RFG, ab, pmr171_rfg);
     out[CAT_P_IFG]    = rxp_param_byte(r, RXP_IFG, ab, agc_wdsp_conf.thresh);
-    out[CAT_P_SQL]    = rxp_param_byte(r, RXP_SQL, ab, ts.fm_sql_threshold);
+    out[CAT_P_SQL]    = rxp_param_byte(r, RXP_SQL, ab, *Pmr171RxSql_Now());
     out[CAT_P_AGC]    = rxp_param_byte(r, RXP_AGC, ab, agc_wdsp_conf.mode);
     out[CAT_P_AB]     = ab;
     out[CAT_P_NR]     = rxp_param_byte(r, RXP_NR, ab, ts.dsp.nr_strength);
@@ -1326,20 +1359,21 @@ static uint8_t glue_fill_params(uint8_t out[30])
     out[CAT_P_SPEED]    = cwp_to_cat(w, CWP_SPEED, ts.cw_keyer_speed);
     out[CAT_P_DECODE]   = cwp_to_cat(w, CWP_DECODE, ts.cw_decoder_enable);
     out[CAT_P_THRESH]   = cwp_to_cat(w, CWP_THRESH, (int32_t)(cw_decoder_config.thresh / 1000u));
-    out[CAT_P_33]       = cwp_to_cat(w, CWP_C33, pmr171_cw33);
+    out[CAT_P_33]       = cwp_to_cat(w, CWP_C33, pmr171_usb_sdr + 1);
     return CAT_P_COUNT;
 }
 
 /* Stock band index (0 160 m, 1-12 80 m ... 2 m, 13 70 cm; cat_band_from_wire) to
- * UHSDR's band ids, which run 80 m ... 70 cm from 0 with 160 m at 16. */
+ * UHSDR's band ids, which run 80 m ... 70 cm from 0 with 160 m at 16; 14 is 4 m, 15 2200 m, 16 630 m. */
 static void glue_set_band(uint8_t b)
 {
-    if (b > 13 || Pmr171PttStop_OnAir())
+    static const uint8_t late[] = { BAND_MODE_4, BAND_MODE_2200, BAND_MODE_630 };
+    if (b > 16 || Pmr171PttStop_OnAir())
         return;
     (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_BAND);
     const uint32_t was = df.tune_new;
     Pmr171ModeKey_Prog(1);    /* sb-pick: a side the program set stays */
-    UiDriver_SelectBandMemory(get_active_vfo(), b == 0 ? BAND_MODE_160 : (uint8_t)(b - 1));
+    UiDriver_SelectBandMemory(get_active_vfo(), b == 0 ? BAND_MODE_160 : b >= 14 ? late[b - 14] : (uint8_t)(b - 1));
     Pmr171ModeKey_Prog(0);
     Pmr171ChanUi_FreqMoved(was, df.tune_new);   /* review-251b R2: the CAT band select */
     Pmr171ChanUi_RemoteApply();
@@ -1368,7 +1402,53 @@ static int glue_region(int set)
     return pmr171_region < TXP_REGION_COUNT ? region_stock[pmr171_region] : 0;
 }
 
+#ifdef PMR171_BOARD
+/* stock-small M19: CAT 0x02 to 0x04, the broadcast FM radio opened and tuned, 0x07 01 closes it. A seek takes up to some
+ * seconds here (the stock waits in it), so its reply, cmd 02 and the frequency in 10 kHz units, goes out from the main
+ * loop when it has ended, to the link that asked. One asked while the chip starts waits for it; one asked during a seek is dropped. */
+static uint8_t bc_wait, bc_up;         /* 1: asked, 2: seeking */
+static enum cat_iface bc_if;
+static void glue_broadcast(uint8_t what)
+{
+    if (what == CAT_BC_OPEN)
+        (void)Pmr171Fm_Open();         /* refused in TX, as RADIO's */
+    else if (!pmr171_fm_open)
+        return;
+    else if (what == CAT_BC_CLOSE)
+        Pmr171Fm_Close();
+    else if (bc_wait != 2)
+    {
+        bc_up = what == CAT_BC_UP;
+        bc_if = ctx.active;
+        bc_wait = 1;
+    }
+}
+static void broadcast_poll(void)
+{
+    fa_screen_t s;
+    if (!bc_wait)
+        return;
+    if (bc_wait == 1)
+        Pmr171Fm_Seek(bc_up);          /* nothing until the chip is ready: asked again next pass */
+    Pmr171Fm_Screen(&s);
+    if (!s.open)
+        bc_wait = 0;                   /* closed: no reply, as the stock */
+    else if (s.seeking)
+        bc_wait = 2;
+    else if (bc_wait == 2)
+    {
+        const uint8_t d[2] = { (uint8_t)(s.freq >> 8), (uint8_t)s.freq };
+        uint8_t f[CAT_MAX_FRAME];
+        bc_wait = 0;
+        glue_send(bc_if, f, cat_frame_build(f, 0x02, d, sizeof d));
+    }
+}
+#endif
+
 static const struct cat_radio_ops glue_ops = {
+#ifdef PMR171_BOARD
+    .broadcast   = glue_broadcast,           /* 0x02-0x04 */
+#endif
     .region      = glue_region,
     .set_freq    = glue_set_freq,
     .set_mode    = glue_set_mode,
@@ -1393,7 +1473,7 @@ static const struct cat_radio_ops glue_ops = {
     .spec_type     = glue_spec_type,         /* 0x25 */
     .chan_mode     = Pmr171ChanUi_CatMode,   /* 0x42 */
     .hop_set       = Pmr171Hop_Cat,          /* 0x49 */
-    .power_off   = glue_power_off,
+    .sleep       = glue_sleep,
 #ifdef PMR171_BOARD
     .bt_allowed  = Pmr171Bt_Allowed,         /* bt-cat-ask: the mic's prompt */
     .tune_busy   = Pmr171Tuner_Busy,
@@ -1547,6 +1627,7 @@ static uint32_t rs232_last_ms;
 static void rs232_byte(uint8_t b)
 {
     if (rs232_frame) {
+        cat_from(CAT_IF_RS232);
         cat_rx(&ctx, CAT_IF_RS232, &b, 1);
         if (ctx.parser[CAT_IF_RS232].len == 0)
             rs232_frame = false;
@@ -1599,6 +1680,7 @@ int Pmr171Cat_BtFeed(uint8_t b)
     bt_in++;
     static uint8_t bt_off_n;
     const bool off = cat_off_feed(&bt_off_n, b);
+    cat_from(CAT_IF_BT);
     cat_rx(&ctx, CAT_IF_BT, &b, 1);
     if (off && ctx.parser[CAT_IF_BT].len != 0)   /* cat-unkey-3: a PTT off a cut frame before it swallowed */
         glue_ptt_cmd(false);
@@ -1706,6 +1788,8 @@ void CatDriver_HandleProtocol(void)
 #endif
 #ifdef PMR171_BOARD
     Pmr171Fm_Poll();       /* broadcast FM: the chip's start-up, STC and status polls */
+    broadcast_poll();      /* a CAT seek's reply */
+    Pmr171About_TxPoll();  /* the first transmission's day, for ABOUT */
     Pmr171Compass_Poll();  /* the compass module: the start-up probe, then its set-up */
     Pmr171Lights_Poll();   /* the fan rule; PG12 set up on the first pass */
     Pmr171Nor_Poll();      /* the SPI NOR, read only: the probe, then a chunk nor-read asked for */
@@ -1884,6 +1968,7 @@ static void cat_usb_service(void)
             rx_chunk_ms = rx_at[rx_tail];
             rx_tail = (rx_tail + 1) % PMR171_RX_SIZE;
             rx_out++;
+            cat_from(CAT_IF_USB);
             /* a chunk ends at the fall, and where the bytes' arrival changes */
             if (off || n == sizeof(chunk) || rx_out == fall || (rx_tail != head && rx_at[rx_tail] != rx_chunk_ms)) {
                 cat_rx(&ctx, CAT_IF_USB, chunk, n);

@@ -1,6 +1,12 @@
-# Hamlib pull request: PMR-171 split, levels and tuner (21 Dec 2026, not sent)
+# Hamlib pull request: PMR-171 split, levels, tuner and PTT (sent 30 Dec 2026)
 
-Local branch `pmr171-levels` in `~/Work/hamlib`, from Hamlib master `814b01163`, not pushed anywhere: `6e2775a44` split, `5a6e2db67` levels, `c62b57a99` tuner, `c2b2de2e3` the S-meter scale, `ac831395f` the tuner config, `08f351a5d` the tuner read on OpenPMR firmware, `ed834ba85` a refused PTT, `142a16888` its wait. `tools/hamlib/pmr171-levels.patch` is `git format-patch --stdout master..pmr171-levels`, and `git apply --check` takes it on master. The code is the one in `41e56c577` (the catsim run's) less one doubled separator line.
+Sent: https://github.com/Hamlib/Hamlib/pull/2473, five commits on Hamlib's master of 30 Dec 2026, one file, `rigs/guohetec/pmr171.c`. The code is what `tools/hamlib/pmr171-levels.patch` gives on `814b01163`; the eight commits below were joined into five and their texts rewritten to match.
+
+- Computer: 66 of 66 rows on the CAT harness, `testguohetec` passes, and each commit builds with no warnings in the file.
+- Radio (a PMR-171 on OpenPMR, receive only, 30 Dec): frequency on five bands, six modes, split on and off within one session, the S-meter against the radio's own count on three frequencies, the tuner's state against the radio's own. RFPOWER and the TUNER press were tried on the radio with the 21 Dec build.
+- Not tested: a radio on the stock firmware; RFPOWER_METER, SWR and a refused PTT on a radio that transmits.
+
+What follows is the text prepared on 21 Dec 2026, kept as the record of the eight commits.
 
 ## Pull request text
 
@@ -27,16 +33,3 @@ Still to test on a radio:
 - TUNER: a set with no `tuner` config is refused and sends nothing; with `-C tuner=` set to the state the radio shows, one press when the state asked for differs and none when it matches (the 21 Dec run found the old first set inverted an on tuner).
 - TUNER on OpenPMR firmware: the open sends 0xF0 and finds it; get matches the radio's TUNE state after a press on the radio itself; on stock firmware the open finds nothing and the config rule holds.
 - RAWSTR and STRENGTH against the radio's S-meter bar, on a quiet band and on a known signal (the 21 Dec run read count 18 on 7.130 MHz). The 1-33 scale is from the source of the UHSDR-based firmware; the stock firmware's range is not known.
-
-## For the coordinator (not part of the pull request)
-
-- Push, once the radio run passes (the gh account is `picocryptfan`):
-  `cd ~/Work/hamlib && gh repo fork Hamlib/Hamlib --clone=false --remote=false && git remote add fork https://github.com/picocryptfan/Hamlib.git && git push -u fork pmr171-levels`
-  then `gh pr create --repo Hamlib/Hamlib --base master --head picocryptfan:pmr171-levels` with the text above.
-- Hamlib's rules: `CONTRIBUTING.md` asks for a fork, a working branch, commits that compile without errors (and without warnings if possible), and review; `README.developer` §8.3.1 asks for a summary in each commit message, and §8.4 asks that each commit compile and that changes to `src/` or `include/hamlib` be discussed on the list first (none here: only `rigs/guohetec/pmr171.c` changes). No real name or sign-off is asked for, so the commits carry `trashphyer <trashphyer@pm.me>`. Commit subjects follow the `fix(guohetec):` / `feat(guohetec):` form of recent commits in `rigs/guohetec/`.
-- Three commits, not two: the brief allowed reading "levels and tuner on their own" either way; levels and tuner as separate commits can be squashed before the push if wanted.
-- The catsim 45/45 ran on `41e56c577`, not on these commits; the code differs by one doubled separator comment line. `~/Work/hamlib` is now on `pmr171-levels`, built (`make` rc 0) but not installed: `~/.local/hamlib-openpmr` still holds the `41e56c577` build. Rebuild and install it before the radio run if the run is to cover these commits exactly.
-- Out of date: `docs/reports/hamlib-drv.md` line 46 names the local branch `openpmr-pmr171` and one local commit; the branch is still there, `pmr171-levels` is beside it.
-
-Next: the coordinator's radio run with the patched `rigctl`, then the push above.
-- hamlib-drv-4 (21 Dec 2026): `tools/catsim` now needs `tuner-bit` (#261: `cat_status_t.tuner_on`, `CAT_IDENTIFY`) merged into this branch before it builds. Its new rows `tuner-ours-get`, `-on`, `-same`, `-conf`, `-off` run on the harness as our firmware; the earlier tuner rows run on it restarted as a stock radio (`catsim SECONDS stock`). Not built or run here (the brief).

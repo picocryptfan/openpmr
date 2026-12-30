@@ -405,8 +405,70 @@ static void grant_now(uint32_t b)
     CHECK(opctl_grant_now(&C, b + 40 + OPCTL_REFUSE_MS), "granted again after the hold-off");
 }
 
+/* link-clock-2: the glue's order: a pass reads its now, then takes the bytes the USB interrupt stamped, d ms newer,
+ * then polls with the now it read (Pmr171Oproto_Poll: usb_pass(now), opctl_poll(.., now)) */
+static void glue_pass(uint8_t type, int arg, uint32_t now, uint32_t d)
+{
+    send(type, arg, now + d);
+    poll(now);
+}
+static void stamps(uint32_t b, uint32_t d)
+{
+    start(b);
+    accept(b + 10);
+    uint32_t now = b + 1000;
+    glue_pass(OP_PTT, 1, now, d);           /* the first key-up: not in TX yet */
+    CHECK(txreq && C.ptt && S.ptt_on == 1, "a PTT on %u ms newer than the pass's now keys", (unsigned)d);
+    R.tx = txreq;
+    const int said = S.n_ptt;
+    for (int i = 0; i < 12; i++)
+        glue_pass(OP_PTT, 1, now += OPROTO_PTT_REPEAT_MS, d);
+    CHECK(txreq && C.ptt && S.n_ptt == said && tx_on_count == 1, "the repeats hold it, %u ms newer", (unsigned)d);
+    uint32_t held = 0;                      /* no more repeats: it ends 1000 ms after the last one's stamp, to the ms */
+    for (; txreq && held < 5000; held++)
+        poll(now + d + held);
+    CHECK(held == OPROTO_PTT_TIMEOUT_MS + 1 && !C.ptt && S.ptt_on == 0 && S.ptt_reason == OPP_LAPSED, "a lapse ends it: %u ms", (unsigned)held - 1u);
+
+    start(b);                               /* the TX check's refusal, seen at 500 ms, not before */
+    accept(b + 10);
+    now = b + 1000;
+    glue_pass(OP_PTT, 1, now, d);
+    poll(now + d + OPCTL_TX_WAIT_MS - 1);
+    CHECK(C.ptt, "a key-up waits its 500 ms");
+    poll(now + d + OPCTL_TX_WAIT_MS);
+    CHECK(!C.ptt && !txreq && S.ptt_reason == OPP_TX_CHECK, "and ends there");
+
+    start(b);
+    glue_pass(OP_CONTROL, 1, b + 10, d);
+    CHECK(C.access == OPA_WAITING && C.prompt == OPCTL_PROMPT_ASKED && S.access == OPA_WAITING, "a CONTROL %u ms newer is asked, not refused", (unsigned)d);
+    poll(b + 10 + d + OPCTL_PROMPT_MS - 1);
+    CHECK(C.access == OPA_WAITING, "the prompt stays its 60 s");
+    poll(b + 10 + d + OPCTL_PROMPT_MS);
+    CHECK(C.access == OPA_LISTEN && S.access_reason == OPCTL_AR_REFUSED, "and refuses there");
+
+    start(b);                               /* a CONTROL that came before the operator's key, read after it */
+    send(OP_CONTROL, 1, b + 10);
+    opctl_shown(&C, b + 10);
+    key(OPCTL_KEY_REFUSE, b + 900, false, b + 1000);
+    send(OP_CONTROL, 1, b + 1000 - d);
+    CHECK(C.access == OPA_LISTEN && C.prompt == OPCTL_PROMPT_NONE && S.access_reason == OPCTL_AR_REFUSED, "refused %u ms before: no new prompt", (unsigned)d);
+    start(b);
+    opctl_usb_control(&C, true, OPCTL_USB_ALLOW);
+    send(OP_CONTROL, 1, b + 10);
+    key(OPCTL_KEY_REFUSE, b + 900, false, b + 1000);
+    send(OP_CONTROL, 1, b + 1000 - d);
+    CHECK(C.access == OPA_LISTEN && !opctl_grant_now(&C, b + 1000 - d), "taken back %u ms before: not given again", (unsigned)d);
+    opctl_usb_control(&C, false, OPCTL_USB_ASK);
+}
+
 int main(void)
 {
+    for (uint32_t d = 0; d < 4; d++) {
+        stamps(1000, d);
+        stamps(0xFFFFFFFFu - 1010u, d);     /* the wrap just behind the first key-up */
+        stamps(0xFFFFFFFFu - 999u, d);      /* and between its now and its stamp */
+        stamps(0x7FFFFFFFu - 1000u, d);
+    }
     usb_control(1000);
     usb_control(0xFFFFFFFFu - 100u);
     grant_now(1000);

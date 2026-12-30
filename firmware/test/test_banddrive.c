@@ -66,6 +66,7 @@ static struct
 static struct { uint32_t tune_old, tune_new; } df;
 static uint8_t pmr171_step_now, pmr171_cap_now;   /* pwr-watts: radio_management.c's */
 static __IO bool radioManagement_SwitchTxRx_running;
+static bool pmr171_tune_moves;
 static float32_t pmr171_pf_cap = -1.0f;   /* radio_management.c's (recall-follow-3's cap) */
 static uint32_t tx_hz;
 static float32_t seen_max;   /* the highest factor anything called after the write saw */
