@@ -163,7 +163,7 @@ With the radio on this computer's cable you can transmit there too: Hold to tran
 
 Hold the key with a finger or the left mouse button. Inside Dashboard the keyboard starts no sending: the space bar doesn't transmit, and Enter in a send box or on a key sends nothing. Tap the key instead. In the app's own window they work. <!-- TX -->
 
-**TX lock** has a key at the foot of every page. To turn the lock off, tap it, read the question, and tap again within 3 seconds. A quick double tap counts as one. Turning it on first stops what is being sent. The app's own window has the same key. <!-- TX -->
+**TX lock** has a key at the foot of every page; on a phone's width inside Dashboard it stands beside Hold to transmit. To turn the lock off, tap it, read the question, and tap again within 3 seconds. A quick double tap counts as one. Turning it on first stops what is being sent. The app's own window has the same key. <!-- TX -->
 
 **Update**, with the radio on this computer's cable, writes the radio's firmware from the page. It backs up the radio first, then you tap Write. Leave the radio on until it says it's done: it goes on if you close the page or Dashboard, and carries on by itself when the cable is back. Pick the firmware with "Use another file": this page can't reach GitHub, and this too needs a Dashboard newer than its beta 8. The page refuses a firmware for another model, and it writes nothing while the radio sends or when its supply is too low. The page shows Update only for a radio whose firmware can be updated over the cable.
 
