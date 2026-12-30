@@ -44,12 +44,12 @@ if (shots) fs.mkdirSync(shots, { recursive: true });
 const KNOWN = [];
 
 // [width, height, mobile, touch, text sizes, held]: held as Dashboard holds a page, and last, as the page stays held after it; under 40rem (641 px at 16 px) the phone shell, its sheets and its taller strip.
-// Seventh: our page inside Dashboard (layout-door.js), at the tablet's two sizes, in a small window and in a large one. Eighth: there with the radio on the cable.
+// Seventh: our page inside Dashboard (layout-door.js), at the tablet's two sizes, in a small window and in a large one. Eighth: there with the radio on the cable; a phone's size too, with the page's phone shell (layout-door.js, looks).
 const SIZES = [[1366, 768, false, false, [16, 24]], [1920, 1080, false, false, [16]], [1280, 800, true, true, [16]],
   [820, 1180, true, true, [16]], [1024, 600, true, true, [16]], [390, 844, true, false, [16, 24]],
   [1280, 568, true, true, [16], true],
   [1280, 568, true, true, [16], true, true], [1280, 624, true, true, [16], true, true], [980, 600, true, true, [16], true, true], [1920, 1000, true, true, [16], true, true],
-  [1280, 568, true, true, [16], true, true, true], [1280, 624, true, true, [16], true, true, true], [980, 600, true, true, [16], true, true, true], [1920, 1000, true, true, [16], true, true, true]], THEMES = ['light', 'dark'];
+  [800, 600, true, true, [16], true, true, true], [360, 601, true, true, [16], true, true, true], [1280, 568, true, true, [16], true, true, true], [1280, 624, true, true, [16], true, true, true], [980, 600, true, true, [16], true, true, true], [1920, 1000, true, true, [16], true, true, true]], THEMES = ['light', 'dark'];
 const NOT_UP = 'inside Dashboard: not connected in 15 s';
 const SIZES_RUN = only.length ? SIZES.filter(s => only.includes(layoutJobs.sizeOf(s))) : SIZES;
 
@@ -559,10 +559,10 @@ const SHEET = (n, step) => `(() => {
         await evaluate(`location.hash = '#${view}'`); await wait(250);
         const tag = `${name} 16px ${theme} ${view}` ;
         cases.push(tag);
-        for (const what of (await evaluate(`PmrNav.away('${view}')`)).value ? [DOOR.page(view)] : [DOOR.strip, DOOR.page(view), HELD]) for (const f of (await evaluate(what)).value || ['inside Dashboard: measure failed']) fails.push(tag + ': ' + f);
+        for (const what of w < 641 ? [DOOR.looks, TARGETS] : (await evaluate(`PmrNav.away('${view}')`)).value ? [DOOR.page(view)] : [DOOR.strip, DOOR.page(view), HELD, DOOR.looks]) for (const f of (await evaluate(what)).value || ['inside Dashboard: measure failed']) fails.push(tag + ': ' + f);
         if (shots) await shot(`${prefix}-door-${name}-${theme}-${view.replace('/', '-')}.png`);
       }
-      for (const f of (await evaluate(cable ? DOOR.cable : DOOR.keys)).value || ['inside Dashboard: keys measure failed']) fails.push(name + ' 16px ' + theme + ' keys: ' + f);
+      if (w >= 641) for (const f of (await evaluate(cable ? DOOR.cable : DOOR.keys)).value || ['inside Dashboard: keys measure failed']) fails.push(name + ' 16px ' + theme + ' keys: ' + f);
       if (cable) for (const lw of w === 980 ? [w, 800] : [w]) {   // the TX lock stands in the bar below there
         await send('Emulation.setDeviceMetricsOverride', { width: lw, height: h, deviceScaleFactor: 1, mobile: true }); await wait(200);
         for (const f of (await evaluate(LOCK)).value || ['measure failed']) fails.push(name + ' 16px ' + theme + ' TX lock at ' + lw + ': ' + f);

@@ -102,6 +102,69 @@ exports.page = view => String.raw`(() => {
   return out;
 })()`;
 
+// How a page looks, at every size and a phone's too: all words in sight, each inside its key and none on others, no key on
+// another, nothing squeezed into a column of single words, no row that goes on past the edge without a sign (data-more),
+// no empty band on top; and the TX lock in sight.
+exports.looks = String.raw`(async () => {
+  const out = new Set(), n = Math.round, say = f => out.add('inside Dashboard: ' + f), words = e => [...e.childNodes].filter(t => t.nodeType === 3 && t.textContent.trim());
+  const name = e => (e.id ? '#' + e.id : e.classList[0] ? '.' + e.classList[0] : e.tagName.toLowerCase()) + ' "' + (e.value && e.matches('input') ? e.value : e.textContent.trim()).slice(0, 14) + '"';
+  const app = document.getElementById('app'), LEFT = 'option, .sheet:not(.open), .wf-marks, .ft8-mk, .js8-mk, [aria-hidden=true].wf-in *', cs = new Map(), css = e => cs.get(e) || cs.set(e, getComputedStyle(e)).get(e);
+  const seen = e => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 1 && !e.closest(LEFT);
+  // the part of a box that is in sight; and what cuts it at the side
+  const inSight = (e, r) => {
+    let b = { left: r.left, right: r.right, top: r.top, bottom: r.bottom }, cut = null;
+    for (let q = e; q && q !== document.body; q = q.parentElement) {
+      const c = css(q), x = c.overflowX, y = c.overflowY;
+      if (x === 'visible' && y === 'visible') continue;
+      const o = q.getBoundingClientRect(), side = r.right > o.right + 1.5 || r.left < o.left - 1.5;
+      if (side && !cut && x !== 'visible') cut = [q, /auto|scroll/.test(x) ? 'scrolls' : c.textOverflow === 'ellipsis' ? 'dots' : 'cut'];
+      b = { left: Math.max(b.left, o.left), right: Math.min(b.right, o.right), top: Math.max(b.top, o.top), bottom: Math.min(b.bottom, o.bottom) };
+    }
+    return [b, cut];
+  };
+  const shut = e => { for (let q = e.parentElement; q && q !== app; q = q.parentElement) if (css(q).overflowY !== 'visible' && q.getBoundingClientRect().height < 2) return true; return false; };
+  const T = [], K = [], pw = document.getElementById('sb-power'), was = [pw.textContent, pw.getAttribute('aria-label')];
+  const tm = document.getElementById('tmem'), th = tm.hidden, row = document.createElement('tr');   // the tuner's memory, which this radio has not
+  if (document.body.dataset.view === 'settings/radio') { tm.hidden = false; row.innerHTML = '<td>12</td><td>160 m</td><td class="hz">28.500.000</td><td>Antenna</td><td>127</td><td>127</td><td>1.25</td><td><button>Clear</button></td>'; document.getElementById('tmem-rows').append(row); for (let i = 0; i < 20 && !tm.querySelector('[data-more]'); i++) await new Promise(r => setTimeout(r, 50)); }
+  pw.textContent = 'Step 5'; pw.setAttribute('aria-label', 'Power: Step 5');   // a radio with steps has the longest words
+  for (const e of app.querySelectorAll('button, .button-like')) if (seen(e) && e.scrollWidth > e.clientWidth + 1 && e.clientWidth) say('words wider than their key: ' + name(e));
+  [pw.textContent] = was; if (was[1] === null) pw.removeAttribute('aria-label'); else pw.setAttribute('aria-label', was[1]);
+  for (const e of app.querySelectorAll('*')) {
+    if (e.matches('button, select, summary, input:not([type=hidden], [type=radio], [type=file])') && seen(e)) { const [b] = inSight(e, e.getBoundingClientRect()); if (b.right - b.left > 1 && b.bottom - b.top > 12) K.push([e, b]); }
+    if (e.closest('canvas, svg, script, style') || !words(e).length || !seen(e)) continue;
+    const rg = document.createRange(), R = words(e).flatMap(t => { rg.selectNodeContents(t); return [...rg.getClientRects()]; }).filter(r => r.width > 1);
+    if (!R.length) continue;
+    const all = { left: Math.min(...R.map(r => r.left)), right: Math.max(...R.map(r => r.right)), top: Math.min(...R.map(r => r.top)), bottom: Math.max(...R.map(r => r.bottom)) };
+    const key = e.closest('button, a, summary'), k = key && key.getBoundingClientRect(), [b, cut] = inSight(e, all);
+    if (k && (all.right > k.right + 1 || all.left < k.left - 1)) say('words wider than their key: ' + name(key));
+    if (cut && !shut(e)) {   // scrolled up or down out of sight it counts all the same
+      if (cut[1] === 'cut' || cut[1] === 'dots' && key) say('words cut off: ' + name(e));
+      else if (cut[1] === 'scrolls' && !cut[0].closest('[data-more]')) say('goes on past the edge with no sign of it: ' + name(cut[0].matches('.view, .col') ? e : cut[0]).replace(/ ".*/, ''));
+    }
+    const lines = new Set(R.map(r => n(r.top))).size;
+    if (lines > 2 && all.right - all.left < 72) say('squeezed into ' + n(all.right - all.left) + ' px, ' + lines + ' lines: ' + name(e));
+    for (const r of R) { const [v] = inSight(e, r); if (v.right - v.left > 1 && v.bottom - v.top > 1) T.push([e, v]); }
+  }
+  const on = (p, q, by) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > by && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > by;
+  const top = ([e, r]) => { const h = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return !!h && (h === e || e.contains(h) || h.contains(e)); };   // not under a part that stays while the page scrolls
+  const TT = T.filter(top), KK = K.filter(([e]) => !e.closest('.pn-group'));
+  for (let i = 0; i < TT.length; i++) for (let j = i + 1; j < TT.length; j++) { const [a, p] = TT[i], [b, q] = TT[j]; if (a !== b && on(p, q, 3)) say('words on words: ' + name(a) + ' and ' + name(b)); }
+  const stays = e => { for (let q = e; q && q !== app; q = q.parentElement) if (css(q).position === 'sticky') return true; return false; };
+  for (let i = 0; i < KK.length; i++) for (let j = i + 1; j < KK.length; j++) { const [a, p] = KK[i], [b, q] = KK[j]; if (!a.contains(b) && !b.contains(a) && on(p, q, 2) && !stays(a) && !stays(b)) say('a key on a key: ' + name(a) + ' and ' + name(b)); }
+  const free = e => {   // under a part that stays at the foot: scrolled up, is it out from under it?
+    e.scrollIntoView({ block: 'start' }); const r = e.getBoundingClientRect(), y = Math.min(r.bottom - 4, (r.top + r.bottom) / 2);
+    return [r.left + 4, r.right - 4].every(x => { const h = document.elementFromPoint(x, y); return !h || h === e || e.contains(h) || h.contains(e); });
+  };
+  for (const [e, b] of KK) for (const x of [b.left + 4, b.right - 4]) {
+    const h = document.elementFromPoint(x, (b.top + b.bottom) / 2);
+    if (h && h !== e && !e.contains(h) && !h.contains(e) && !h.closest('.ptt-row, #strip') && !(stays(h) && free(e))) { say('a key with something over it: ' + name(e) + ', under ' + name(h).replace(/ ".*/, '')); break; }
+  }
+  const first = document.getElementById('strip').getBoundingClientRect(); if (first.height && first.top > 1.5) say('an empty band on top, ' + n(first.top) + ' px');
+  if (window.doorWhole) { const k = document.getElementById('tx-lock'), r = k.getBoundingClientRect(); if (k.hidden || !r.width || r.right > innerWidth + 1 || r.bottom > innerHeight + 1 || !top([k, r])) say('the TX lock key is not in sight'); }
+  row.remove(); tm.hidden = th;
+  return [...out];
+})()`;
+
 // On the cable: the menu's pages, the keys that send, the TX lock, channels to change.
 exports.cable = String.raw`(async () => {
   const out = [], $ = id => document.getElementById(id), later = () => new Promise(r => setTimeout(r, 150)), seen = e => e.checkVisibility();
