@@ -32,6 +32,10 @@
   // Inside Dashboard its connector has the radio (link.js, PageTransport): the page connects by itself, and again whenever
   // the radio, the line or the connector was gone. It can't send from there yet.
   const inDash = PageTransport.supported(), LATER = 'This page can’t transmit from here.', TX_LOCK = 16553;
+  // What the person did last: a key of the keyboard (link.js, barred), or a finger or the mouse
+  let byKeys = false;
+  document.addEventListener('keydown', () => { byKeys = true; }, true);
+  document.addEventListener('pointerdown', () => { byKeys = false; }, true);
   const wholeDash = () => inDash && !!(session && session.t.whole);   // on the cable: all but the encryption keys and the update
   if (inDash) document.documentElement.classList.add('in-dash');
   if (!inDash && !native && !SerialTransport.supported()) {
@@ -889,10 +893,6 @@
       ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + O.txCheckText(p.txcheck) + ').' : '.') : 'Not transmitting.';
     }
   }
-  // What the person did last: a key of the keyboard (link.js, barred), or a finger or the mouse
-  let byKeys = false;
-  document.addEventListener('keydown', () => { byKeys = true; }, true);
-  document.addEventListener('pointerdown', () => { byKeys = false; }, true);
   // Esc from any box; Space or Enter on #ptt or the panel's PTT key only ever stops what sends, and never keys
   const pttKeys = PmrTxStop.keys(document, ui.ptt, { stop: oneStop, stopFirst });
   const keyWent = PmrTxStop.lostKey(document);
