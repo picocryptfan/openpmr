@@ -341,6 +341,7 @@
         case T.NOISE_STATE: this.noise = f; this.emit('noise', f); break;
         case T.SCAN_STATE: this.scan = f; this.emit('scan', f); break;   // ctl-scan
         case T.WSPR_STATE: this.wspr = f; this.emit('wspr', f); break;   // wspr-send-3
+        case T.SWEEP: if (f.op === O.SweepOp.STATE) this.sweep = f; this.sweepSeq = fr.seq; this.emit('sweep', f); break;   // sweep-app
         case T.SAT_STATE: this.sat = f; this.emit('sat', f); break;
         case T.TEXT: this.emit('text', f); break;
         case T.AUDIO: this.emit('audio', f); break;

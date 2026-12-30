@@ -97,7 +97,9 @@
         | O.Cap.SETTINGS | O.Cap.SETTAB | O.Cap.KEYS | O.Cap.TEXT_STATE | O.Cap.FT8 | O.Cap.FT8_TX | O.Cap.PACKET | O.Cap.JS8 | O.Cap.NOISE | O.Cap.SAT | O.Cap.SSTV | O.Cap.WEFAX | O.Cap.CRYPT | O.Cap.HOP | O.Cap.GPS | (opts && opts.rxOnly ? 0 : O.Cap.JS8_TX);
       this.keySlots = [null, null, null, null]; // each { net, id }: the net name and the key id only, never a master
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
-      this.caps2 = opts.caps2 !== undefined ? opts.caps2 : this.rxOnly ? 0 : O.Cap2.WSPR;   // HELLO_ACK's second word
+      this.caps2 = opts.caps2 !== undefined ? opts.caps2 : this.rxOnly ? 0 : O.Cap2.WSPR | O.Cap2.SWEEP;   // HELLO_ACK's second word
+      this.demo = true;   // made-up data: the pages mark it so
+      this.sweep = { run: 0, end: 0, flags: 0, id: 0, done: 0, total: 0, lo_hz: 0, hi_hz: 0, watts: 0, text: '' }; this.sweepAt = 0;
       this.wspr = { every: 0, hours: 2, stop: 0, dw: 10, last_dw: 0, last_swr: 0, tone: 0, air_hz: 0, sent: 0 }; this.wsprPlan = null; this.wsprSent = ''; this.wsprAt = 0;
       this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
       this.ft8tx = { run: 0, step: 0, stop: 0, parity: 0, hz: 1500, wd_s: 0, text: '' }; this.txSent = '';
@@ -142,6 +144,7 @@
       this.state.flags &= ~1;
       this.sstv = null;
       this.wsprEnd(11);   // what a client started ends when it leaves
+      this.sweepEnd(2, 'Sweep stopped');
     }
     connect(send) { this.reset(); this.out = send; }
     disconnect() { this.unkey(null); this.reset(); this.out = null; } // the link dropped: unkey at once
@@ -176,6 +179,7 @@
           this.pushCrypt();
           if (this.caps & O.Cap.JS8_TX) this.push(T.JS8_TX, this.js8TxState()); // as the radio does after HELLO
           if (this.caps2 & O.Cap2.WSPR) this.push(T.WSPR_STATE, this.wsprState(now));
+          if (this.caps2 & O.Cap2.SWEEP) this.push(T.SWEEP, this.sweepState());
           return;
         }
         case T.KEY_LIST: case T.KEY_SET: case T.KEY_CLEAR: return this.keyMessage(type, f, seq);
@@ -225,7 +229,7 @@
             this.reply(T.ACCESS, seq, { access: 1, reason: 0 });
             if (this.onAsk) this.onAsk(this.clientName);
           } else {
-            this.unkey(5); this.cwq = ''; this.wsprEnd(11); // control ended: the text queue goes too (§6.4)
+            this.unkey(5); this.cwq = ''; this.wsprEnd(11); this.sweepEnd(2, 'Sweep stopped'); // control ended: the text queue goes too (§6.4)
             this.access = O.Access.LISTEN;
             this.reply(T.ACCESS, seq, { access: 0, reason: 5 });
           }
@@ -280,6 +284,7 @@
         }
         case T.PTT:
           this.wsprEnd(f.on ? 3 : 10);   // PTT ends a beacon, and so does any program's PTT off
+          this.sweepEnd(2, 'Sweep stopped');
           if (!f.on) { this.unkey(null); return this.reply(T.PTT_STATE, seq, { on: 0, reason: 0, txcheck: 0 }); }
           this.lastPtt = now;
           if (this.keyed) return; // a repeat: no answer
@@ -400,6 +405,7 @@
           return this.reply(T.FT8_STATE, seq, this.ft8State(now));
         case T.FT8_STATION: return this.ft8Station(f, seq);
         case T.WSPR_CTL: return this.wsprCtl(f, seq, now);
+        case T.SWEEP: return this.sweepMsg(f, seq, now);
         case T.FT8_SEND: return this.ft8Send(f, seq, now);
         case T.FT8_CLOCK:
           this.ft8.base = f.utc_ms - Math.floor(now); this.ft8.clock = 2; this.ft8.last = null; this.ft8Linked = true;
@@ -462,6 +468,41 @@
       }
       const key = JSON.stringify([tx.run, tx.step, tx.stop, tx.text, Math.ceil(tx.wd_s / 60)]);
       if (key !== this.txSent) { this.txSent = key; this.push(T.FT8_TX, this.txState()); }
+    }
+    // The SWR sweep (SWEEP): 25 made-up points over the band the dial is on, one each 90 ms, the refusals in the radio's words
+    sweepState() { return Object.assign({ op: O.SweepOp.STATE }, this.sweep); }
+    sweepRow(i) {
+      const s = this.sweep, x = (i - 13) / 7;
+      return [s.lo_hz + Math.floor((s.hi_hz - s.lo_hz) * i / (s.total - 1)), Math.round(118 + 90 * x * x)];
+    }
+    sweepEnd(end, text) { if (this.sweep.run === 1) { Object.assign(this.sweep, { run: 2, end, text }); this.push(T.SWEEP, this.sweepState()); } }
+    sweepMsg(f, seq, now) {
+      const s = this.sweep, no = (text, code, detail) => {
+        this.push(T.SWEEP, Object.assign(this.sweepState(), { flags: s.flags | 8, text }));
+        return this.error(code, T.SWEEP, seq, detail);
+      };
+      if (!(this.caps2 & O.Cap2.SWEEP)) return this.error(Err.UNKNOWN_TYPE, T.SWEEP, seq);
+      if (f.op > O.SweepOp.ASK) return this.error(Err.BAD_VALUE, T.SWEEP, seq);
+      if (f.op === O.SweepOp.START && s.run !== 1) {
+        if (this.keyed) return no('The radio is transmitting', Err.BUSY, 1);
+        const b = [[1800000, 2000000], [3500000, 4000000], [7000000, 7300000], [10100000, 10150000], [14000000, 14350000], [18068000, 18168000],
+          [21000000, 21450000], [24890000, 24990000], [28000000, 29700000]].find(x => this.state.rx_hz >= x[0] && this.state.rx_hz <= x[1]);
+        if (!b) return no('No sweep here: tune to a band first', Err.TX_REFUSED, 0);
+        Object.assign(s, { run: 1, end: 0, flags: 1, id: s.id + 1 & 255, done: 0, total: 25, lo_hz: b[0] + 1563, hi_hz: b[1] - 1563, watts: 5, text: '' });
+        this.sweepAt = now;
+      }
+      if (f.op === O.SweepOp.STOP) this.sweepEnd(2, 'Sweep stopped');
+      this.reply(T.SWEEP, seq, this.sweepState());
+      if (f.op === O.SweepOp.ASK && s.done) this.push(T.SWEEP, { op: O.SweepOp.POINTS, id: s.id, first: 0, points: Array.from({ length: s.done }, (_, i) => this.sweepRow(i)) });
+    }
+    sweepTick(now) {
+      const s = this.sweep;
+      if (s.run !== 1) return;
+      while (s.done < s.total && now - this.sweepAt >= 90 * (s.done + 1)) {
+        this.push(T.SWEEP, { op: O.SweepOp.POINTS, id: s.id, first: s.done, points: [this.sweepRow(s.done)] });
+        s.done++;
+      }
+      if (s.done === s.total) this.sweepEnd(1, 'Sweep done');
     }
     // The radio's WSPR beacons (WSPR_CTL, WSPR_STATE): its own slots of 2 minutes, a beacon of 1 min 51 s, the refusals in
     // the radio's own words (pmr171_wspr_glue.c not_now, txrefuse.c). Its meter readings are made up; nothing is on the air.
@@ -732,7 +773,7 @@
     // What the demo's operator does on the radio's screen.
     operatorAccept() { if (this.access !== O.Access.WAITING) return; this.access = O.Access.CONTROL; this.push(T.ACCESS, { access: 2, reason: 1 }); }
     operatorRefuse() { if (this.access !== O.Access.WAITING) return; this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 2 }); }
-    operatorTakeBack() { if (this.access !== O.Access.CONTROL) return; this.unkey(6); this.cwq = ''; this.wsprEnd(11); this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 6 }); }
+    operatorTakeBack() { if (this.access !== O.Access.CONTROL) return; this.unkey(6); this.cwq = ''; this.wsprEnd(11); this.sweepEnd(2, 'Sweep stopped'); this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 6 }); }
 
     wefaxDemo() {   // a made-up 120-line chart at IOC 576, as the radio would stream it
       const W = (typeof window !== 'undefined' && window.PmrWefax) || require('./wefax.js');
@@ -766,6 +807,7 @@
       this.push(T.SSTV_TX, this.sstvTx());
     }
     tick(now) {
+      this.sweepTick(now);
       if (this.scan.state && this.out) {
         if (this.keyed) { Object.assign(this.scan, { state: 0, stop: 2 }); this.push(T.SCAN_STATE, this.scan); }
         else if (now - this.scanAt >= 250) {

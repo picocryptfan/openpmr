@@ -132,7 +132,7 @@
     [16464,53253,2,3,"CW pitch",400,2000,10,1," Hz","",null,"The sidetone's pitch, and how far the CW signal sits from the dial frequency.",0],
     [16399,53253,2,1,"Sidetone level",0,15,1,1,"","off",null,"How loud the sidetone is while you send.",0],
     [16472,53253,3,1,"Paddles reversed",0,1,1,1,"","",["off","on"],"On swaps dit and dah, for a paddle wired the other way.",0],
-    [16473,53253,2,3,"TX to RX delay",0,50,1,10," ms","",null,"How long the radio stays in transmit after the last element you send.",0],
+    [16473,53253,2,3,"TX to RX delay",0,50,1,40," ms","",null,"How long the radio stays in transmit after the last element you send.",0],
     [16788,53253,3,1,"CW decoder",0,1,1,1,"","",["off","on"],"Decodes received CW into text on the main screen, in CW.",0],
     [16688,53253,2,1,"FM squelch",0,20,1,1,"","open",null,"How strong an FM signal must be to be heard; open lets everything through. The FM panel sets it too.",0],
     [4100,53253,1,3,"FM deviation",0,1,1,1,"","",["2.5 kHz","5 kHz"],"Narrow (2.5 kHz) or wide (5 kHz) FM, sent and received.",0],

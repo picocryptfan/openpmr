@@ -76,6 +76,7 @@
     return now === null || now === i.value.text || i.kind !== 2 ? say(v) : null;
   }
   const low = x => String(x === undefined || x === null ? '' : x).trim().toLowerCase();
+  const CW_TAIL = 0x4000 + 89;   // TX to RX delay
   // Rows whose stored values were numbered otherwise in a release, each numbering's words from 0 up (from its settings.c,
   // web/test/fixtures/settings-words.json): Linked view to test.10, Tuning step to test.10, Tune power in test.5 and 6,
   // then to test.12.
@@ -107,6 +108,7 @@
     if (i.kind !== 2) return choices.includes(said) || said === 'off';
     if (GLUE.has(i.item) && !/^\d+$/.test(said)) return false;   // a satellite's name and pass, "set by computer"
     const n = parseFloat(said);
+    if (i.item === CW_TAIL && n === v * 10) return false;   // test.16 and before said 10 ms a step: the setting is the same, the time was longer
     return Number.isNaN(n) ? said === 'off' || said === zero : n !== numberOf(i, v);
   }
   // What a restore's plan leaves out for its words, for the page: rows renumbered since, then an older version's watts, then rows that disagree.
@@ -552,7 +554,7 @@
     const p = panelFor(radio), why = p && p.pressOnly && p.pressOnly[name];
     return why ? keyLabel(name) + ': a short press only from the app; ' + why + '.' : null;
   }
-  // How long the app waits for a HOLD's answer: the radio answers at its long press (1500 ms, firmware/keys/keys.c
+  // How long the app waits for a HOLD's answer: the radio answers at its long press (1000 ms, firmware/keys/keys.c
   // long_ms) or when the key is let go, and lets go itself after 5 s with no release (docs/protocol.md, Keys).
   const HOLD_MS = 6000;
   // Keys with no KEY id that VFO_CTL (cap bit 21) does instead, and what each says on hover

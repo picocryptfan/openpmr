@@ -100,6 +100,7 @@
     TUNER_MEM: 0xA7, TUNER_MEM_CLEAR: 0xAF, TUNER_STATE: 0xA8, NOISE_STATE: 0xA9, SCAN_CTL: 0xD8, SCAN_STATE: 0xD9,   // ctl-scan
     WSPR_CTL: 0xDA, WSPR_STATE: 0xDB,   // wspr-send-3
     IQ: 0xDC,   // fall-hd: the receiver's I/Q, stream 7
+    SWEEP: 0xDD,   // sweep-app: the SWR sweep, both ways
     SAT_LIST: 0xAA, SAT_SET: 0xAB, SAT_CLEAR: 0xAC, SAT_CTL: 0xAD, SAT_STATE: 0xAE,
     SSTV_ROW: 0xB0, SSTV_SEND: 0xB1, SSTV_PUT: 0xB2, SSTV_TX: 0xB3, WEFAX_LINE: 0xB4, WEFAX_STATE: 0xB5,
     FW_UPDATE: 0xB6, FW_UPDATE_STATE: 0xB7,
@@ -124,7 +125,7 @@
   // app-hand: who sets STATE_SET's frequency and mode. A program's side stays over its own band changes; KEY (a tap or a typed
   // frequency) and DIAL act as the radio's own keys and knob, so the radio picks the band's side and keeps the user's pick.
   const By = { PROGRAM: 0, KEY: 1, DIAL: 2 };
-  const Cap2 = { DIAG: 1, TUNE: 1 << 3, STORE: 1 << 4, WATTS: 1 << 5, WSPR: 1 << 6, HELL: 1 << 7, HAND: 1 << 8, IQ: 1 << 9 };   // HELLO_ACK's second word, after the release name: DIAG_GET, DIAG, RESTART; TUNER_CTL; the new store is there, open or not
+  const Cap2 = { DIAG: 1, TUNE: 1 << 3, STORE: 1 << 4, WATTS: 1 << 5, WSPR: 1 << 6, HELL: 1 << 7, HAND: 1 << 8, IQ: 1 << 9, SWEEP: 1 << 10 };   // HELLO_ACK's second word, after the release name: DIAG_GET, DIAG, RESTART; TUNER_CTL; the new store is there, open or not
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const WSPR_TEXT_MAX = 64, FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -723,6 +724,43 @@
     if (type === T.DIAG) out.data = p.slice(2);
     return out;
   }
+  // SWEEP (Cap2.SWEEP) by its first byte, with the radio's length and value checks (as firmware/oproto). A point is [hz, SWR x 100]
+  const Sweep = { STOP: 0, START: 1, ASK: 2, STATE: 3, POINTS: 4 }, SWEEP_HEAD = 18;
+  function sweepDecode(p) {
+    const bad = (e, why) => { throw new OprotoError(e, 'SWEEP: ' + why); };
+    if (!p.length) bad(Err.BAD_LENGTH, '0 bytes');
+    if (p[0] > Sweep.POINTS) bad(Err.BAD_VALUE, p[0]);
+    const v = new DataView(p.buffer, p.byteOffset, p.byteLength), op = p[0];
+    if (op === Sweep.STATE) {
+      if (p.length < SWEEP_HEAD) bad(Err.BAD_LENGTH, p.length + ' bytes');
+      if (p[1] > 2 || p.length > SWEEP_HEAD + 64) bad(Err.BAD_VALUE, 'state');
+      return { op, run: p[1], end: p[2], flags: p[3], id: p[4], done: v.getUint16(5, true), total: v.getUint16(7, true),
+        lo_hz: v.getUint32(9, true), hi_hz: v.getUint32(13, true), watts: p[17], text: Array.from(p.slice(SWEEP_HEAD), c => String.fromCharCode(c)).join('') };
+    }
+    if (op !== Sweep.POINTS) return { op };
+    if (p.length < 10 || p.length > 4 + 32 * 6 || (p.length - 4) % 6) bad(Err.BAD_LENGTH, p.length + ' bytes');
+    const points = [];
+    for (let i = 4; i < p.length; i += 6) points.push([v.getUint32(i, true), v.getUint16(i + 4, true)]);
+    return { op, id: p[1], first: v.getUint16(2, true), points };
+  }
+  function sweepEncode(f) {
+    let p = Uint8Array.of(f.op);
+    if (f.op === Sweep.STATE) {
+      const text = f.text || '';
+      p = new Uint8Array(SWEEP_HEAD + text.length);
+      const v = new DataView(p.buffer);
+      p.set([f.op, f.run, f.end, f.flags, f.id]); v.setUint16(5, f.done, true); v.setUint16(7, f.total, true);
+      v.setUint32(9, f.lo_hz, true); v.setUint32(13, f.hi_hz, true); p[17] = f.watts;
+      for (let i = 0; i < text.length; i++) p[SWEEP_HEAD + i] = text.charCodeAt(i);
+    } else if (f.op === Sweep.POINTS) {
+      p = new Uint8Array(4 + 6 * f.points.length);
+      const v = new DataView(p.buffer);
+      p[0] = f.op; p[1] = f.id; v.setUint16(2, f.first, true);
+      f.points.forEach((x, i) => { v.setUint32(4 + 6 * i, x[0], true); v.setUint16(8 + 6 * i, x[1], true); });
+    }
+    sweepDecode(p);
+    return p;
+  }
   function diagEncode(type, f) {
     const p = type === T.RESTART ? Uint8Array.of(f.how) : concat([Uint8Array.of(f.section, f.arg || 0), Uint8Array.from(f.data || [])]);
     diagDecode(type, p);
@@ -732,6 +770,7 @@
   function encodePayload(type, fields) {
     fields = fields || {};
     if (DIAG_TYPES.has(type)) return diagEncode(type, fields);
+    if (type === T.SWEEP) return sweepEncode(fields);
     if (UPD_TYPES.has(type)) return updEncode(type, fields);
     if (type === T.CHAN || type === T.CHAN_SET) {
       const head = new Uint8Array(2);
@@ -825,6 +864,7 @@
     const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
     if (UPD_TYPES.has(type)) return updDecode(type, p);
     if (DIAG_TYPES.has(type)) return diagDecode(type, p);
+    if (type === T.SWEEP) return sweepDecode(p);
     if (type === T.CHAN || type === T.CHAN_SET) {
       if (p.length < 2) throw new OprotoError(Err.BAD_LENGTH, NAMES[type] + ': no index');
       return Object.assign({ index: dv.getUint16(0, true) }, chanParse(p.subarray(2), type === T.CHAN_SET));
@@ -942,6 +982,7 @@
   function encode(type, seq, fields) { return frame(type, seq, encodePayload(type, fields)); }
   function needsControl(type, fields) {
     if (type === T.SCAN_CTL || type === T.TUNER_CTL || type === T.WSPR_CTL) return !!(fields && fields.action);   // ctl-scan: a stop needs no control
+    if (type === T.SWEEP) return !!fields && fields.op === Sweep.START;   // sweep-app: a stop and an ask need none
     return CONTROL_TYPES.has(type) || (type === T.PTT && !!(fields && fields.on));
   }
 
@@ -1055,7 +1096,7 @@
     return i ? i.item : null;
   }
 
-  const api = { menuRead, menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
+  const api = { SweepOp: Sweep, menuRead, menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
     helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, Cap2, By, MODES, MODE_ROW, RADIO_MODES,
     ACCESS_REASONS, PTT_REASONS, txCheckText, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_OLIVIA, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,

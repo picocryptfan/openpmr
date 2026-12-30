@@ -81,7 +81,7 @@ Type your POTA parks (several at once), WWFF and SOTA references under the Log a
 
 ## SWR sweep
 
-Radio › SWR sweep shows a sweep's SWR or return loss across the band, marks the lowest point and the 2:1 band, and gives the 2:1 and 1.5:1 bandwidths. A point the radio could not read (forward power under 0.25 W) is left as a gap, never filled in. Save a sweep in this browser, tick saved ones to draw them over it and compare antennas, and download any of them as CSV (`frequency_hz,swr,return_loss_db`; an empty cell is a point not read). It opens CSV files with a frequency column that names its unit (Hz, kHz or MHz) and either an SWR column or forward and reflected power columns in watts. Reading a sweep from the radio comes later, with the link message for it: until then the page shows a made-up stand-in sweep, and it sends nothing to the radio. The code is `sweep.js` and `sweep-ui.js`; `test/sweep.test.js` checks the figures against the firmware's own test values (`firmware/test/test_sweepcalc.c`, from #160).
+Radio › SWR sweep shows a sweep's SWR or return loss across the band, marks the lowest point and the 2:1 band, and gives the 2:1 and 1.5:1 bandwidths. A point the radio could not read (forward power under 0.25 W) is left as a gap, never filled in. Save a sweep in this browser, tick saved ones to draw them over it and compare antennas, and download any of them as CSV (`frequency_hz,swr,return_loss_db`; an empty cell is a point not read). It opens CSV files with a frequency column that names its unit (Hz, kHz or MHz) and either an SWR column or forward and reflected power columns in watts. **Sweep this band** starts the radio's own sweep (SWEEP, `Cap2.SWEEP`) and draws its points as they come; the same button stops it. The demo radio's sweep and the stand-in, shown in the demo only, are made up and say so. The code is `sweep.js` and `sweep-ui.js`; `test/sweep.test.js` checks the figures against the firmware's own test values (`firmware/test/test_sweepcalc.c`, from #160).
 
 ## What needs our firmware on the radio
 **Connect radio** works only once the radio runs our firmware with the open protocol on its USB port (the `oproto-usb` job, not merged yet). With the stock firmware the radio shouldn't answer, and after a second the page says so. That case hasn't been tried, and how the stock firmware treats the RTS line hasn't been checked, so keep to the demo until our firmware is on the radio. Bluetooth comes after USB.
@@ -116,7 +116,7 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 - `gps.js`: the GPS summary, the position kept apart.
 - `gps-ui.js`: the GPS section.
 - `sweep.js`: the SWR sweep: SWR and return loss, the lowest point, the 2:1 and 1.5:1 bands (as `firmware/sweepcalc`), saved sweeps, CSV.
-- `sweep-ui.js`: the SWR sweep view.
+- `sweep-ui.js`: the SWR sweep view; `sweep.js`'s `Run` is the radio's own sweep over the link (`test/sweep-run.test.js`).
 - `framed.js`: the page's first script: inside another site's page it takes the browser's ports away, loads nothing more and shows a link to the page by itself.
 - `log.js`: the logbook: QSO records, ADIF 3.1 export and import, duplicates, park and summit references, POTA's files, FT8 and FT4 contacts followed to a QSO, the store in the browser (IndexedDB, or memory with a warning).
 - `spots.js`: spots: the POTA and WWFF feeds in one shape, filters, what a tap tunes to, tune links, the POTA self-spot request, marker placement.

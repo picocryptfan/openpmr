@@ -2046,10 +2046,11 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
 <div class="view" data-view="radio/sweep" hidden>
 <section id="sweep" aria-label="SWR sweep">
   <h2>SWR sweep</h2>
-  <p class="hint">SWR and return loss across a band, to tune an antenna or compare two. Reading a sweep from the radio comes later, once the radio can send one to this app. For now, open a sweep saved as CSV, or show the stand-in sweep, which is made up. This page sends nothing to the radio.</p>
+  <p class="hint">SWR and return loss across a band, to tune an antenna or compare two. Sweep this band transmits for a few seconds.</p>
   <div class="row">
+    <button id="sweep-go" type="button" disabled>Sweep this band</button> <span id="sweep-how" class="hint"></span>
     <label class="button-like">Open a CSV file <input id="sweep-file" type="file" accept=".csv,text/csv"></label>
-    <button id="sweep-demo" type="button">Show the stand-in sweep</button>
+    <button id="sweep-demo" type="button" hidden>Show the stand-in sweep</button>
     <label>Show <select id="sweep-kind"><option value="swr">SWR</option><option value="rl">Return loss</option></select></label>
   </div>
   <canvas id="sweep-plot" width="720" height="320" aria-label="The sweep's curve; the shaded part is the 2:1 band, the dot the lowest point, the dotted lines SWR 1.5 and 2.0"></canvas>
