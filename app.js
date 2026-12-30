@@ -67,7 +67,7 @@
   let preWas = null;  // preamp-row: the preamp last shown; an older radio has no such row, so its list stays hidden
   const rxHold = {}, rxLater = {};   // fix-78: the control being dragged, and the push that came meanwhile
   function rxShow(f) {
-    const s0 = S.rxShown(f), s = S.rxHeld(rxHold, s0), e = s && rxEl[s.key];
+    const s0 = S.rxShown(f, state && state.mode), s = S.rxHeld(rxHold, s0), e = s && rxEl[s.key];
     if (s0 && !s) rxLater[s0.key] = f;
     if (!e || !e.input) return;
     e.input.min = s.min; e.input.max = s.max; e.input.value = s.value;
@@ -82,8 +82,10 @@
   }
   function rxRead(key) {
     if (!session || !session.has(O.Cap.SETTINGS)) return;
-    const c = S.rxCtl(key);
-    session.request(O.T.SET_GET, { item: c.item }, [O.T.SETTING]).then(rxShow).catch(() => {});
+    const c = S.rxCtl(key, state && state.mode);
+    session.request(O.T.SET_GET, { item: c.item }, [O.T.SETTING]).then(rxShow).catch(() => {
+      if (key === 'sql') rxEl.sql.out.textContent = '-';   // an older radio has none outside FM
+    });
   }
   for (const c of S.RX_ALL) if (rxEl[c.key].input) {
     rxEl[c.key].input.oninput = () => { rxHold[c.key] = true; };
@@ -97,7 +99,7 @@
   for (const c of S.RX_ALL) if (rxEl[c.key].input) rxEl[c.key].input.onchange = e => {
     rxHold[c.key] = false; rxLater[c.key] = null;
     if (!control()) { rxRead(c.key); return; }
-    const p = S.rxSet(c.key, +e.target.value);
+    const p = S.rxSet(c.key, +e.target.value, state && state.mode);
     session.request(p.type, p.fields, [O.T.SETTING]).then(rxShow).catch(err => { say(c.name + ': ' + (err.message || err)); rxRead(c.key); });
   };
   // freedv-out: a radio without FreeDV isn't offered it
@@ -105,6 +107,7 @@
   function readRow() {   // the row again whenever STATE's mode moves: the radio may not push it
     if (!session) return;   // a blur as the link drops can land here with no session
     if (rxFor !== session) { rxFor = session; preWas = null; document.getElementById('rx-pre-lab').hidden = true; for (const c of S.RX_ALL) rxRead(c.key); { const at = session; S.goneRead(at, gone => { if (at === session) goneShow(gone); }); } }
+    else if (S.sqlMoved(rowAt, state.mode)) rxRead('sql');
     rowAt = state.mode;
     if (!session.has(O.Cap.SETTINGS)) { modeRow = null; return; }
     session.request(O.T.SET_GET, { item: O.MODE_ROW }, [O.T.SETTING]).then(rowSaid).catch(() => rowSaid(null));
@@ -1079,9 +1082,10 @@
     save('channels-chirp.csv', r.text, 'text/csv'); chErrors(r.lost);
     chSay(r.lost.length ? 'Exported for CHIRP. Its CSV can’t hold everything: what was left out is listed below.' : 'Exported for CHIRP.');
   });
-  ch.backup.addEventListener('click', () => {
-    save('channels-backup.json', window.pmrViews ? window.pmrViews.withSettings(C.backup(chStored, chRadio)) : C.backup(chStored, chRadio), 'application/json'); // settings beside the channels, once read
-    chSay('Saved a backup of the channels the radio holds' + (C.changed(chStored, chWork).length ? '; edits not yet written are not in it.' : '.'));
+  ch.backup.addEventListener('click', async () => {
+    const file = C.backup(chStored, chRadio), w = window.pmrViews ? await window.pmrViews.withSettings(file) : { file, note: '' };
+    save('channels-backup.json', w.file, 'application/json'); // settings beside the channels, once read
+    chSay('Saved a backup of the channels the radio holds' + (C.changed(chStored, chWork).length ? '; edits not yet written are not in it.' : '.') + w.note);
   });
   // for the repeater list import and the world's lists (repeaters-ui.js, world-ui.js): the table, the radio's limits, the confirm step and the write
   window.pmrChannels = { work: () => chWork, info: () => chInfo, pending: () => C.changed(chStored, chWork).length, showPlan, write: chWrite, say: chSay, errors: chErrors };

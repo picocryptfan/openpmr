@@ -138,21 +138,24 @@
   }
 
   // ctl-rx: Volume, RF gain and Squelch in the Receive view, the settings rows tied to the radio's Audio and RF and IF
-  // panels (firmware/settings/settings.c: Volume and RF gain keyless, 0x1000 + n; Squelch the FM squelch row, 0x4000 + 304).
+  // panels (firmware/settings/settings.c: Volume and RF gain keyless, 0x1000 + n; Squelch, 0x4000 + 304, FM's; in every other mode 0x4000 + 534).
   // Ranges and steps are the radio's; its SETTING answer (min and max with flag bit 0) is what the control shows.
   const RX_CTL = [
     { key: 'vol', item: 0x1000 + 58, name: 'Volume', min: 0, max: 30, step: 1 },
     { key: 'rfg', item: 0x1000 + 59, name: 'RF gain', min: 0, max: 100, step: 2 },
-    { key: 'sql', item: 0x4000 + 304, name: 'Squelch', min: 0, max: 20, step: 1 },
+    { key: 'sql', item: 0x4000 + 304, notFm: 0x4000 + 534, name: 'Squelch', min: 0, max: 20, step: 1 },
   ];
   // preamp-row: Preamp A or B, the same way (keyless, 0x1000 + 62), a list and not a slider.
   const RX_ALL = RX_CTL.concat({ key: 'pre', item: 0x1000 + 62, name: 'Preamp', min: 0, max: 1, step: 1 });
-  const rxCtl = key => RX_ALL.find(c => c.key === key) || null;
+  // mode: STATE's, none before the first one. Squelch is the row of the mode the radio is in, as on the radio's own panel.
+  const FM = 5, inMode = (c, mode) => (c && c.notFm && mode !== undefined && mode !== null && mode !== FM ? Object.assign({}, c, { item: c.notFm }) : c);
+  const rxCtl = (key, mode) => inMode(RX_ALL.find(c => c.key === key) || null, mode);
+  const sqlMoved = (was, mode) => (was === FM) !== (mode === FM);   // another squelch: read it
   // A control's change: the SET_VALUE the page sends.
-  const rxSet = (key, value) => { const c = rxCtl(key); return c ? { type: O.T.SET_VALUE, fields: { item: c.item, value: Math.round(value) } } : null; };
+  const rxSet = (key, value, mode) => { const c = rxCtl(key, mode); return c ? { type: O.T.SET_VALUE, fields: { item: c.item, value: Math.round(value) } } : null; };
   // A SETTING (answer or push) -> what its control shows, or null when it is none of them.
-  function rxShown(f) {
-    const c = f ? RX_ALL.find(x => x.item === f.item) : null;
+  function rxShown(f, mode) {
+    const c = f ? RX_ALL.find(x => inMode(x, mode).item === f.item) : null;
     if (!c || !Number.isInteger(f.value)) return null;
     const ranged = (f.flags & 1) && Number.isInteger(f.min) && Number.isInteger(f.max) && f.max > f.min;
     return { key: c.key, value: f.value, min: ranged ? f.min : c.min, max: ranged ? f.max : c.max,
@@ -165,7 +168,7 @@
   // fix-78: a control the user is dragging keeps its place; a value the radio pushes meanwhile waits for the release.
   const rxHeld = (held, s) => (s && held && held[s.key] ? null : s);
 
-  const api = { RX_CTL, RX_ALL, rxCtl, rxSet, rxShown, rxAgain, rxHeld, OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, SHEETS, GONE_ROW, isGone, goneRead, choices, pick, shown, sidebands, sideFor, sideMode, keep, modeWhy, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
+  const api = { RX_CTL, RX_ALL, rxCtl, sqlMoved, rxSet, rxShown, rxAgain, rxHeld, OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, SHEETS, GONE_ROW, isGone, goneRead, choices, pick, shown, sidebands, sideFor, sideMode, keep, modeWhy, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
   if (typeof document !== 'undefined' && root.document === document) api.wired = wire(document);
   root.PmrStrip = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

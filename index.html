@@ -984,6 +984,7 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   :root[data-held] body:is([data-view="operate/receive"], [data-view="operate/panel"]):has(.view :is(textarea, input:not([type=checkbox], [type=radio], [type=range])):focus) main#app.shell { grid-template-rows: 0 auto 0 minmax(0, 1fr) 4.3125rem; }   /* the page takes the scope's room while you type */
   :root[data-held] body:has(.view :is(textarea, input:not([type=checkbox], [type=radio], [type=range])):focus) #app .scope-col { visibility: hidden; }
   :root[data-held] #js8 .m-send { order: -1; padding-top: 0; border-bottom: 1px solid var(--edge); }
+  :root[data-held] body[data-view^="settings/"] #app .col { border-top: 7px solid transparent; }   /* a row half scrolled away stays 8 px clear of Hold to transmit */
   :root[data-held] #app .col:has(:is(textarea, input):not([type=checkbox], [type=radio], [type=range]):focus) > .view:not(:has(> #ft8, > #js8)) { padding-bottom: 60vh; }   /* those two have their fields in the upper half already */
   :root[data-held] body:is([data-view="operate/cw"], [data-view="digital/keyboard"], [data-view="digital/pictures"]) #app .col:has(:is(textarea, input):not([type=checkbox], [type=radio], [type=range]):focus) > .view:not([hidden]) { flex: 0 0 calc(100% + 60vh); }   /* room to scroll under the page, not out of it */
 }
@@ -1164,9 +1165,11 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
     <h3>Noise reduction</h3>
     <label><input type="checkbox" id="dsp-nr"> NR</label>
     <label>NR type <select id="dsp-type"><option value="0">spectral</option><option value="1">LMS</option></select></label>
+    <label>NR strength <input type="number" id="dsp-strength" min="1" max="200"></label>
     <label>LMS gain <input type="number" id="dsp-gain" min="1" max="1000"></label>
     <h3>Noise blanker</h3>
     <label><input type="checkbox" id="dsp-nb"> NB</label>
+    <label>NB level <input type="number" id="dsp-level" min="0" max="15"></label>
     <label>NB time <input type="number" id="dsp-tc" min="0" max="1000" step="10"> ms</label>
     <h3>Notch</h3>
     <label><input type="checkbox" id="dsp-auto"> Auto notch</label>

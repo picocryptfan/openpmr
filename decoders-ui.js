@@ -1,6 +1,6 @@
-/* The NavTex, DSC and Hell view: the DECODER setting (found by label, through SET_GET and SET_VALUE) and the DECODE
+/* The NavTex, DSC and Hell view: the decoder the radio runs (decoders.js: its Mode row, or an older radio's DECODER) and the DECODE
  * records, newest at the top: NavTex messages with their header and characters lost, DSC calls by field, Hell as a
- * line of its columns. Shown when the radio has the settings cap and the DECODER item. Receive only. */
+ * line of its columns. Shown when the radio has the settings cap and one of the two. Receive only. */
 (function () {
   const O = window.Oproto, D = window.OprotoDecoders;
   const $ = id => document.getElementById(id);
@@ -96,7 +96,12 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
   function enable() { $('dec-mode').disabled = !(session && session.connected && value && control()); }
-  function showValue(s) { value = s; $('dec-mode').value = String(s.value); enable(); hellAsk(); }
+  function showValue(s) {
+    value = s;
+    const by = !!(session && session.decoderByMode), opt = n => ($('dec-mode').options || [])[n];
+    if (opt(3)) { opt(0).disabled = by; opt(2).textContent = by ? 'DSC' : 'DSC HF'; opt(3).hidden = opt(3).disabled = by; }   // the mode picks it: no off, one DSC
+    $('dec-mode').value = String(s.value); enable(); hellAsk();
+  }
 
   function hell(rec) {
     const c = document.createElement('canvas'), n = rec.cols.length, rows = O.DEC_HELL_ROWS;
@@ -182,13 +187,13 @@
         .on('textstate', f => { if (tx.state(f)) kbdShow(); if (tx.lost) { kbdSay('Not sent: the radio dropped "' + tx.lost + '".'); tx.lost = ''; } })
         .on('textstate', f => { if (hx.state(f)) hellShow(); if (hx.lost) { hellSay('Not sent: the radio dropped "' + hx.lost + '".'); hx.lost = ''; } })
         .on('state', st => { if (st.mode !== lastMode) { lastMode = st.mode; kbdAsk(); hellAsk(); } })
-        .on('setting', f => { if (f.item === s.decoderItem) showValue(f); });
+        .on('setting', f => { if (f.item === s.decoderItem) showValue(D.decoderOf(s, f)); });
       if (window.OprotoFt8) window.OprotoFt8.readStation(s).then(st => {   // the radio's grid; the page's field when that fails
         if (st && st.grid && session === s) { $('dec-grid').value = st.grid; drawStations(); }
       });
       if (!s.has(O.Cap.SETTINGS)) return;
-      try { showValue(await D.getDecoder(s)); $('dec').hidden = false; draw(); drawStations(); say('The decoder needs control to change; the list needs none.'); }
-      catch (e) { /* no DECODER on this radio */ }
+      try { showValue(await D.getDecoder(s)); $('dec').hidden = false; draw(); drawStations(); say(s.decoderByMode ? 'The mode picks the decoder: another mode turns it off. The list needs no control.' : 'The decoder needs control to change; the list needs none.'); }
+      catch (e) { /* neither on this radio */ }
     },
     closed() { if (views.closed) views.closed(); session = null; enable(); tx.reset(); kbdShow(); hx.reset(); hellShow(); say('Not connected. The list stays until you clear it.'); },
   });

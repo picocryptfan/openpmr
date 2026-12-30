@@ -35,17 +35,19 @@
     return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
   }
 
-  // The demo's made-up menu: [id, parent, kind, flags, label, value, min or list, max, unit]. Kinds as docs/protocol.md:
-  // 0 group, 1 list, 2 number, 3 on/off, 4 info, 5 action. Flags: 1 shown now, 2 TX-related, 4 needs a restart.
-  const ON = 1, TXR = 3, RS = 5;
-  // First the settings table as the radio lists it (settings-link): every group and row of firmware/settings/settings.c,
-  // from web/settings-table.js (made by tools/settings-table.js, app-settings-rows), with the demo's own values below;
-  // then UHSDR's tree under "UHSDR menu", as an older radio sent it after its table's groups (apps-fix-2).
+  // The demo's settings. Kinds as docs/protocol.md: 0 group, 1 list, 2 number, 3 on/off, 4 info, 5 action. Flags: 1 shown now.
+  const ON = 1;
+  // The settings table as the radio lists it (settings-link): every group and row of firmware/settings/settings.c,
+  // from web/settings-table.js (made by tools/settings-table.js, app-settings-rows), with the demo's own values below.
+  // Nothing else: no row here has words of its own (app-noise). A test of an older radio brings UHSDR's tree (opts.tree), under "UHSDR menu".
   const U = 0xD00E, R = k => 0x4000 + k;
   const TABLE = root.OprotoSettingsTable || require('./settings-table.js');
   // The demo's values for some table rows; any other row starts at 0 inside its range, a text row empty.
   const DEMO_VALUES = new Map([[R(497), 5], [R(309), 5], [R(426), 3], [O.MODE_ROW, 7], [R(4), 3], [R(525), 'X1DEMO FN00'],
-    [R(513), 9690], [R(514), 8], [R(686), 'CQ CQ DE {CALL} {CALL} K'], ...[0, 1, 2, 3].map(n => [R(678 + n), 1])]);
+    [R(513), 9690], [R(514), 8], [R(356), 800], [R(648), 80], [R(161), 160], [R(564), 50], [R(13), 20], [R(633), 5], [R(686), 'CQ CQ DE {CALL} {CALL} K'], ...[0, 1, 2, 3].map(n => [R(678 + n), 1])]);
+  const ROW = Object.fromEntries(Object.entries(O.ROWS).map(([k, r]) => [k, r[0]]));   // the DSP rows and the mode, by name
+  const CW_SPEED = R(13), CRYPT = R(619), KEY_SLOT = R(620), HOP = R(624), HOP_RATE = R(633);
+  const DSP_SET = [ROW.dsp_mode, ROW.nb, ROW.notch_hz], NOISY = DSP_SET.concat(ROW.nr_type, ROW.notch_width);
   const tableMenu = () => TABLE.groups.map(([item, label]) => ({ item, parent: 0, kind: 0, flags: ON, label, help: '', value: 0, list: null, info: null, min: 0, max: 0, unit: '' }))
     .concat(TABLE.rows.map(([item, parent, kind, flags, label, lo, hi, step, mul, unit, zero, choices, help, rev]) => {
       const v = DEMO_VALUES.has(item) ? DEMO_VALUES.get(item) : kind === 6 ? '' : Math.max(lo, Math.min(hi, 0));
@@ -57,29 +59,6 @@
   // each row's STATE mode (the digital modes on DIG-U, APRS on FM), and each STATE mode's row (DIG-L and DIG-U are DIGI)
   const DEMO_ROW_STATE = [0, 1, 2, 4, 5, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 5, 7, 7];
   const DEMO_STATE_ROW = [0, 1, 2, 2, 3, 4, 11, 11];
-  const DEMO_MENU = [
-    [U, 0, 0, ON, 'UHSDR menu'],
-    [1, U, 0, ON, 'Receive'], [2, U, 0, ON, 'Transmit'], [3, U, 0, ON, 'CW'], [4, U, 0, ON, 'Display'], [5, U, 0, ON, 'System'],
-    [10, 1, 1, ON, 'AGC', 2, ['off', 'slow', 'medium', 'fast']], [11, 1, 2, ON, 'RF gain', 50, 0, 100, '%'],
-    [12, 1, 3, ON, 'Noise blanker', 0], [13, 1, 2, ON, 'Noise reduction level', 5, 0, 15],
-    [14, 1, 1, ON, 'FM squelch', 2, ['open', '1', '2', '3', '4', '5']], [15, 1, 3, 0, 'AM sync detector', 0],
-    [16, 1, 2, ON, 'RX IQ balance', 0, -50, 50], [272, 1, 1, ON, 'DECODER', 0, ['off', 'NavTex', 'DSC HF', 'DSC VHF', 'Hell', 'APRS', 'SSTV', 'WeFax']],
-    [20, 2, 2, TXR, 'TX audio gain', -12, -20, 10, ' dB'], [21, 2, 2, TXR, 'Mic gain', 15, 0, 31],
-    [22, 2, 3, TXR, 'TX lock', 0], [23, 2, 3, TXR, 'Region lock', 0], [24, 2, 2, TXR, 'Tune power', 20, 5, 100, '%'],
-    [25, 2, 1, TXR, 'VOX', 0, ['off', 'low', 'high']],
-    [30, 3, 2, ON, 'Keyer speed', 20, 5, 50, ' WPM'], [31, 3, 1, ON, 'Keyer mode', 1, ['iambic A', 'iambic B', 'straight key']],
-    [32, 3, 2, ON, 'Sidetone pitch', 700, 300, 1000, ' Hz'], [33, 3, 2, ON, 'Sidetone volume', 8, 0, 20],
-    [34, 3, 3, TXR, 'Break-in', 1],
-    [40, 4, 2, ON, 'Backlight', 7, 1, 10], [41, 4, 1, ON, 'Waterfall colours', 0, ['blue', 'grey', 'heat']],
-    [42, 4, 3, ON, 'S-meter in dBm', 1], [43, 4, 2, ON, 'Spectrum speed', 10, 1, 30, ' a second'],
-    [50, 5, 4, ON, 'Firmware', 'demo 1.1'], [51, 5, 1, RS, 'USB mode', 0, ['serial and audio', 'serial only']],
-    [52, 5, 5, ON, 'Save settings now'], [53, 5, 2, RS, 'Bluetooth name number', 1, 0, 99], [54, 5, 4, ON, 'Battery', '12.1 V'],
-    [7, U, 0, ON, 'Crypt and hop'], [140, 7, 3, ON, 'Crypt', 0], [141, 7, 2, ON, 'Crypt key', 1, 1, 4], [142, 7, 3, ON, 'Hop', 0],
-    [143, 7, 1, ON, 'Hop rate', 5, ['1', '2', '4', '5', '8', '10', '20', '25', '40', '50']],
-    [6, U, 0, ON, 'DSP'], [120, 6, 1, ON, 'DSP Mode', 0, ['OFF', 'NR', 'NOTCH', 'NR+NOTCH', 'MAN NOTCH', 'TONE']], [121, 6, 3, ON, 'DSP NB', 0],
-    [122, 6, 1, ON, 'DSP NR Type', 0, ['SPECTRAL', 'LMS']], [123, 6, 2, ON, 'DSP Notch Freq', 800, 200, 5000, ' Hz'],
-    [124, 6, 2, ON, 'DSP Notch Width', 80, 10, 600, ' Hz'], [125, 6, 2, ON, 'DSP LMS Gain', 50, 1, 1000], [126, 6, 2, ON, 'DSP NB Time', 0, 0, 1000, ' ms'],
-  ];
   const DEMO_KEYS = new Set(Object.values(O.KEYS));
 
   class DemoRadio {
@@ -103,7 +82,7 @@
       this.wspr = { every: 0, hours: 2, stop: 0, dw: 10, last_dw: 0, last_swr: 0, tone: 0, air_hz: 0, sent: 0 }; this.wsprPlan = null; this.wsprSent = ''; this.wsprAt = 0;
       this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
       this.ft8tx = { run: 0, step: 0, stop: 0, parity: 0, hz: 1500, wd_s: 0, text: '' }; this.txSent = '';
-      this.menu = tableMenu().concat(DEMO_MENU.map(([item, parent, kind, flags, label, value, a, b, unit, help]) => ({ item, parent, kind, flags, label, help: help || '',
+      this.menu = tableMenu().concat((opts.tree || []).map(([item, parent, kind, flags, label, value, a, b, unit, help]) => ({ item, parent, kind, flags, label, help: help || '',
         value: value === undefined ? 0 : value, list: Array.isArray(a) ? a : null, info: typeof value === 'string' ? value : null,
         min: Array.isArray(a) ? 0 : kind === 3 ? 0 : a || 0, max: Array.isArray(a) ? a.length - 1 : kind === 3 ? 1 : b || 0, unit: unit || '' })));
       this.keysDone = []; this.tsAt = 0;
@@ -372,6 +351,10 @@
           const m = this.menu.find(x => x.item === f.item);
           if (!m || m.kind === 0 || (type !== T.SET_GET && m.kind === 4)) return this.error(Err.BAD_VALUE, type, seq);
           if (type !== T.SET_GET && (m.flags & 2) && (this.keyed || this.cwSending())) return this.error(Err.BUSY, type, seq);
+          if (type !== T.SET_GET && DSP_SET.includes(m.item)) {   // as the radio: refused while transmitting, no DSP mode in FM
+            if (this.keyed) return this.error(Err.BUSY, type, seq);
+            if (m.item === ROW.dsp_mode && O.MODES[this.state.mode] === 'FM') return this.error(Err.BAD_VALUE, type, seq);
+          }
           if (type === T.SET_VALUE) {
             const table = m.parent > 0xD000 && m.parent < U, v = table ? Math.max(m.min, Math.min(m.max, f.value)) : f.value; // a table row clamps, as the radio
             if (!(m.kind >= 1 && m.kind <= 3) || v < m.min || v > m.max) return this.error(Err.BAD_VALUE, type, seq);
@@ -381,15 +364,16 @@
             const row = n => this.menu.find(x => x.item === 0x1000 + n);
             if (row(62).value === 1) row(59).value = Math.min(48, row(59).value);
           }
-          if (m.item === 30) this.cwWpm = m.value;
+          if (m.item === CW_SPEED) this.cwWpm = m.value;
+          if (m.item === ROW.nb && m.value && type !== T.SET_GET) { const l = this.menu.find(x => x.item === ROW.nb_level); if (!l.value) this.operatorSet(l.item, 6); }   // on at level 0 goes to 6, and the radio pushes it
           if (m.item === O.MODE_ROW && type !== T.SET_GET && DEMO_ROW_STATE[m.value] !== undefined) {   // app-strip: STATE follows the row
             const want = DEMO_ROW_STATE[m.value], s = this.state;
             if (!(want === 7 && s.mode === 6) && s.mode !== want) { s.mode = want; this.push(T.STATE, s); }
           }
-          if (m.item >= 140 && m.item <= 143 && type !== T.SET_GET) this.pushCrypt();
+          if ([CRYPT, KEY_SLOT, HOP, HOP_RATE].includes(m.item) && type !== T.SET_GET) this.pushCrypt();
           this.reply(T.SETTING, seq, this.setting(m, 0));
-          if (m.item >= 120 && m.item <= 124 && type !== T.SET_GET) this.push(T.NOISE_STATE, this.noiseState());
-          if (m.item === 272 && type !== T.SET_GET && m.value === 7) this.wefaxDemo();   // decoder WeFax: a made-up chart   // as the radio: a change pushes it
+          if (NOISY.includes(m.item) && type !== T.SET_GET) this.push(T.NOISE_STATE, this.noiseState());
+          if (m.item === O.MODE_ROW && type !== T.SET_GET && this.decoder() === 7) this.wefaxDemo();   // decoder WeFax: a made-up chart   // as the radio: a change pushes it
           return;
         }
         case T.KEY: {
@@ -548,9 +532,14 @@
       if (key === this.wsprSent && !(s.run && now - this.wsprAt >= 10000)) return;
       this.wsprSent = key; this.wsprAt = now; this.push(T.WSPR_STATE, s);
     }
-    // DECODER (menu number 272 here, found by label) on: a made-up NavTex message, DSC call, Hell columns or APRS packet every 20 s.
+    // The decoder the mode picks (decoders.js): 0 none, 1 NavTex, 2 and 3 DSC below and from 30 MHz, 4 Hell, 5 APRS, 6 SSTV, 7 WeFax
+    decoder() {
+      const D = globalThis.OprotoDecoders || require('./decoders.js'), n = D.MODE_DECODER[(this.menu.find(x => x.item === O.MODE_ROW) || {}).value] || 0;
+      return n === 2 && this.state.rx_hz >= 30e6 ? 3 : n;
+    }
+    // That decoder on: a made-up NavTex message, DSC call, Hell columns or APRS packet every 20 s.
     decTick(now) {
-      const m = this.menu.find(x => x.item === 272);
+      const m = { value: this.decoder() };
       if (!m.value || !this.hello || !this.out) { this.decAt = now + 3000; return; }
       if (now < this.decAt) return;
       this.decAt = now + 20000; this.decN = (this.decN + 1) % 100;
@@ -707,7 +696,7 @@
     }
     tune(hz) { this.state.rx_hz += hz; this.state.tx_hz += hz; this.stateChanged(); }
     stateChanged() { if (this.streams[O.Stream.STATE] && this.streams[O.Stream.STATE].rate) this.push(T.STATE, this.state); }
-    // A made-up NOISE_STATE from the DSP items 120-124; the pulse count climbs while the NB is on.
+    // A made-up NOISE_STATE from the DSP rows; the pulse count climbs while the NB is on.
     // GPS: a made-up fix on a fixed spot in the open Atlantic; the time follows the clock and the satellite count wanders 7 to 10.
     gpsFix(ms) {
       const d = new Date(ms), lat = 30.5, lon = -40.6;
@@ -745,17 +734,17 @@
       Keys.keyId(master).then(id => { master.fill(0); this.keySlots[slot] = { net: name, id }; send(); this.pushCrypt(); },
         () => { master.fill(0); this.error(Err.NOT_STORED, type, seq); });
     }
-    // CRYPT_STATE and HOP_STATE from what the Settings rows say (Crypt, Crypt key, Hop, Hop rate); pushed when they change.
+    // CRYPT_STATE and HOP_STATE from what the Settings rows say (Crypt, Key slot, Hop, Hop rate); pushed when they change.
     pushCrypt() {
-      const val = i => this.menu.find(x => x.item === i).value, k = this.keySlots[val(141) - 1];
-      this.push(T.CRYPT_STATE, { on: val(140), slot: val(141) - 1, id: k ? k.id : 0, last: 0, last_id: 0, last_own: 0, bad_tags: 0, replays: 0 });
-      const rate = +this.menu.find(x => x.item === 143).list[val(143)];
-      this.push(T.HOP_STATE, { on: val(142), rate, n: 20, time: 2, synced: 1, slot: Math.max(0, Math.floor((Date.now() - Date.UTC(2026, 0, 1)) * rate / 1000)), refused: 0 });
+      const val = i => this.menu.find(x => x.item === i).value, k = this.keySlots[val(KEY_SLOT) - 1];
+      this.push(T.CRYPT_STATE, { on: val(CRYPT), slot: val(KEY_SLOT) - 1, id: k ? k.id : 0, last: 0, last_id: 0, last_own: 0, bad_tags: 0, replays: 0 });
+      const rate = val(HOP_RATE);
+      this.push(T.HOP_STATE, { on: val(HOP), rate, n: 20, time: 2, synced: 1, slot: Math.max(0, Math.floor((Date.now() - Date.UTC(2026, 0, 1)) * rate / 1000)), refused: 0 });
     }
     noiseState() {
       const v = id => this.menu.find(x => x.item === id).value;
-      this.nbPulses = (this.nbPulses || 1200) + (v(121) ? 37 : 0);
-      return { flags: [0, 1, 4, 5, 8, 16][v(120)] | (v(121) ? 2 : 0), nr_type: v(122), nb_pulses: this.nbPulses, notch_hz: v(123), notch_bw_hz: v(124) };
+      this.nbPulses = (this.nbPulses || 1200) + (v(ROW.nb) ? 37 : 0);
+      return { flags: [0, 1, 4, 5, 8, 16][v(ROW.dsp_mode)] | (v(ROW.nb) ? 2 : 0), nr_type: v(ROW.nr_type), nb_pulses: this.nbPulses, notch_hz: v(ROW.notch_hz), notch_bw_hz: v(ROW.notch_width) };
     }
     // The operator changes a setting on the radio's own menu: the radio pushes it.
     operatorSet(item, value) {

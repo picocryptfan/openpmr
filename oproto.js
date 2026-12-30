@@ -38,13 +38,20 @@
     if (!dw) return '';
     return dw < trip ? 'Under ' + w(trip) + ' W: no SWR trip' + (dw < tune ? ' or auto tune' : '') : dw < tune ? 'Under ' + w(tune) + ' W: no auto tune' : '';
   }
+  // full-power: why the power in use is under what is set (STATE's held), '' while nothing holds it
+  const HELD = ['', 'the PA is hot', 'a lot of sending in the last 5 minutes', 'Watt protection is set lower', 'stray signals at the power set', 'the supply voltage is low'];
+  function heldWhy(state) {
+    const by = state.held || 0, use = state.drive_dw || 0;
+    if (!by) return '';
+    return 'Held back' + (use ? ' to ' + wattsText(use) : '') + ': ' + (by === 1 && state.held_c ? 'the PA is at ' + state.held_c + ' °C' : HELD[by] || 'the radio gives no reason') + '.';
+  }
   // The power box of a radio that takes watts: what it holds and the line under it. byStep: the radio's row says steps.
   function wattsView(state, byStep, fm) {
     const dw = state.power_dw || 0, use = state.drive_dw || 0, top = state.top_dw || 0, step = state.power_step, about = !!(state.flags & STATE_ABOUT);
     const vu = state.tx_hz >= 118e6 && top > 0; // vu-watts: 2 m and 70 cm hold a figure of their own; an older radio sends no top there
     const set = byStep ? { label: 'Power step, 1-' + stepTop(state, fm), min: 1, max: stepTop(state, fm), step: 1, value: String(step), steps: true }
       : { label: 'Power, W', min: 0.1, max: (vu ? top : WATTS_MAX_DW) / 10, step: 0.5, value: dw ? String(dw / 10) : use ? String(use / 10) : '', steps: false };
-    set.note = dw && top && dw > top ? 'This band gives ' + (about ? 'about ' : '') + wattsText(top) + ' at most.'
+    set.note = heldWhy(state) ? heldWhy(state) : dw && top && dw > top ? 'This band gives ' + (about ? 'about ' : '') + wattsText(top) + ' at most.'
       : dw && byStep ? wattsText(dw) + ' is set; a step here takes its place.'
         : vu && dw && use > dw ? 'The least here is about ' + wattsText(use) + '.'
         : !dw ? 'Step ' + step + ' is set' + (use ? ', about ' + wattsText(use) + '.' : '.')
@@ -815,10 +822,10 @@
       const t = new Uint8Array(7), d = new DataView(t.buffer);
       t[0] = fields.power_step; d.setInt16(1, fields.rit_hz || 0, true); d.setInt16(3, fields.xit_hz || 0, true);
       t[5] = fields.step_top; t[6] = fields.step_fm_top || 0;
-      const lims = fields.trip_dw || fields.tune_dw;
+      const lims = fields.held || fields.trip_dw || fields.tune_dw, held = fields.held ? Uint8Array.of(fields.held, fields.held_c & 0xFF) : new Uint8Array(0);
       if (!fields.drive_dw && !fields.top_dw && !lims) return concat([out, t]);
       const w = new Uint8Array(lims ? 8 : 4), dw = new DataView(w.buffer); // watts-app: what the power gives, the band's most, and the two limits
-      ['drive_dw', 'top_dw', 'trip_dw', 'tune_dw'].slice(0, w.length / 2).forEach((k, i) => dw.setUint16(2 * i, fields[k] || 0, true)); return concat([out, t, w]);
+      ['drive_dw', 'top_dw', 'trip_dw', 'tune_dw'].slice(0, w.length / 2).forEach((k, i) => dw.setUint16(2 * i, fields[k] || 0, true)); return concat([out, t, w, held]);
     }
     if (type === T.STATE && fields.power_step) return concat([out, Uint8Array.of(fields.power_step)]); // 1.6: a radio in steps
     if (type === T.PONG && fields.too_big !== undefined) { // 1.2: the link's drop counts
@@ -914,6 +921,7 @@
       if (type === T.SPECTRUM && p.length > size + data.length) out.scale = p[size + data.length];
     }
     if (type === T.STATE && p.length >= size + 15) { out.trip_dw = dv.getUint16(size + 11, true); out.tune_dw = dv.getUint16(size + 13, true); } // watts-app: under these no SWR trip, no auto tune
+    if (type === T.STATE && p.length >= size + 17) { out.held = p[size + 15]; out.held_c = dv.getInt8(size + 16); } // full-power: why the power is under what is set
     if (type === T.STATE && p.length >= size + 11) { out.drive_dw = dv.getUint16(size + 7, true); out.top_dw = dv.getUint16(size + 9, true); } // watts-app: 0.1 W, by the radio's tables
     if (type === T.ACCESS && p.length > size) out.wait = p[size];   // from the app at home, to a paired device: the seconds until it may ask again
     if (type === T.STATE && p.length >= size + 7) { out.step_top = p[size + 5]; out.step_fm_top = p[size + 6]; } // steps-30-fix: after RIT and XIT
@@ -1090,13 +1098,38 @@
     if (!s.menuRead) s.menuRead = menuRead(s).catch(() => []);
     return s.menuRead;
   }
-  async function menuItem(s, label) {
-    const want = String(label).trim().toUpperCase();
-    const i = (await menuItems(s)).find(m => m.kind !== 0 && String(m.label || '').trim().toUpperCase() === want);
-    return i ? i.item : null;
+  // app-noise: the settings rows the app's pages read and set, each [id, label, was]: the id (0x4000 + the row's store id, or
+  // 0x1000 + n for one with none) and label of firmware/settings/settings.c, and what UHSDR's menu called it on a radio
+  // from before the table. A page finds its row by the id; the words are the last way. web/test/rows.test.js holds each
+  // against the radio's own table, so a renamed or renumbered row can't pass.
+  const ROWS = {
+    dsp_mode: [0x1000 + 66, 'DSP mode'], nb: [0x1000 + 65, 'NB', 'DSP NB'], nb_level: [0x4000 + 76, 'NB level', 'RX NB Setting'],
+    nb_time: [0x4000 + 565, 'NB time', 'DSP NB Time'], nr_strength: [0x4000 + 161, 'NR strength', 'DSP NR Strength'],
+    nr_type: [0x4000 + 563, 'NR type', 'DSP NR Type'], lms_gain: [0x4000 + 564, 'LMS gain', 'DSP LMS Gain'],
+    notch_hz: [0x4000 + 356, 'Notch frequency', 'DSP Notch Freq'], notch_width: [0x4000 + 648, 'Notch width', 'DSP Notch Width'],
+    olivia_pair: [0x4000 + 667, 'Olivia pair'], olivia_centre: [0x4000 + 668, 'Olivia centre'], tx_timer: [0x4000 + 437, 'TX timer', 'TOT-TIMER'],
+    tuner_on: [0x4000 + 566, 'Antenna tuner', 'TUNER'], tuner_accept: [0x4000 + 568, 'Tuner accepts SWR', 'VSWR-TUNER'],
+    wefax_lpm: [0x4000 + 660, 'WeFax lines/min', 'WEFAX LPM'], wefax_ioc: [0x4000 + 661, 'WeFax IOC'],
+    ft8_station: [0x4000 + 525, 'FT8 station'], mode: [MODE_ROW, 'Mode'],
+  };
+  // UHSDR's menu entry DECODER, on a radio from before the Mode row picked the decoder; the table has no such row
+  const OLD_DECODER = 'DECODER';
+  const byWords = (items, label) => items.find(m => m.kind !== 0 && String(m.label || '').trim().toLowerCase() === label.toLowerCase()) || null;
+  function rowOf(items, key) {
+    const [id, label, was] = ROWS[key];
+    return items.find(m => m.kind !== 0 && m.item === id) || byWords(items, label) || (was ? byWords(items, was) : null);
   }
+  // { name: menu item } for a page's names, { name: key of ROWS }; one this radio lacks is left out
+  function rowsOf(items, names) {
+    const out = {};
+    for (const k in names) { const i = rowOf(items, names[k]); if (i) out[k] = i; }
+    return out;
+  }
+  const rowLabels = names => Object.fromEntries(Object.entries(names).map(([k, key]) => [k, ROWS[key][1]]));
+  async function rowItem(s, key) { const i = rowOf(await menuItems(s), key); return i ? i.item : null; }
+  async function oldDecoder(s) { const i = byWords(await menuItems(s), OLD_DECODER); return i ? i.item : null; }
 
-  const api = { SweepOp: Sweep, menuRead, menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
+  const api = { SweepOp: Sweep, menuRead, menuItems, ROWS, OLD_DECODER, rowOf, rowsOf, rowLabels, rowItem, oldDecoder, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
     helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, Cap2, By, MODES, MODE_ROW, RADIO_MODES,
     ACCESS_REASONS, PTT_REASONS, txCheckText, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_OLIVIA, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
