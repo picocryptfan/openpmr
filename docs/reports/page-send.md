@@ -23,14 +23,9 @@ Branch `page-send`, onto `page-mend`. On the cable the page may what the app's o
 5. Dashboard's Hold to talk still says no outside what the PMR-171's filters cover (`sends`), as before.
 ## For the reviewer
 - `page_ptt`: PTT off from the page is only that, plus the end of Dashboard's own key-up. The page's red key sends the other stops itself (`link.js`, `stopAny`).
-- `page_ends` tells the hub BYE from the page's client: `end_session` stops what that client started. A text counts as running until its stop. PACKET has no stop of its own beyond PTT off, and isn't counted as started.
+- `page_ends` tells the hub BYE from the page's client: `end_session` stops what that client started. PACKET has no stop of its own beyond PTT off, and isn't counted as started.
+- Security, first: `page_ptt`, `finger`, `page_off`, `used` (can any order of messages key the radio after a hold has ended?); `begin` in `update.rs`; `near_rule`.
 - **When the connector is killed** the real firmware ends, with the port: PTT, a tune the link started, a picture, a WSPR run (read, not tried). Whether FT8, JS8 and a text end is not known. The simulated radio ends them because it was written so.
-- A start after which Dashboard falls silent at once: the 3 s count from the start of the sending, so it can last 3 s more than the last word.
-## For the security reader, first
-1. `page_ptt`, `finger`, `page_off` and `used`: can any order of messages key the radio after a hold has ended?
-2. `begin` in `update.rs`: STATE_GET, then UPDATE_BEGIN. A key-up between the two is the radio's to refuse.
-3. `near_rule`: all but `KEYS` and `UPDATES` goes to the radio. `stop` and `beacon`: a Stop changes a setting now.
-4. `page-update.md`, its own five.
 ## A stop from anywhere ends what the page still holds (page-mend-6, point 1)
 **The fault** (Dashboard measured it): after its Stop the rest of a CW text went on the air again. The page hands the words over one by one, and nobody told it. **`master` has it too:** its `cw.js` and `nbems.js` were the same; with master's sender the radio's own PTT let 22 characters more out (13 wpm, a press of 0.1 s).
 **The mend** is 6409fa328 (`stop-empties` for `master`: 7a8d8c3a0, its tests to 63e369158). Three things tell the page, and any of them drops what it holds, takes back starts that wait, and sends the radio's clear behind it, for a word already on its way (`halt` in `link.js`, `cwHalt` in `app.js`):
@@ -66,15 +61,21 @@ First `stop-empties` came in, to 4cb9106d9, by two merge commits (8 files in con
 
 - **Measured for 4** (WebKitGTK, off screen): 24 of 24 asked were answered with the page hidden for 25 s, in less than 0.01 s. It answers a message and needs no timer, so a slowed timer doesn't matter. Hidden for longer than 25 s was not tried. The page's process killed: the radio off after 4.6 s.
 - **TX lock's refusal** leaves out JS8's automatic replies and a beacon's row: they are settings, and the radio decides.
-### What has run for it
-- On ba15daa53: cargo 357, 0 failed, 6 ignored; `run.py` page_taps 135, page_held 86, page_stops 13, 0 failed. Later commits change tests and `web/` alone.
-- On e8bf5202a: `webview.py` 94, 0 failed. On c288855ed, before a change in `app.js` alone: `run.py` firm_refused 31, 0 failed, with the new row of the button let go outside the window.
-- Web on e8bf5202a: 1064, 1 failed: `oproto.test.js`, "every good vector both ways", counts 169 vectors and finds 170. The vectors and that test are the same files on `stop-empties`, so its merge check will stop there too (not run there). Not changed here.
-- **Not run:** broken copies for 3, 4, 6 and 7; `run.py` whole; layout. **Weak:** the row for point 2 presses the real mouse button and the send goes out, but at 1280x568 the page doesn't move there (the key at 283 before and after), so the row would pass without the mend. A finger's touch was not tried.
-## Next: what is left of page-mend-6
-The brief: `~/.local/state/openpmr/briefs/page-mend-6.md`. Runs: `~/.cache/tmp/page-mend-7/w.sh LABEL COMMIT STEP...` (steps: build cargo webview web whole layout, or a row's name).
-1. **2:** the same row in a view as small as Dashboard's phone width, where the field lies in the lower half; it must fail without `keepField`.
-2. **3:** the TX lock key at phone width isn't in sight: `.dash-top` and `.dash-foot` in `index.html` (about 948 and 971); `app.js` moves the key to the foot. Not begun.
-3. **5:** the first press after a mouse hold cut off by another page of Dashboard. Beta 14 says that holds work with the mouse now; not tried against it. `pttHeld` in `app.js`, `used` and `down` in `page.rs`.
-4. **9:** the looks, none begun, and the rule for `tools/layout-check.js` that would have found them.
-5. **10:** the whole proof on one commit, with the broken copies.
+## Page-mend-8: the rest, and tests for the stop (30 Dec 2026)
+`stop-empties` to 44b69e7a7 came in first (18495a77c).
+
+| Point | Commit | What, and what failed before |
+|---|---|---|
+| Tests for the stop | 277286619, tests only | seven lines that nothing noticed when broken, each with a test that fails without it. All seven were still in the code and none may go. The wait after a clear matters only when STATE comes later than TEXT_STATE |
+| 3, the TX lock's key | fa5921bd3 | on a phone's width it stands beside Hold to transmit, on every page; the empty band on top is gone |
+| 9, the looks | 5b28f425c, 5accb5936 | all that was named, and what the rule found besides: at 980 and 1280 wide too FT8's Slot lay under Enable TX, at 980 JS8's stations were cut. A row or table that goes on past the edge fades out there (`data-more`) |
+| 9, the rule | 7e1fa0cf3, 5accb5936 | `looks` in `tools/layout-door.js`, at 800x600 and 360x601 too: before the mends 119 failures |
+| 2, its row | c0320aacc, 5accb5936 | `webview.py` presses where the page does move (601 high), and `layout-check.js` at 800, 980 and 360 wide by mouse and by a finger's touch (Chromium). Without `keepField` all 8 presses at 800 and 980 land beside the key |
+| 5, the press after a cut-off hold | 84bcfc336 | ours, beta 14 doesn't settle it: tried in the web view, hidden or not, the button let go out of the page's sight. WebKit then tells the next press as a move of the pointer with the button's number (0), and the page waited for a press. It counts now, and so does its end; a move alone has no number. `hold.test.js` |
+| The space bar (added 30 Dec) | 8957edbd7 | `radioPage.ontalk`, as the brief says; `design.md` has it for Dashboard. A hold it refused, or that anything ended, starts nothing until `ontalk(false)`. While a finger has the key it starts nothing. `hold.test.js`, 5 tests; the rows in `webview.py` are written and **not run yet** |
+- **2 at 360 wide:** the page makes no room under a field there, so nothing jumps, with or without the mend. A real touch in WebKitGTK was not tried: an event made by hand crashed the test's own web view, twice.
+- **Not mended:** on a phone's width keys are 40 px high (44 is the rule for touch, 52 inside Dashboard at the other sizes): nobody named it.
+### What has run, and next
+- On the working files of 8957edbd7: `hold`, `barred`, `dash-held`, `dash-page`, `stop-empties` 53, 0 failed; the seven broken copies of the stop all caught (277286619). On those of c3e8c77b5: layout-check's looks, dark, 4 pages at 5 sizes: pass. On 7e1fa0cf3 the layout run at ten sizes: its findings are mended in 5accb5936 and c3e8c77b5.
+- **Not run: the whole proof (10).** It was started on c3e8c77b5 and waits for a merge check: `~/.cache/tmp/page-mend-8/proof.sh c3e8c77b5 z`. Counts in `z.log`, the broken copies (1, 3, 4, 5, 6, 7 and the space bar) in `z-broken.log`, `z.done` at its end. The hold's probe with the mend: `probe5.log`; every 'second' press must say keyed True.
+- **Next:** read those three; mend what they show; put the counts here; then the reader (transmit and security) takes the delta since 40f3949ee. `ontalk` and the press told as a move are new ways to a key-up: read them first.
