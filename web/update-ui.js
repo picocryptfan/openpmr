@@ -334,7 +334,7 @@
     const wrote = P.onWrites;
     P.onWrites = on => { if (wrote) wrote(on); update(); };
     // inside Dashboard: the connector carries on with an update that this page didn't start, or left
-    P.stray = m => { if (m.update && m.update.step && !updBusy) { updShow(true); updStep = 'write'; upd.job = null; updRun(() => updWrite(() => upd.follow(onStep, m))); } };
+    P.stray = m => { if (m.update && m.update.step && !updBusy) { updShow(true); updStep = 'write'; upd.job = null; updRun(() => updWrite(() => upd.follow(onStep, m, P.hears))); } };
     await upd.load();
     await drawKept();                                    // the kept backups survive a closed tab
     if (upd.waiting()) {

@@ -326,8 +326,8 @@
       if (this.said.length) return Promise.resolve(this.said.shift());
       return Promise.race([new Promise(r => { this.wake = r; }), this.o.sleep(ms)]).then(() => this.said.shift() || null);
     }
-    async hearing(work) {
-      const door = this.o.door();
+    async hearing(work, heard) {
+      const door = heard || this.o.door();
       if (!door) throw new UpdateError('Dashboard can\'t write the radio\'s firmware now. Nothing was written.', 'refused');
       this.said = [];
       door.listen(m => { this.said.push(m); if (this.wake) this.wake(); });
@@ -373,7 +373,8 @@
       });
     }
     // an update that the connector carries on with, heard by a page that was opened meanwhile; first: its word that told so
-    follow(progress, first) { return this.hearing(() => { this.said.unshift(first); return this.told(progress); }); }
+    // listen: its words alone; while it writes the radio is away, and `writes` with it, so there is no door to write through
+    follow(progress, first, listen) { return this.hearing(() => { this.said.unshift(first); return this.told(progress); }, listen && { listen }); }
     async told(progress) {
       for (;;) {
         const a = await this.word(this.o.linkCapMs), u = a && a.update;

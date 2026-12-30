@@ -125,5 +125,10 @@ test('a page opened while the connector writes follows it; one that may not writ
   p.done();
   const q = await page({ writes: false });
   assert.equal(PageTransport.firmware(), null);
+  // while the connector writes the radio is away, and the page may not write: it hears the update to its end all the same
+  await assert.rejects(q.u.follow(null, { update: DONE[1] }), /can't write the radio's firmware now/);
+  const on = q.u.follow(null, { update: DONE[1] }, PageTransport.hears);
+  q.door.onmessage({ update: DONE[2] });
+  assert.equal((await on).release, '1.0');
   q.done();
 });

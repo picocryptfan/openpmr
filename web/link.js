@@ -616,8 +616,9 @@
     // waits: the radio's own writer is there and no firmware, so there is no session; model: that radio's.
     static firmware() {
       const door = PageTransport.writes ? PageTransport.door() : null;
-      return door && { waits: PageTransport.waits, model: PageTransport.model, send: m => door.send(m), listen: f => { PageTransport.firm = f; } };
+      return door && { waits: PageTransport.waits, model: PageTransport.model, send: m => door.send(m), listen: PageTransport.hears };
     }
+    static hears(f) { PageTransport.firm = f; }
     constructor(door, doc, now) {
       this.door = door || PageTransport.door(); this.doc = doc || root.document; this.now = now || clockNow;
       this.port = { page: true }; this.far = this.held = true; this.near = this.whole = false; this.label = 'radio';
