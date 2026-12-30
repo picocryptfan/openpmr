@@ -1586,6 +1586,9 @@ def page_held(a):
         r.radio.order("ptt 0")
         soon(lambda: not r.radio.keyed and c.state()["sending"] is False)
         r.ok((p.ask(R.CONTROL, b"\1") or (0, b"\0"))[1][:1] == b"\2", "the page has control again")
+        c.ask(type="send", press=60, on=True)       # turned down: with it Dashboard's own side asks for control again
+        c.say(type="send", press=60, on=False)
+        time.sleep(0.3)
         # split: it sends where the radio sends
         r.ok("sends_on" not in c.state(), "with no split no other frequency is named")
         r.radio.hz, r.radio.tx = 14_100_000, 14_200_000
