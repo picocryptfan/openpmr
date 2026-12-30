@@ -188,7 +188,7 @@
     }
     cwSender.radio(null);
     session = new Session(transport, { name: browserName() });
-    session.byKeys = () => byKeys;
+    session.byKeys = type => byKeys && !(type === O.T.PTT && pttHeld && pttHeld.talk);
     if (rxKey) rxKey.clear();
     const faults = new Set(); // each failing handler is reported once a session
     startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
@@ -343,6 +343,7 @@
     ui.access.hidden = ui.operator.hidden = true;
     cwStop();
     session = null; demo = null; modeRow = null; rowAt = -1; wanted = null; lockIs(null);   // a dropped link drops its pending setting too, so it isn't sent to the next session
+    talks();
     enableControls();
     if (inDash) { say((farWhy || 'The radio is gone.') + ' This page connects by itself when it is back.'); setTimeout(inDashOn, 300); return; }
     if (!hush) say(why && why.startsWith('home: ') ? why.slice(6) : why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again, farWhy));
@@ -472,6 +473,7 @@
     }
     if (access !== O.Access.CONTROL) { releasePtt(); cwStop(); }
     askLock();
+    talks();
     if (session && session.t.far) window.pmrHome.count({ access, reason, wait });
     showOperator();
     enableControls();
@@ -928,6 +930,25 @@
   const leavePage = () => { if (!pttClient) releasePtt(); };
   window.addEventListener('blur', leavePage);
   document.addEventListener('visibilitychange', () => { if (document.hidden) leavePage(); });
+  // Dashboard's space bar (design.md, "Pages of your own"): held for 0.25 s it calls ontalk(true), at its end ontalk(false),
+  // and counts it as a finger for the connector. A finger coming down on Hold to transmit, by the same path; it starts once
+  // each hold, whatever ended it. Not while something has the focus that takes the space as a word or a choice.
+  let talking = false;
+  function onTalk(on) {
+    if (!on) { talking = false; if (pttHeld && pttHeld.talk) releasePtt(); return true; }
+    if (talking) return false;
+    talking = true;
+    const a = document.activeElement;
+    if (a && (a.isContentEditable || /^(TEXTAREA|SELECT)$/.test(a.tagName) || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|range|file)$/.test(a.type)) || /^(listbox|textbox|combobox)$/.test(a.getAttribute('role') || ''))) return false;
+    if (pttHeld) return false;   // a finger has the key
+    if (stopFirst()) return true;
+    pttHeld = { b: ui.ptt, id: null, talk: true };
+    pressPtt();
+    if (session && session.keep.held) return true;
+    pttHeld = null;
+    return false;
+  }
+  function talks() { if (inDash) PageTransport.door().ontalk = wholeDash() && control() && session.has(O.Cap.PTT) ? onTalk : null; }
 
   // --- keys -----------------------------------------------------------------------------------------------
   document.addEventListener('keydown', e => {

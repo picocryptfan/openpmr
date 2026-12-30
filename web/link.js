@@ -168,7 +168,7 @@
     // Inside Dashboard nothing that a key of the keyboard did last starts a sending, a press of the front panel's keys included
     // (byKeys: app.js); the later pieces of a text already begun (o.more) go on.
     barred(type, f, o) {
-      if (this.t && this.t.whole && this.byKeys && this.byKeys() && !(o && o.more)
+      if (this.t && this.t.whole && this.byKeys && this.byKeys(type) && !(o && o.more)
         && ((o && o.start) || startOf(type, f) || type === T.KEY || (type === T.TUNER_CTL && f.action) || (type === T.SWEEP && f.op === O.SweepOp.START) || (type === T.PTT && f.on))) return NO_KEYS;
       if (o && o.start) return '';
       const s = startOf(type, f), starts = s ? !s.apart : (type === T.TUNER_CTL && !!f.action) || (type === T.SWEEP && f.op === O.SweepOp.START) || (type === T.PTT && !!f.on);

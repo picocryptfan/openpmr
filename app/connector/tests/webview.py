@@ -314,6 +314,36 @@ ok(not radio.offs and not radio.keyed, "nor does the page's own word that its ke
 js("pmrApp.session().pttOff(); return 1")
 turn(0.3)
 ok(js("const seen = q => [...document.querySelectorAll(q)].some(e => getComputedStyle(e).display !== 'none'); return !seen('.no-space') && seen('.space-off')") is True, "the list of keys says what holds the key here")
+# Dashboard's own space bar: a finger for the connector, and a plain call to the page
+SPACE = "const b = document.getElementById('ptt'); document.activeElement && document.activeElement.blur(); return window.radioPage.ontalk(true)"
+def space(on):
+    global press, down
+    press, down = press + on, on
+    say(type="page", press=press, down=on)
+    return js(SPACE if on else "return window.radioPage.ontalk(false)")
+js("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true })); return 1")
+ok(space(True) is True and until("!!(pmrApp.session().ptt && pmrApp.session().ptt.on)", 1), "Dashboard's space bar held: the radio sends")
+turn(2)
+ok(radio.keyed, "for as long as it is held")
+space(False)
+turn(0.4)
+ok(not radio.keyed, "let go, it is off")
+space(True)
+turn(0.7)
+on, down, was = radio.keyed, False, time.monotonic()          # Dashboard's repeats stop, and no word of an end
+while radio.keyed and time.monotonic() - was < 3:
+    turn(0.05)
+ok(on and time.monotonic() - was < 1.6, f"its repeats that stop end it: off after {time.monotonic() - was:.1f} s")
+turn(1)
+ok(not radio.keyed and js(SPACE) is False and not radio.keyed, "and nothing starts again under the same hold")
+space(False)
+press += 1
+say(type="page", press=press, down=True)
+js("const f = document.getElementById('freq'); f.dataset.was = f.style.cssText; f.style.cssText = 'display: block !important'; f.focus(); return 1")
+ok(js("return [document.activeElement.id, window.radioPage.ontalk(true)]") == ["freq", False] and (turn(0.5) or not radio.keyed), "with a field in use it is a space and starts nothing")
+js("const f = document.getElementById('freq'); f.blur(); f.style.cssText = f.dataset.was; return 1")
+space(False)
+radio.order("unsaid")
 finger(True)
 js("pmrApp.session().pttOn(); return 1")
 ok(until("!!(pmrApp.session().ptt && pmrApp.session().ptt.on)", 1) and radio.keyed, f"the page's own key-up keys the radio: {js('const s = pmrApp.session(); return [s.has(Oproto.Cap.PTT), s.keep.held, s.ptt]')}")
