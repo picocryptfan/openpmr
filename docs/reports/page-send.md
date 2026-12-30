@@ -50,13 +50,18 @@ The review: `~/.local/state/openpmr/reviews/review-page-send.md`. Its patches we
 - **Found by running, mended:** (a) `e8f67ec09`: this branch no longer called `share(true)`, so the hub never asked for the rows that could send, and **every update was refused** ("It isn't known yet..."). (b) `bd34debdd`: after the radio itself ended the page's key-up, the page's next press was refused once: the connector now sends the PTT off the radio waits for. (c) A web test on `closed()` failed since the TX lock key came in.
 - **Broken copies nobody noticed:** 2 has a row now (an image past the last sector); 11 is told by its exact words, since `in_way` refuses a sending radio as well; 6 has a test in `update_tests.rs`, since the row's radio fails for good at the first start; 13 needs none: `firm_radio` asks the same `whole()` again.
 
+## The Update page inside Dashboard (page-mend-3)
+- **Shown** while the connector can write the radio's firmware (`writes`), and as long as its steps are open: `writer()` in `nav.js`. `#stock-backup`, the stick's steps and GitHub's choices are hidden there. Files need a Dashboard that has them; a line says so.
+- **The connector says two more things** beside `writes`: `model`, and `waits` when the radio's own writer is there and no firmware. Then there is no session: the page skips the backup and writes all the same. The image goes over ahead of the tap, again when another file is chosen.
+- **Refused:** in the page, another model's firmware and no backup; in the connector, a send in hand, no finger, a file not whole; in the radio, too little supply. `webview.py` has a row for the model, the send, the supply, a cable out at a third, a page closed meanwhile, and a radio left in its writer.
+- **The layout check** measures the TX lock's longer words at each size, and at 800 wide. Its "old list (`#ch-restore`)": `KNOWN` is empty and nothing in `tools/` names `#ch-restore`; what was meant is not known.
+- **Tests mended:** the restore row compared bytes, but a write names empty fields too (now it compares what the channel holds); the simulated radio left orders that came together unread; `firm_refused` keyed the radio from another thread.
+
 ## What has run
-- `e1522f3cf`'s program: `page_taps` 134 right, `page_stops` 11, 0 failed. `bd34debdd`'s: `page_held` 76 right, 0 failed; the review's own rows (`late_same_finger`, `late_lifted`, `hidden`, `label`, `split`, `refused`) all ok; the link's and connector's cargo tests 231 and 2 passed, 0 failed, 4 ignored.
-- `run.py` whole on `bd34debdd` was stopped in the update's rows, which come first, once (a) was seen: none of its other cases has run whole on this branch.
-- Web tests together (those that touch the changed files) on `bd34debdd`: 974 passed, 1 failed, a test of this job's own with a rounding slip; mended in `fbb57491d`, that file 9 of 9 after.
-- `webview.py` on `bd34debdd`: 39 right, 4 failed, all four the test's; mended in `fbb57491d`, **not run since**.
-- **Not run on `e8f67ec09`, the last commit of code:** anything. Queued behind a merge check: `d.log` (build, the three `firm_` cases, `webview.py`), then `e.log` (nine broken copies, `mut8.py`; cargo; web; the review's rows; `run.py` whole).
-- Not run at all: the layout check. Not tried: Dashboard, a radio.
+- On `e8f67ec09` (`page-mend-2/d.log`): `firm_writes` 24 right, 0 failed; `webview.py` 42 right, 1 failed (the restore row above); `firm_refused` 21 right, 4 failed: **while the radio sent, a firmware was written**, and the three rows after it failed for that. On `50491e3ba` with the simulator's mend: 24 right, 0 failed. The cause is not proven: two threads wrote to the made-up radio's port at once, which can lose the frame that says it sends.
+- On this job's edits, web tests of the touched files one by one: 127 passed, 3 failed; two mended, the third needs a git folder and the copy had none. `serial-update.test.js` failed one stock test once beside another run, and passed 58 of 58 alone.
+- **Not seen yet on the last commit of code:** the new rows in `webview.py` have never passed (their first run stopped at the unread orders). Not tried: Dashboard, a radio.
+- Queued behind a merge check, logs in `~/.cache/tmp/page-mend-3/`: `b.log` (`webview`, `firm_writes`, `layout`), then `c.log` (build, web, cargo, `firm_deaths`, `webview`, `run.py` whole). `page-mend-2/e.log` is `e8f67ec09`'s broken copies and whole runs.
 
 ## For the security reader, first
 1. `page_ptt`, `finger`, `page_off` and the word `key`: can any order of the page's and Dashboard's messages key the radio after a hold has ended?
@@ -65,7 +70,7 @@ The review: `~/.local/state/openpmr/reviews/review-page-send.md`. Its patches we
 4. `page-update.md`, its own five.
 
 ## Next
-1. **The Update page inside Dashboard** (`AWAY_NEAR` in `nav.js`): show `radio/update` while `PageTransport.writes`, also when `up` is false and the radio's own writer waits. `writes` goes false during the update itself, so the page must stay once its steps are open. Hide `#stock-backup` there: it wants a port. Then the backup and the whole way in `webview.py`, the manual and the changelog (words in `page-update.md`, Next 3).
-2. The layout check's old list (`#ch-restore`), and "Tap again: TX lock off" at Dashboard's sizes and on a phone.
-3. Read `d.log` and `e.log` in `~/.cache/tmp/page-mend-2/` (above). Again, or the layout check: `bash ~/.cache/tmp/page-mend-2/go.sh LABEL build cargo web whole webview mended layout`, each step in its own turn.
-4. Tell Dashboard's session of `sends_on` and the changed text on starts. `link-stops` has the radio's half of M2 and L1.
+1. Read `b.log`, `c.log` and `page-mend-2/e.log`; mend what failed, the new `webview.py` rows first. Again: `bash ~/.cache/tmp/page-mend-3/go4.sh LABEL build web cargo firm_refused firm_deaths webview whole layout` (it runs over the clone in that folder, not the worktree).
+2. The worktree is behind this branch until `e.log`'s run ends: then `git pull --ff-only` in it.
+3. For the security reader: the connector knows that the radio sends only from what the radio pushes. Should it ask before a firmware's start? A real radio refuses a start while it transmits (reason 1); the simulated one isn't told.
+4. Tell Dashboard's session: `sends_on`, `note`, the text on starts, the Update page. `link-stops` has the radio's half of M2 and L1.
