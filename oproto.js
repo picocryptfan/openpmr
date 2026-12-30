@@ -831,6 +831,7 @@
     if (type === T.PONG && fields.too_big !== undefined) { // 1.2: the link's drop counts
       const t = new Uint8Array(16), d = new DataView(t.buffer); PONG_COUNTS.forEach((k, i) => d.setUint32(4 * i, (fields[k] || 0) >>> 0, true)); return concat([out, t]);
     }
+    if (type === T.TEXT_STATE && fields.stops !== undefined) return concat([out, Uint8Array.of(fields.stops)]); // CW: the radio's count of stops
     if (type === T.FT8_STATE && fields.slice_cycles !== undefined) { // the longest decode slice in CPU cycles, 0 until measured
       const t = new Uint8Array(4); new DataView(t.buffer).setUint32(0, fields.slice_cycles >>> 0, true); return concat([out, t]);
     }
@@ -940,6 +941,7 @@
     }
     if (type === T.DECODE) decodeCheck(out.decoder, out.kind, out.raw);
     if (type === T.PACKET) packetCheck(out.port, out.flags, out.raw.length);
+    if (type === T.TEXT_STATE && p.length > size) out.stops = p[size]; // absent from a radio that doesn't count its stops
     if (type === T.FT8_STATE) { // a trailing u32 slice_cycles, absent from radios before ft8-fixes; nothing else fits
       if (p.length !== size && p.length !== size + 4) throw new OprotoError(Err.BAD_LENGTH, 'FT8_STATE: ' + p.length + ' bytes, ' + size + ' or ' + (size + 4));
       if (p.length === size + 4) out.slice_cycles = dv.getUint32(size, true);

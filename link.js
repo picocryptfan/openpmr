@@ -26,6 +26,7 @@
   // so the transmit button shows it), apart (its source's own stop doesn't end it), off (the message that stops it),
   // target (text's) }, or null for anything else. opts.start names a start the message alone doesn't tell (settings.js, a
   // beacon switched on): brief, as nothing follows it but its answer.
+  const TX_LOCK = 0x4000 + 169;   // the setting's row
   const TEXT_IDS = { 1: 'cw', 2: 'text', 3: 'text', 4: 'olivia', 5: 'hell' };
   function startOf(type, f) {
     if (type === T.FT8_SEND && f.action !== O.Ft8Send.STOP) return { id: 'ft8', shown: true, off: { action: 0, parity: f.parity, hz: f.hz, text: '' } };
@@ -201,6 +202,14 @@
       return [...new Set(back.map(x => x.id))];
     }
 
+    // The sending was ended, and not by this page's own stop: what waits here isn't sent, a start on the wire is stopped
+    // behind it, and each sender that hands the radio its text in pieces drops the rest ('halt').
+    halt() {
+      this.takeBack();
+      for (const x of this.starts) if (x.sent && !x.answered && !x.apart) this.stopStart(x);
+      this.emit('halt', {});
+    }
+
     // One request at a time; its reply (same sequence) or its ERROR settles it, else 1 s passes.
     // item: a type answered many times before the reply (CHAN before CHAN_END); then it settles { items, end }.
     // opts.ms: this request's reply time instead of the 1 s. opts.tag: an object of the caller's; its request goes
@@ -330,7 +339,12 @@
           this.ptt = f;
           if (!f.on) this.keep.drop();
           this.emit('ptt', f);
+          // a protection, the TX timer, TX lock, the operator: not another's key-up (4) or no control (2), nor a message
+          // cut on its way (busy, 51), which end nothing that runs
+          if (!f.on && f.reason && f.reason !== 2 && f.reason !== 4 && f.txcheck !== 51) this.halt();
           break;
+        // stop-empties: another program's stop, or the app's own, as the hub hands it on (app/link/src/hub.rs, tell_stop)
+        case T.TEXT_SEND: case T.FT8_SEND: case T.JS8_SEND: case T.SSTV_SEND: case T.WSPR_CTL: if (stopOf(fr.type, f)) this.halt(); break;
         case T.PING: if (this.connected) this.t.write(O.encode(T.PONG, fr.seq, { token: f.token })); break;
         case T.PONG:
           if (this.pingAt !== undefined && f.token === (this.pingAt >>> 0)) this.rtt = Math.round(this.now() - this.pingAt);
@@ -347,7 +361,7 @@
         case T.AUDIO: this.emit('audio', f); break;
         case T.IQ: this.emit('iq', f); break;
         case T.SUBSCRIBED: this.emit('subscribed', f); break;   // the radio pauses the audio by a push of its own
-        case T.TEXT_STATE: this.emit('textstate', f); break;
+        case T.TEXT_STATE: f.seq = fr.seq; this.emit('textstate', f); break;
         case T.TUNER_STATE: this.tuner = f; this.tunerSeq = fr.seq; this.emit('tuner', f); break;   // nav-stop: a tune shows in the one stop
         case T.GPS: this.emit('gps', f); break;
         case T.FT8_LIST: this.emit('ft8list', f); break;
@@ -365,7 +379,10 @@
         case T.JS8_CTL: this.emit('js8ctl', f); break;
         case T.DECODE: this.emit('decode', f); break;
         case T.PACKET: this.emit('packet', f); break;
-        case T.SETTING: if (f.flags & O.SF.PUSHED) this.emit('setting', f); break;
+        case T.SETTING:
+          if (f.flags & O.SF.PUSHED) this.emit('setting', f);
+          if (f.flags & O.SF.PUSHED && f.item === TX_LOCK && f.value) this.halt();   // turned on at the radio
+          break;
         case T.ERROR: this.emit('error', f); break;
         case T.UPDATE_STATE: this.emit('updstate', f); break;   // the serial update (serial-update.js)
         case T.UPDATE_ACK: this.emit('updack', f); break;
@@ -447,7 +464,7 @@
     textSend(text, target) {
       if (!this.connected || !this.has(O.Cap.TEXT_SEND) || this.access !== O.Access.CONTROL) return false;
       this.textSeq = this.send(T.TEXT_SEND, { target: target || 1, flags: 1, text });   // its refusal comes as an 'error'
-      return true;
+      return this.textSeq < 0 ? false : this.textSeq;
     }
 
     // o.bye false: no BYE (the radio may run the stock firmware now, and the frame would reach its CAT parser)

@@ -117,7 +117,7 @@
       this.hello = false; this.access = O.Access.LISTEN; this.clientName = ''; this.acceptNext = false;
       this.scan = { state: 0, kind: 0, stop: 0, flags: 0, mem: 0xFFFF, hz: 0 }; this.scanDir = 1; this.scanFrom = this.scanAt = 0;
       this.streams = {}; this.frameNo = 0; this.pushSeq = 0; this.keyed = false; this.lastPtt = 0;
-      this.cwq = ''; this.cwNext = 0;
+      this.cwq = ''; this.cwNext = 0; this.cwStops = 0;
       this.js8Linked = false; if (this.js8) this.js8.last = null; // JS8 pushes start once a link sent FT8_CTL, JS8_CTL or JS8_TABLE
       this.ft8Linked = false; if (this.ft8) this.ft8.last = null; // FT8_LIST goes to a link once it sent FT8_CTL or FT8_CLOCK
       this.state.flags &= ~1;
@@ -208,7 +208,7 @@
             this.reply(T.ACCESS, seq, { access: 1, reason: 0 });
             if (this.onAsk) this.onAsk(this.clientName);
           } else {
-            this.unkey(5); this.cwq = ''; this.wsprEnd(11); this.sweepEnd(2, 'Sweep stopped'); // control ended: the text queue goes too (§6.4)
+            this.unkey(5); this.cwDrop(); this.wsprEnd(11); this.sweepEnd(2, 'Sweep stopped'); // control ended: the text queue goes too (§6.4)
             this.access = O.Access.LISTEN;
             this.reply(T.ACCESS, seq, { access: 0, reason: 5 });
           }
@@ -316,7 +316,7 @@
         }
         case T.TEXT_SEND: // the demo has only the CW keyer
           if (f.target !== 1) return this.error(Err.BAD_VALUE, type, seq);
-          if (f.flags & O.TS.CLEAR) this.cwq = '';
+          if (f.flags & O.TS.CLEAR) this.cwDrop();
           this.cwq += f.text;
           return this.reply(T.TEXT_STATE, seq, this.textState());
         case T.TEXT_STATE_GET:
@@ -688,7 +688,8 @@
       if (this.streams[O.Stream.TEXT] && this.streams[O.Stream.TEXT].rate) this.push(T.TEXT, { source: 1, flags: 0, text: tok.toUpperCase() }); // as a decoder prints it
     }
     cwSending() { return this.cwq.length > 0; }
-    textState() { return { target: 1, wpm: this.cwWpm, queued: this.cwq.length, room: 512 - this.cwq.length }; }
+    cwDrop() { this.cwq = ''; this.cwStops = (this.cwStops + 1) & 255; }   // a stop, whoever made it: counted, as the radio does
+    textState() { return { target: 1, wpm: this.cwWpm, queued: this.cwq.length, room: 512 - this.cwq.length, stops: this.cwStops }; }
     setting(m, pushed) {
       const text = m.kind === 6 ? m.value || m.zero || '' : m.kind === 4 ? m.info : m.kind === 5 ? 'run' : m.kind === 3 ? (m.value ? 'on' : 'off') : m.kind === 1 ? m.list[m.value - m.min] : ((m.rev ? m.max - m.value : m.value) === 0 || (m.hioff && m.value === m.max)) && m.zero ? m.zero : m.tenths ? (m.value / 10).toFixed(1) + ' W' : (m.rev ? m.max - m.value : m.value) * (m.mul || 1) + m.unit;   // as the radio's page: a list from its lo, a number times its mul
       const has = m.kind >= 1 && m.kind <= 3;
@@ -762,7 +763,7 @@
     // What the demo's operator does on the radio's screen.
     operatorAccept() { if (this.access !== O.Access.WAITING) return; this.access = O.Access.CONTROL; this.push(T.ACCESS, { access: 2, reason: 1 }); }
     operatorRefuse() { if (this.access !== O.Access.WAITING) return; this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 2 }); }
-    operatorTakeBack() { if (this.access !== O.Access.CONTROL) return; this.unkey(6); this.cwq = ''; this.wsprEnd(11); this.sweepEnd(2, 'Sweep stopped'); this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 6 }); }
+    operatorTakeBack() { if (this.access !== O.Access.CONTROL) return; this.unkey(6); this.cwDrop(); this.wsprEnd(11); this.sweepEnd(2, 'Sweep stopped'); this.access = O.Access.LISTEN; this.push(T.ACCESS, { access: 0, reason: 6 }); }
 
     wefaxDemo() {   // a made-up 120-line chart at IOC 576, as the radio would stream it
       const W = (typeof window !== 'undefined' && window.PmrWefax) || require('./wefax.js');

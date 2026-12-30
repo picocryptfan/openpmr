@@ -173,8 +173,8 @@
   // radio's last TEXT_STATE gave. Nothing goes until start(), which the page calls only on the operator's Send.
   // send(target, text, flags) resolves to the radio's TEXT_STATE answer, or rejects with its error.
   class Feeder {
-    constructor(send) { this.send = send; this.reset(); }
-    reset() { this.run = (this.run || 0) + 1; this.target = 0; this.rest = ''; this.room = 0; this.busy = false; this.sent = 0; this.total = 0; this.error = null; this.done = false; this.left = 0; this.over = false; }
+    constructor(send, now) { this.send = send; this.now = now || (() => Date.now()); this.reset(); }
+    reset() { this.run = (this.run || 0) + 1; this.target = 0; this.rest = ''; this.room = 0; this.busy = false; this.sent = 0; this.total = 0; this.error = null; this.done = false; this.left = 0; this.over = false; this.cut = false; this.held = 0; this.heldAt = this.now(); }
     get active() { return !!this.target && !this.done; }
     // left: what the radio still holds of it by its TEXT_STATE, up to 126 characters after the last piece is given
     get sending() { return this.active || this.left > 0; }
@@ -190,8 +190,18 @@
       if (f && this.target && f.target === this.target && !this.over && (this.error === null || this.left > 0)) { this.left = f.queued; this.over = this.done && !f.queued; }
       if (!this.active || !f || f.target !== this.target) return false;
       this.room = f.room;
-      if (f.queued === 0 && f.room === 0 && this.rest && !this.busy) { this.fail('ended'); return Promise.resolve(false); }
+      if (!this.busy) { this.held = f.queued; this.heldAt = this.now(); }
+      // the radio puts its end mark (room 0) when the text runs dry; empty with room, after a piece went in, is text dropped by a stop
+      if (f.queued === 0 && this.rest && !this.busy && (f.room === 0 || this.sent > 0)) { this.fail('ended'); return Promise.resolve(false); }
+      if (f.queued === 0 && f.room > 0 && this.busy && this.sent > 0) this.cut = true;   // the piece on its way would start the sending again
       return this.pump();
+    }
+    // What the radio holds, against the clock: PSK125, the fastest, has a character of no less than 3 bits. Text gone sooner
+    // was dropped by a stop, though the piece that came just behind it shows as queued.
+    gone(held, piece) {
+      const t = this.now(), cut = this.sent > 0 && this.held + piece - held > 45 * ((t - this.heldAt) / 1000 + 1);
+      this.held = held; this.heldAt = t;
+      return cut;
     }
     // a piece's answer that comes after its form was stopped and another started (run) is the old form's: ignored
     async pump() {
@@ -202,8 +212,10 @@
         try {
           const a = await this.send(this.target, piece, 1);
           if (run !== this.run) return false;
+          if (a && typeof a.queued === 'number' && this.gone(a.queued, piece.length)) this.cut = true;
           this.rest = this.rest.slice(piece.length); this.sent += piece.length;
           this.room = a && typeof a.room === 'number' ? a.room : 0;
+          if (this.cut) { this.busy = false; this.fail('ended'); return false; }
         } catch (e) {
           if (run !== this.run) return false;
           this.busy = false;
