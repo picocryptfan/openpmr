@@ -40,15 +40,15 @@ Measured on the owner's laptop, one processor, with the coordinator's 60 s recor
 **No packing.** The best one built on such differences saves 38 % (4.95 bits of 8), and the difference to the row before saves nothing: the noise is new in every row. It doesn't halve the bytes, so none is used.
 
 ## Tests
-New ones, by a made-up clock but the thread's and the slow device's: `fine_tests.rs` (12), `pace.rs` (1), `remote_line_tests.rs` (3), `road_tests.rs` (1), and `fine_rows` in `connector/tests/run.py`.
+New ones, by a made-up clock but the thread's and the slow device's: `fine_tests.rs` (11, and the cost), `pace.rs` (1), `remote_line_tests.rs` (3), `road_tests.rs` (1), and `fine_rows` in `connector/tests/run.py`.
 - 40 kbit/s, 40 ms each way, sound and 15 rows of 1400 points a second asked, a minute: no gap in the sound, the latest frame 729 ms after it was made (the player waits up to 800), 86 of 910 rows went, the oldest 855 ms. 1 Mbit/s: 303 of 304 rows.
 - A first version failed two tests: the bound of 700 ms I had set for that sound (now the player's own 800, `sound::MOST`), and `a_slow_device_loses_spectrum_first...`, as gated rows no longer fill a dead line until a write gives up. A ping without an answer for 15 s ends the line now, and that test passes unchanged but for how it reads a queue entry (`.1`).
 - Runs, each on the commit named:
   - bfdc1a2ae's code, before its commit: `openpmr-link` 371 passed, 0 failed, 7 ignored.
   - dcfe7518f: link 368 passed, 3 failed, all in `far/` (lookup, many, quic: real sockets and times, nothing of this change), green in the run before and the run after. `openpmr-connector` 0 failed. End to end: page 317 right, sound 36 right, line 58 right and 1 failed (`run.py` line 278, below).
   - 0a1edea92: link 370 passed, 1 failed: `a_removal_ends_the_session_even_when_the_records_cant_be_saved` said "no radio" for "removed". `pump` looks at the end word, then at the hub; a removal between the two gives the wrong word. The code is older than this branch and is not changed here: looking at `end` once more where the client is gone would mend it. End to end `fine_rows` 9 right, 0 failed.
-  - The last commit: see Next.
-- Broken copies of dcfe7518f, one guard out at a time (`fine.rs`, `hub.rs`, `remote.rs`, `pace.rs`, `road.rs`): 15 of 16 failed as they should. The sixteenth, the strongest of a wide point, passed; its test is made anew in 87ad505bd, against the same row in 512 points.
+  - 9ec2e14ea, the last commit with code or tests in it or before it: link 371 passed, 0 failed, 7 ignored; connector 5 passed; `fine_rows` 9 right, 0 failed.
+- Broken copies of dcfe7518f, one guard out at a time (`fine.rs`, `hub.rs`, `remote.rs`, `pace.rs`, `road.rs`): 15 of 16 failed as they should. The sixteenth, the strongest of a wide point, passed; its test is made anew in 87ad505bd, against the same row in 512 points, and now fails as it should.
 
 ## Made out of date, and left to the coordinator
 - `app/connector/tests/run.py` line 278 expects 26 rows at most in 4 s ("thinned to 5 a second"). It asks for 10 a second, which the line now carries: the limit there should be about 44. Not changed by me.
@@ -64,7 +64,7 @@ New ones, by a made-up clock but the thread's and the slow device's: `fine_tests
 - `tools/radio-connector/design.md` calls the levels dBm; the radio's own rows are not calibrated either (docs/protocol.md, 0x40).
 
 ## Next
-1. The run on 87ad505bd (link suite, `fine_rows`, the sixteenth broken copy): queued, not ended when this was written.
+1. A pull request: none is open, as the branch stands on `page-send`.
 2. The coordinator: `run.py` line 278, and the race in `pump` named under Tests.
 3. `page-face`: the three points above. Until then the page over a line gets its 512 points as today.
 4. On the radio: fine rows over the owner's line, and whether they stand level with the radio's own.
