@@ -29,7 +29,7 @@ async function size(host, W, H) {
   const touch = async (type, x, y) => { send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] }); await wait(20); };   // its answer isn't waited for: Chromium holds it back while the page has the touch
   const sweep = async (x, y, dx, dy) => { await touch('touchStart', x, y); for (let i = 1; i <= 12; i++) { await touch('touchMove', x + dx * i / 12, y + dy * i / 12); await wait(16); } await touch('touchEnd'); await wait(120); };
   const tap = async q => { const [x, y] = await mid(q); await touch('touchStart', x, y); await touch('touchEnd'); await wait(200); };
-  const shown = () => ev('pmrKeys.shown()'), still = () => ev(`document.getElementById('freq').value+' '+document.querySelector('.scale').textContent.replace(/\\s+/g,' ')+' '+scrollY+' '+visualViewport.scale`);
+  const shown = () => ev('pmrKeys.shown()'), still = () => ev(`document.getElementById('dial').textContent+' '+document.querySelector('.scale').textContent.replace(/\\s+/g,' ')+' '+scrollY+' '+visualViewport.scale`);
   await send('Runtime.enable'); await send('Page.enable'); await send('Page.bringToFront'); await send('Emulation.setFocusEmulationEnabled', { enabled: true }); await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.doorWhole = true; window.doorHome = false;' + DOOR });
   await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: true }); await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await send('Page.navigate', { url: 'file://' + page });
