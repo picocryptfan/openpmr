@@ -27,6 +27,7 @@
       { id: 'log', name: 'Log', sections: ['log'] },
       { id: 'contest', name: 'Contest', sections: ['ct'] }] },
     { id: 'settings', name: 'Settings', views: [
+      { id: 'list', name: 'Settings', sections: [] },   // a phone's list of them, from facekeys-ui.js; wider, the list is beside each page
       { id: 'radio', name: 'Radio settings', sections: ['settings'] },
       { id: 'app', name: 'This app', sections: ['this-app'] }] },
     { id: 'radio', name: 'Radio', views: [
@@ -43,7 +44,7 @@
     { id: 'digital', name: 'Digital', groups: ['digital'] },
     { id: 'channels', name: 'Channels', groups: ['channels'] },
     { id: 'log', name: 'Log', groups: ['log'] },
-    { id: 'radio', name: 'Radio', groups: ['settings', 'radio'] },
+    { id: 'radio', name: 'Settings', groups: ['settings', 'radio'] },
   ];
   const SCOPE_ON_PHONE = ['operate', 'digital'];   // the phone shows the scope above these groups' views only
   const HOME = 'operate/receive', FIRST = 'radio/connection';
@@ -108,7 +109,7 @@
     JS8: 'M3 4h13v9H8l-5 4zM20 8v12l-4-3h-5', Text: 'M4 6h16M4 12h16M4 18h9', CW: 'M3 12h6M14 12h.01M19 12h2', Pictures: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5',
     Channels: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', Settings: 'M4 7h9M19 7h1M4 17h1M11 17h9M19 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM11 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0z', Log: 'M5 4h14v16H5zM9 8h6M9 12h6',
   };
-  const PHONE_PICS = { Operate: 'Radio', Digital: 'FT8', Channels: 'Channels', Log: 'Log', Radio: 'Settings' };
+  const PHONE_PICS = { Operate: 'Radio', Digital: 'FT8', Channels: 'Channels', Log: 'Log', Settings: 'Settings' };
   function picture(doc, a, name) {
     if (!PICS[name] || !doc.createElementNS) return a;
     const ns = 'http://www.w3.org/2000/svg', s = doc.createElementNS(ns, 'svg'), p = doc.createElementNS(ns, 'path');

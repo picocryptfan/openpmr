@@ -2,7 +2,7 @@
  * The Radio page's face: the keys right of the picture, the one sheet that opens over it, the number pad, the head's
  * values, and the settings' list (facekeys.js has the table and the pad's rule). The keys set the thing itself, through
  * the page's own controls, which stay where the phone's page has them and are borrowed by a sheet while it is open.
- * Wider than a phone only. Nothing here keys the transmitter: Hold to transmit is app.js's, Tune is tuner-ui.js's. */
+ * On a phone the keys come in the sheet too, from Keys under the frequency. Nothing here keys the transmitter: Hold to transmit is app.js's, Tune is tuner-ui.js's. */
 (function () {
   'use strict';
   const K = window.PmrFaceKeys, O = window.Oproto, N = () => window.PmrNav, $ = id => document.getElementById(id);
@@ -77,6 +77,8 @@
     return { b, v };
   }
   for (const k of K.HEAD) { const c = cell(k); heads.set(k, c); headBox.append(c.b); }   // the four that stay in reach on the other pages
+  const all = el('button', { type: 'button', id: 'fk-all', className: 'one' }, el('span', { textContent: 'Keys' })); all.setAttribute('aria-haspopup', 'dialog'); all.setAttribute('aria-controls', 'fk-sheet');
+  all.addEventListener('click', () => open(shown === 'keys' ? '' : 'keys')); headBox.append(all);
   let drawnFor = null;
   function keys() {   // the cells, once for each radio
     const s = session(), r = s && s.radio, id = r ? r.model + '/' + r.variant + '/' + s.has(O.Cap.VFO) + now().away : '';
@@ -92,10 +94,9 @@
     if (lock.parentElement === box) box.append(lock);
   }
   function draw() {
-    if (!wide.matches) return;
     readRows(); keys();
     const c = now(), up = !!st();
-    for (const [k, { b, v }] of radioPage() ? cells : heads) {
+    for (const [k, { b, v }] of radioPage() ? cells : shown === 'keys' ? [...cells, ...heads] : heads) {
       const t = VALUE[k] && (up || k === 'step') ? VALUE[k]() : '';
       put(v, t); b.classList.toggle('one', !t); b.classList.toggle('on', !!(ON[k] && up && ON[k](t)));
       set(b, 'aria-disabled', String(!!K.why(k, c)));
@@ -107,14 +108,16 @@
   // --- the sheet: one, over the picture; Close, its own key, Escape or a touch beside it shut it -------------------------
   const back = [];   // what a sheet borrowed: [node, where it stood]
   const borrow = node => { const at = document.createComment(''); node.before(at); back.push([node, at]); node.dataset.lent = '1'; return node; };
-  const NAMES = { pad: 'Frequency', sound: 'Volume and sound', picture: 'Spectrum' };
+  const NAMES = { keys: 'Keys', pad: 'Frequency', sound: 'Volume and sound', picture: 'Spectrum' };
   function open(id) {
     if (shown === id) return;
     for (const [node, at] of back.splice(0)) { at.replaceWith(node); delete node.dataset.lent; }
     body.textContent = ''; body.className = 'view'; shown = id; sheet.hidden = beside.hidden = !id;
-    if (id) { put($('fk-title'), NAMES[id] || K.KEYS[id].name); body.append(...FILL[id]()); body.scrollTop = 0; tell(''); }
+    if (id) { put($('fk-title'), NAMES[id] || K.KEYS[id].name); body.append(...FILL[id]()); body.scrollTop = 0; tell(''); foot(); if (id === 'keys') draw(); }
     for (const [k, { b }] of [...cells, ...heads]) if (K.KEYS[k].does === 'sheet') set(b, 'aria-expanded', String(k === id));
   }
+  // On a phone the sheet ends where Hold to transmit begins
+  const foot = () => { if (!wide.matches) document.documentElement.style.setProperty('--fk-foot', Math.max(0, window.innerHeight - $('ptt').parentElement.getBoundingClientRect().top) + 'px'); };
   const close = () => { const was = shown, had = sheet.contains(document.activeElement); open(''); if (had) for (const { b } of ways(was)) if (b.offsetParent) { b.focus(); break; } };
   const grid = (list, n = 3) => { const g = el('div', { className: 'fk-grid' }); g.style.setProperty('--n', n); g.append(...list); return g; };
   const pick = (name, small, on, go) => { const b = el('button', { type: 'button' }, el('b', { textContent: name }), ...(small ? [el('small', { textContent: small })] : [])); b.setAttribute('aria-pressed', String(!!on)); b.addEventListener('click', () => { go(); close(); }); return b; };
@@ -126,6 +129,7 @@
   const KEPT = 'openpmr-bands', kept = () => { try { return JSON.parse(localStorage.getItem(KEPT) || '{}') || {}; } catch (e) { return {}; } };
   function keep() { const s = st(), b = s && K.bandAt(s.rx_hz); if (!b) return; const k = kept(); if (k[b.name] !== s.rx_hz) { k[b.name] = s.rx_hz; try { localStorage.setItem(KEPT, JSON.stringify(k)); } catch (e) { /* storage off */ } } }
   const FILL = {
+    keys: () => [borrow(box)],
     band() { keep(); const at = K.bandAt((st() || {}).rx_hz || 0), k = kept(); return [grid(K.BANDS.map(b => { const hz = k[b.name] >= b.lo && k[b.name] <= b.hi ? k[b.name] : b.hz; return pick(b.name, K.mhz(hz), b === at, () => window.pmrTune.set({ rx_hz: hz })); }))]; },
     mode() {
       if (now().away) return [grid([...$('sideband').options].filter(o => o.value !== '').map(o => pick(o.textContent, '', o.selected, () => fire($('sideband'), o.value)))), p('From away the sideband can be changed here, the mode on the radio.')];
@@ -166,7 +170,7 @@
   // Nor does a scroll in it that runs out go on to the picture
   sheet.addEventListener('wheel', e => e.stopPropagation(), { passive: true });
   const radioPage = () => wide.matches && document.body.dataset.view === 'operate/receive';
-  $('strip').addEventListener('click', e => { if (radioPage() && e.target.closest('#dial, .unit')) { if (shown === 'pad') close(); else pad(); } });
+  $('strip').addEventListener('click', e => { if ((radioPage() || !wide.matches) && e.target.closest('#dial, .unit, .dial')) { if (shown === 'pad') close(); else pad(); } });
   // Before menu.js's own map (it is loaded after this file)
   window.addEventListener('keydown', e => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !wide.matches) return;
@@ -192,22 +196,25 @@
   $('smeter').addEventListener('click', () => { if (!radioPage()) return; const k = keyed() ? 'txmeter' : 'meter', c = now(); if (c.away) return; if (!c.control) tell('Ask for control first: this changes the radio.'); else if (rows[k]) setRow(k, (rows[k].value + 1) % 3).then(() => tell('Meter: ' + rowText(k) + '.')); else tell('This radio’s meter can’t be changed from the app.'); });
 
   // --- where the shared parts stand: the TX lock's key among the keys on the Radio page, in the bar on the others ---------
-  const lockHome = $('tx-lock').nextElementSibling, volume = $('rx-vol').closest('label'), volumeHome = volume.parentElement;
+  const lockHome = $('tx-lock').parentElement, lockNext = $('tx-lock').nextElementSibling, volume = $('rx-vol').closest('label'), volumeHome = volume.parentElement;
   const ALL = [['Radio settings', 'settings/radio'], ['This app', 'settings/app'], ['Connection', 'radio/connection'], ['Update', 'radio/update'], ['SWR sweep', 'radio/sweep'], ['Spots', 'operate/spots'], ['Satellites', 'operate/satellites'], ['WSPR', 'digital/wspr'], ['GPS', 'radio/gps'], ['Front panel', 'operate/panel'], ['Encryption keys', 'radio/keys']].map(([name, addr]) => ({ name, addr }));
   let viewWas = '';
   function place() {
-    const v = document.body.dataset.view, onSet = wide.matches && ALL.some(t => t.addr === v), radio = radioPage(), lock = $('tx-lock');
+    const v = document.body.dataset.view, listed = wide.matches ? ALL : ALL.filter(t => /^(settings|radio)\//.test(t.addr)), onSet = v === 'settings/list' || listed.some(t => t.addr === v), radio = radioPage(), lock = $('tx-lock');
+    if (v === 'settings/list' && wide.matches) { location.replace('#' + N().kept([{ addr: 'settings/radio' }])[0].addr); return; }
     document.body.dataset.set = onSet ? 'on' : 'off';
     if (v !== viewWas) { viewWas = v; open(''); }
-    if (radio) { box.append(lock); $('fk-vol').append(volume); } else { if (wide.matches) $('fk-ctl').before(lock); else $('tx-lock').parentElement !== lockHome.parentElement && lockHome.before(lock); if (!wide.matches && volume.parentElement !== volumeHome) volumeHome.querySelector('h2').after(volume); }
+    if (radio) { box.append(lock); $('fk-vol').append(volume); } else { if (wide.matches) $('fk-ctl').before(lock); else if (lock.parentElement !== lockHome) lockHome.insertBefore(lock, lockNext); if (!wide.matches && volume.parentElement !== volumeHome) volumeHome.querySelector('h2').after(volume); }
+    put($('set-name'), wide.matches || v === 'settings/list' ? 'Settings' : (ALL.find(t => t.addr === v) || { name: 'Settings' }).name);
     const list = $('set-list'); list.textContent = '';
-    if (onSet) for (const t of ALL.filter(x => !N().away(x.addr))) { const a = el('a', { href: '#' + t.addr, textContent: t.name }); if (t.addr === v) a.setAttribute('aria-current', 'page'); list.append(a); }
+    if (onSet) for (const t of listed.filter(x => !N().away(x.addr))) { const a = el('a', { href: '#' + t.addr, textContent: t.name }); if (t.addr === v) a.setAttribute('aria-current', 'page'); list.append(a); }
     if (onSet && !N().away('radio/connection')) for (const id of ['connect', 'demo', 'disconnect']) if (!$(id).hidden) { const b = el('button', { type: 'button', textContent: $(id).textContent, disabled: $(id).disabled }); b.addEventListener('click', () => $(id).click()); list.append(b); }
     for (const a of $('dash-tabs').children) if (onSet && a.textContent === 'Settings') a.setAttribute('aria-current', 'page');
     draw();
   }
   $('fk-sound').addEventListener('click', () => open(shown === 'sound' ? '' : 'sound'));
   $('fk-picture').addEventListener('click', () => open(shown === 'picture' ? '' : 'picture'));
+  $('set-back').addEventListener('click', () => { location.hash = '#settings/list'; });
   $('set-close').addEventListener('click', () => { location.hash = '#' + N().HOME; });
   $('fk-ctl').addEventListener('click', () => $('dash-ctl').click());
   const control = () => { const s = session(); put($('fk-ctl'), !s ? 'Not connected' : s.access === O.Access.CONTROL ? $('dash-ctl').textContent : 'Ask for control'); };
@@ -223,7 +230,7 @@
   new MutationObserver(idle).observe($('ptt-why'), { childList: true, characterData: true, subtree: true }); idle();
   new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ['data-view', 'data-side'] });
   wide.addEventListener('change', place);
-  setInterval(() => { if (!document.hidden && wide.matches) later(); }, 1000);
+  setInterval(() => { if (!document.hidden) later(); }, 1000);
   window.pmrKeys = { draw: later, meters, open, act, shown: () => shown, tell };
   place(); control();
 })();

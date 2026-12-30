@@ -23,10 +23,10 @@ test('an address names its view; anything else opens Connection, or Receive once
 });
 
 test('the phone bar: five tabs holding every group once, Settings under Radio; the scope over Operate and Digital only', () => {
-  assert.deepEqual(N.PHONE_TABS.map(t => t.name), ['Operate', 'Digital', 'Channels', 'Log', 'Radio']);
+  assert.deepEqual(N.PHONE_TABS.map(t => t.name), ['Operate', 'Digital', 'Channels', 'Log', 'Settings']);
   assert.deepEqual(N.PHONE_TABS.flatMap(t => t.groups).sort(), N.GROUPS.map(g => g.id).sort());
   assert.equal(N.tabOf('settings').id, 'radio');
-  assert.deepEqual(N.viewsOfTab(N.tabOf('settings')).map(v => v.addr).slice(0, 3), ['settings/radio', 'settings/app', 'radio/connection']);
+  assert.deepEqual(N.viewsOfTab(N.tabOf('settings')).map(v => v.addr).slice(0, 4), ['settings/list', 'settings/radio', 'settings/app', 'radio/connection']);
   assert.deepEqual(N.SCOPE_ON_PHONE, ['operate', 'digital']);
 });
 
