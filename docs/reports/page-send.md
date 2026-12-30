@@ -57,20 +57,25 @@ The review: `~/.local/state/openpmr/reviews/review-page-send.md`. Its patches we
 - **The layout check** measures the TX lock's longer words at each size, and at 800 wide. Its "old list (`#ch-restore`)": `KNOWN` is empty and nothing in `tools/` names `#ch-restore`; what was meant is not known.
 - **Tests mended:** the restore row compared bytes, but a write names empty fields too (now it compares what the channel holds); the simulated radio left orders that came together unread; `firm_refused` keyed the radio from another thread.
 
+## A firmware written while the radio sent (page-mend-4)
+- **It was the made-up radio.** Its answer to a start left out whether it sends (`writer.c`, `w_ask`: the environment was all zeros), so it never refused for that. The connector knows of a send only from what the radio pushes, and those words can get lost: two threads wrote to a port that doesn't wait. Measured: 31 and 32 broken frames in 400 key-ups before, 0 after. Which frames were lost on `e8f67ec09` is not known.
+- **The radio refuses:** at the start and again at the end of its notice (`fu_why` in `firmware/fwupdate/fwupdate.c`, called by `su_begin_why` and `fu_notice_poll`). Its host tests hold that: `test_serupd.c` ("transmitting: 1"), `test_fwupdate.c`, `test_fwupdate_glue.c` ("keyed in the notice: refused, reason 1"). The made-up radio now asks the same `fu_why`.
+- **Mended in the connector and the page as well (`aef048050`):** the connector asks the radio for its state just before each start, and starts nothing when it sends or doesn't say; the page starts nothing while its state says so. New rows: the word lost, keyed as the start gets there, keyed during the notice.
+- **`webview.py`:** a read of the flash near its end took the made-up radio 180 ms, and it refused sectors 10 and 11, which the page reads and the firmware allows. Mended there (`0af6e001b`).
+- **The row "it is offered nothing that sends"** was from before this branch: on the cable the PTT is offered now, over the line not.
+- **The layout check** stopped at the cable's sizes since its door still looked for the bar "left on". It now follows `near_rule`, looks for the keys that send, and measures the TX lock in the bar, at 800 wide too. On a phone with large text the lock's words take two lines.
+- **`#ch-restore`** is the file field of Restore in Channels, which `webview.py` uses; nothing in `tools/` ever named it. Dropped.
+
 ## What has run
-- On `e8f67ec09` (`page-mend-2/d.log`): `firm_writes` 24 right, 0 failed; `webview.py` 42 right, 1 failed (the restore row above); `firm_refused` 21 right, 4 failed: **while the radio sent, a firmware was written**, and the three rows after it failed for that. On `50491e3ba` with the simulator's mend: 24 right, 0 failed. The cause is not proven: two threads wrote to the made-up radio's port at once, which can lose the frame that says it sends.
-- On this job's edits, web tests of the touched files one by one: 127 passed, 3 failed; two mended, the third needs a git folder and the copy had none. `serial-update.test.js` failed one stock test once beside another run, and passed 58 of 58 alone.
-- **Not seen yet on the last commit of code:** the new rows in `webview.py` have never passed (their first run stopped at the unread orders). Not tried: Dashboard, a radio.
-- Queued behind a merge check, logs in `~/.cache/tmp/page-mend-3/`: `b.log` (`webview`, `firm_writes`, `layout`), then `c.log` (build, web, cargo, `firm_deaths`, `webview`, `run.py` whole). `page-mend-2/e.log` is `e8f67ec09`'s broken copies and whole runs.
+Runs on `bbebc1607` wait for a merge check: `~/.cache/tmp/page-mend-4/a.log` and `b.log`.
 
 ## For the security reader, first
 1. `page_ptt`, `finger`, `page_off` and the word `key`: can any order of the page's and Dashboard's messages key the radio after a hold has ended?
-2. `near_rule`: all but `KEYS` and `UPDATES` goes to the radio. Is each writing message safe from a page?
-3. `stop` and `beacon`: a Stop changes a setting now.
-4. `page-update.md`, its own five.
+2. `begin` in `update.rs`: STATE_GET, then UPDATE_BEGIN. A key-up between the two is the radio's to refuse.
+3. `near_rule`: all but `KEYS` and `UPDATES` goes to the radio. Is each writing message safe from a page?
+4. `stop` and `beacon`: a Stop changes a setting now.
+5. `page-update.md`, its own five.
 
 ## Next
-1. Read `b.log`, `c.log` and `page-mend-2/e.log`; mend what failed, the new `webview.py` rows first. Again: `bash ~/.cache/tmp/page-mend-3/go4.sh LABEL build web cargo firm_refused firm_deaths webview whole layout` (it runs over the clone in that folder, not the worktree).
-2. The worktree is behind this branch until `e.log`'s run ends: then `git pull --ff-only` in it.
-3. For the security reader: the connector knows that the radio sends only from what the radio pushes. Should it ask before a firmware's start? A real radio refuses a start while it transmits (reason 1); the simulated one isn't told.
-4. Tell Dashboard's session: `sends_on`, `note`, the text on starts, the Update page. `link-stops` has the radio's half of M2 and L1.
+1. Read `a.log` and `b.log`; then `go.sh c firm_writes firm_deaths whole` and `mut9.py` in the same folder (over its clone, on the last code commit).
+2. Tell Dashboard's session: `sends_on`, `note`, the text on starts, the Update page. `link-stops` has the radio's half of M2 and L1.
