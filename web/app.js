@@ -906,7 +906,11 @@
   // press while another send is on is its stop; else the pointer is held and pressPtt asks, refused as it refuses.
   function bindPtt(b) {
     pttKeys.add(b);
-    b.addEventListener('pointerdown', e => { if (e.button !== 0) return; if (stopFirst()) { e.preventDefault(); return; } b.setPointerCapture(e.pointerId); pttHeld = { b, id: e.pointerId }; pressPtt(); e.preventDefault(); });
+    const down = e => { if (stopFirst()) { e.preventDefault(); return; } b.setPointerCapture(e.pointerId); pttHeld = { b, id: e.pointerId }; pressPtt(); e.preventDefault(); };
+    b.addEventListener('pointerdown', e => { if (e.button === 0) down(e); });
+    // The web view that never saw the mouse's button let go (another page of Dashboard's came over it), or has another button
+    // down, tells the next press as a move with that button's number, and its end too. A move alone has no number (-1).
+    b.addEventListener('pointermove', e => { if (e.button !== 0) return; if (!(e.buttons & 1)) pttPointerEnd(e); else if (!pttHeld) down(e); });
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, releasePtt);
     b.addEventListener('contextmenu', e => e.preventDefault());
   }
