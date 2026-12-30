@@ -416,13 +416,17 @@ def holds(image):
 
 def write(want, wait=10):
     """The key, and the page's question when it has one; then the words that hold this."""
+    global press
     tap("upd-write")
-    turn(0.3)
-    if js("return " + there("ask-yes")) is True:
-        global press
-        press += 1
-        js("document.querySelector('#ask-yes button').click(); return 1")
-    return until(f"{want}.test({UPD})", wait)
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        turn(0.3)
+        if js("return " + there("ask-yes")) is True:    # whenever it comes: on a busy computer later than one look
+            press += 1
+            js("document.querySelector('#ask-yes button').click(); return 1")
+        if until(f"{want}.test({UPD})", 0.3):
+            return True
+    return False
 
 
 port = str(pathlib.Path(keep.name) / "radio-port")
