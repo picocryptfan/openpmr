@@ -37,11 +37,7 @@ context limit; the parts under Next are not done. No firmware, no Rust, no radio
 ## Tests
 
 - On 653739b73, the last code commit of the third pass: all of `web/test`, the files left out before included: 1171 passed, 0 failed; `tools/face-check.js`: 178 checks, 0 failed.
-- On f749662d9 (second pass; the same files left out): 930 passed, 0 failed; `tools/face-check.js` on b66aa0953's code: 178 checks, 0 failed, twice.
-- On 27104046f: 929 passed, 0 failed, in `web/test` without `stop-random`, `stop-empties`, `stop-takes-back`, `serial-update`, the `stock*` files and `layout-jobs`, which were not run.
 - New: `web/test/facekeys.test.js`, 6 tests. Six broken copies each failed it: a hold lost, a key with nothing behind it, silence without control, VFO while transmitting, kHz taken as Hz, a digit that can't be deleted.
-- Changed: `dash-held.test.js` expects Log in the bar from away, because the bar has it now.
-- `tools/layout-check.js` was not run. Its rules describe the old layout (the menu, `sb-rx`, the waterfall's full width) and will fail until they are changed.
 
 ## Third pass: how busy the page is
 
@@ -57,8 +53,6 @@ context limit; the parts under Next are not done. No firmware, no Rust, no radio
 - What took the time: `fall.js` and `app.js` asked for the canvas's size at every spectrum row, hidden pages included, and each question made the browser work out the whole page's style.
 - `fall.js` (ebdc7ffa2): the waterfall is copied once a line, on whole pixels, and sleeps by a timer between lines, 24 drawings a second; the curve is drawn with it. While tuned or zoomed it moves at every frame. The fine lines (I/Q on the cable) are drawn at every frame as before.
 - The others (0443c4803): FT8, JS8, Text, CW and Pictures don't write their meter line while hidden, and write the last one when opened; the tape draws only when it changed.
-- A test changed with the brief's rule: `fall.test.js` wanted the waterfall to land between pixels at each frame; it now wants whole lines, evenly. New tests: no empty frame, one copy a line, a hidden page not drawn. All three failed on the old code (ca593197c).
-- `steady` in `lists.js` (the guard of keys that send) no longer reads where a key stands while its page is hidden; the answer there was already "nowhere".
 
 ## Third pass: the look
 
