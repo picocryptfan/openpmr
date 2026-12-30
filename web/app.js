@@ -323,7 +323,7 @@
     chLink(null);
     ui.access.hidden = ui.operator.hidden = true;
     cwStop();
-    session = null; demo = null; modeRow = null; lockIs(null); rowAt = -1; wanted = null;   // a dropped link drops its pending setting too, so it isn't sent to the next session
+    session = null; demo = null; modeRow = null; rowAt = -1; wanted = null; lockIs(null);   // a dropped link drops its pending setting too, so it isn't sent to the next session
     enableControls();
     if (inDash) { say((farWhy || 'The radio is gone.') + ' This page connects by itself when it is back.'); setTimeout(inDashOn, 300); return; }
     if (!hush) say(why && why.startsWith('home: ') ? why.slice(6) : why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again, farWhy));

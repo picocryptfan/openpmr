@@ -194,6 +194,8 @@ impl Con {
     pub fn page_off(&mut self) {
         if self.page.hold.take().is_some() {
             self.page.over = Some(self.page.press);
+            // the radio takes no PTT on before a PTT off then (main.rs, off_first), and the page, told that it is off, sends none
+            self.page_sends(t::PTT, self.page.last.wrapping_add(128), &[0]);
         }
     }
     /// A touch in the page, by Dashboard's own screen: `press` goes up with each, and the last comes again every 250 ms while the
