@@ -972,7 +972,11 @@ impl Inner {
         for what in l {
             if !done.contains(&what) {
                 done.push(what);
-                self.stop_send(what, now);
+                self.stop_send(id, what, now);
+                if what != Kind::Js8Auto {   // a stop from afar ends every send there is, so every program here is told
+                    let (ty, p) = what.stop();
+                    self.tell_stop(id, ty, &p);
+                }
             }
         }
     }
