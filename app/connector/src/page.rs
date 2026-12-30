@@ -111,9 +111,9 @@ pub struct Page {
     down: bool,
     touched: Option<Instant>,
     hold: Option<Hold>,
-    /// Its key-up was ended here: the touch then, and its last PTT on since. Those start nothing until a PTT off, another touch,
-    /// or a second without one.
-    over: Option<(Option<i64>, Instant)>,
+    /// Its key-up ended without a PTT off of its own: the touch then. A repeat that still comes, however late, starts nothing:
+    /// only a PTT off, another touch, a page that opens, or the page's word that a key went down (`key`) ends this.
+    over: Option<Option<i64>>,
     /// It started something that a tap starts, or pressed a key of the front panel, which can start any send.
     began: bool,
     keyed: bool,
@@ -185,11 +185,17 @@ impl Con {
     pub fn whole(&self) -> bool { !self.listen && !self.set.home }
     /// The page sends, or started a send that may still run.
     pub fn page_on(&self) -> bool { self.page.hold.is_some() || self.page.began || self.page.keyed }
+    /// What is sent now is the page's, as far as the hub knows: for the word `by` alone, never for an end.
+    pub fn page_runs(&self) -> bool { self.page_holds() || self.up.as_ref().zip(self.page.own).map_or(false, |(u, own)| u.road.hub.runs(own)) }
     pub fn page_holds(&self) -> bool { self.page.hold.is_some() }
     /// When its key-up ends if nothing more comes.
     pub fn page_until(&self) -> Option<Instant> { self.page.hold.as_ref().map(|h| h.until) }
     /// The radio is off.
-    pub fn page_off(&mut self) { self.page.hold = None; }
+    pub fn page_off(&mut self) {
+        if self.page.hold.take().is_some() {
+            self.page.over = Some(self.page.press);
+        }
+    }
     /// A touch in the page, by Dashboard's own screen: `press` goes up with each, and the last comes again every 250 ms while the
     /// finger stays. A key-up that a finger holds ends with it, whatever the page itself says.
     fn finger(&mut self, press: i64, down: bool) {
@@ -219,8 +225,7 @@ impl Con {
             Some(_) => {} // `finger`
             None => {
                 let press = self.page.press;
-                if let Some((_, at)) = self.page.over.as_mut().filter(|o| o.0 == press && o.1.elapsed() < HOLD) {
-                    *at = now;
+                if self.page.over == Some(press) {
                     return self.page_tell(t::PTT_STATE, f.seq, &[0, 0, 0]);
                 }
                 if self.key.is_some() {
@@ -236,7 +241,7 @@ impl Con {
     /// The page's key-up ends here, for `why`.
     pub fn page_unkey(&mut self, why: &'static str) {
         if self.page.hold.take().is_some() {
-            self.page.over = Some((self.page.press, Instant::now()));
+            self.page.over = Some(self.page.press);
             self.word = Some(why);
             self.page_sends(t::PTT, self.page.last.wrapping_add(128), &[0]);
         }
@@ -344,6 +349,12 @@ impl Con {
                 }
                 if let Some(n) = o.get("got").and_then(Value::as_u64) {
                     self.page.got = n;
+                    return;
+                }
+                if o.get("key") == Some(&Value::Bool(true)) {
+                    if !self.page.down {
+                        self.page.over = None; // a new press by the keyboard, which has no number; a finger's has
+                    }
                     return;
                 }
                 if let Some(on) = o.get("shown").and_then(Value::as_bool) {

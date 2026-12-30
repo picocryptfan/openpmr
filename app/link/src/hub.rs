@@ -1760,6 +1760,12 @@ impl Hub {
         g.drop_gone(now);
     }
 
+    /// A tune or a send that this client started still runs, as far as the radio has said.
+    pub fn runs(&self, id: u32) -> bool {
+        let g = lock(&self.inner);
+        g.tuned_by.map_or(false, |(c, _)| c == id) || g.sends.iter().any(|s| s.id == id)
+    }
+
     pub fn has_client(&self, id: u32) -> bool { lock(&self.inner).clients.contains_key(&id) }
 
     /// A client's bytes. False: no such client.

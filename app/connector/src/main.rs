@@ -285,6 +285,8 @@ struct Con {
     /// That goes out with the next press, never by itself: whoever ended it may be sending by now.
     off_first: bool,
     ended: Option<&'static str>,
+    /// After a Stop: what the APRS beacon was set to, 0 until the radio has said it.
+    beacon: Option<i32>,
     moved_by: Option<&'static str>,
     rows: BTreeMap<u16, i32>,
     line: String,
@@ -295,6 +297,9 @@ struct Con {
     page: page::Page,
     firm: firmware::Firm,
 }
+
+/// The row APRS beacon (hub::STARTS_TX): 0 is off, else every so many minutes.
+const APRS_BEACON: u16 = 16928;
 
 fn at() -> f64 { (SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as f64) / 1000.0 }
 fn inside(l: &[[u32; 2]], hz: u32) -> bool { l.iter().any(|r| (r[0]..=r[1]).contains(&hz)) }
@@ -320,7 +325,7 @@ impl Con {
         Con {
             out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, why: String::new(), done: None,
             want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, sound_no: None, sound_again: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None, off_first: false,
-            ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0, heard: Instant::now(), on_since: None, page: page::Page::default(), firm: firmware::Firm::default(),
+            ended: None, beacon: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0, heard: Instant::now(), on_since: None, page: page::Page::default(), firm: firmware::Firm::default(),
         }
     }
     fn tell(&self, v: Value) { self.out.put(false, &v) }
@@ -391,8 +396,11 @@ impl Con {
             return self.tell(json!({"type": "state", "at": at(), "hz": 0, "mode": "", "sending": false}));
         };
         let mut s = json!({"type": "state", "at": at(), "hz": n.hz, "mode": MODES.get(n.mode).unwrap_or(&""), "width": n.width, "sending": n.sending});
+        if n.tx != n.hz && self.has(2) {
+            s["sends_on"] = n.tx.into();
+        }
         if n.sending {
-            s["by"] = if self.key.is_some() || self.word.is_some() || self.page_on() { "this screen" } else if self.set.home { "the radio at home" } else { "the radio itself" }.into();
+            s["by"] = if self.key.is_some() || self.word.is_some() || self.page_runs() { "this screen" } else if self.set.home { "the radio at home" } else { "the radio itself" }.into();
         } else if let Some(e) = self.ended {
             s["ended"] = e.into();
         }
@@ -654,6 +662,17 @@ impl Con {
             }
             t::SETTING if p.len() >= 7 => {
                 let (item, v) = (u16le(p, 0), u32le(p, 3) as i32);
+                if item == APRS_BEACON && p[2] & 1 != 0 {
+                    match self.beacon {
+                        Some(0) if v > 0 => self.beacon = Some(v), // what it was; the answer to the change comes next
+                        Some(was) if was > 0 && v == 0 => {
+                            self.beacon = None;
+                            let every = if was == 1 { "minute".into() } else { format!("{was} minutes") };
+                            self.tell(json!({"type": "note", "text": format!("Stop turned the APRS beacon off. It was on, every {every}.")}));
+                        }
+                        _ => self.beacon = None,
+                    }
+                }
                 if !CONTROLS.iter().any(|c| c.2 == item) || p[2] & 1 == 0 {
                     return;
                 }
@@ -789,6 +808,10 @@ impl Con {
             if let Some(u) = &mut self.up {
                 u.control = false;
             }
+        }
+        if ty == t::SET_VALUE && self.beacon.map_or(false, |was| was > 0) && !self.pend.iter().any(|p| p.seq == Some(seq)) {
+            self.beacon = None;
+            self.tell(json!({"type": "note", "text": "The APRS beacon is still on: turn it off in the radio's settings."}));
         }
         if ty == t::PTT {
             if let Some(k) = self.key.take() {
@@ -1002,6 +1025,11 @@ impl Con {
             self.send(t::PTT, &[0]);
         }
         self.send(t::PTT, &[1]);
+        let hz = self.now().map_or(tx, |n| n.hz);
+        if tx != hz {
+            let mhz = |hz: u32| format!("{:.6}", hz as f64 / 1e6);
+            self.tell(json!({"type": "note", "text": format!("The radio sends on {} MHz, not on the {} MHz shown here: split, XIT or a shift is on.", mhz(tx), mhz(hz))}));
+        }
         Ok(false)
     }
     /// Our key-up ends, for `why`. The radio's PTT_STATE says when it is off.
@@ -1031,6 +1059,12 @@ impl Con {
                 self.word = Some("stop");
             }
             self.all_stops();
+            // the APRS beacon is a setting: it goes off as at the page's own Stop, and a note says how often it was on
+            if self.up.as_ref().map_or(false, |u| u.control) {
+                self.beacon = Some(0);
+                self.send(t::SET_GET, &APRS_BEACON.to_le_bytes());
+                self.send(t::SET_VALUE, &[&APRS_BEACON.to_le_bytes()[..], &[0; 4]].concat());
+            }
         } else {
             self.send(t::PTT, &[0]);
             if sending {

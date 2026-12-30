@@ -199,11 +199,13 @@ struct Fake {
     stock: bool,
     heard_by_stock: usize,
     lose_end: bool,
+    /// It loses the link at each start, and knows nothing of that start after.
+    forgets: bool,
 }
 impl Fake {
     fn new() -> Fake {
         Fake { flash: vec![0xFF; MOST], next: 0, size: 0, sha: vec![0; 32], state: st::IDLE, updater: false, release: "old".into(), begins: 0,
-            chunks: 0, cut: None, refuse: 0, noise: None, stock: false, heard_by_stock: 0, lose_end: false }
+            chunks: 0, cut: None, refuse: 0, noise: None, stock: false, heard_by_stock: 0, lose_end: false, forgets: false }
     }
     fn status(&self, sha: &[u8]) -> (u8, Vec<u8>) {
         let mut p = vec![self.state, self.refuse];
@@ -242,6 +244,9 @@ impl Fake {
             t::UPDATE_GET => (vec![self.status(&self.sha.clone())], false),
             t::UPDATE_BEGIN => {
                 self.begins += 1;
+                if self.forgets {
+                    return (vec![], true);
+                }
                 if self.refuse != 0 {
                     self.state = st::REFUSED;
                     return (vec![self.status(&[0; 32])], false);
@@ -423,6 +428,18 @@ fn a_radio_whose_last_update_failed_is_written_again() {
     assert_eq!(end, done());
     assert!(whole(&r, &b));
     assert_eq!(r.lock().unwrap().begins, 1);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_start_that_never_holds_is_not_tried_for_ever() {
+    let d = folder("forgets");
+    let b = image(64_000);
+    let r = Arc::new(Mutex::new(Fake { updater: true, forgets: true, ..Fake::new() }));
+    let its = r.clone();
+    let end = write(&r, &d, Some((job(&b), b.clone())), &Flags::default(), &[], move || its.lock().unwrap().begins < 6, |_| {});
+    assert!(matches!(&end, End::Stopped(w) if w.contains("again and again")), "{end:?}");
+    assert_eq!(r.lock().unwrap().begins, 2);
     let _ = fs::remove_dir_all(&d);
 }
 

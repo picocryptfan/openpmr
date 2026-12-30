@@ -1300,13 +1300,19 @@ def page_stops(a):
             r.radio.say(0x97, b"\1" + bytes(30))                     # an FT8 sequence runs, and its slot is over
             time.sleep(0.3)
             r.ok(not c.state()["sending"], "the radio doesn't send now")
+            beacon = sim_radio.ROWS[16928]
+            beacon[0] = 5
             for who, press in (("Dashboard's", lambda: c.ask(type="stop")), ("the page's", lambda: p.send(R.PTT, b"\0"))):
                 mark = len(r.radio.log)
                 press()
                 heard = lambda: {(k, b[:1]) for _, k, b in list(r.radio.log)[mark:]}
                 r.ok(soon(lambda: who != "Dashboard's" and not home and (R.PTT, b"\0") in heard() or {(R.PTT, b"\0"), (0x96, b"\0")} <= heard()), f"{who} Stop ends the sequence at the radio ({sorted(heard())})")
+                if who == "Dashboard's":
+                    said = lambda: [m["text"] for _, m in list(c.got) if m["type"] == "note" and "beacon" in m["text"]]
+                    r.ok(beacon[0] == 5 if home else soon(lambda: beacon[0] == 0 and said()) and "every 5 minutes" in said()[0], "the APRS beacon stays on from away" if home else f"and turns the APRS beacon off, and says so: {said()}")
                 r.radio.say(0x97, b"\1" + bytes(30))
                 time.sleep(0.3)
+            beacon[0] = 0
 
 
 TAPS = {"FT8": (0x96, b"\1\0\0\0CQ"), "JS8": (0x9E, b"\1\0\0HI"), "a picture": (0xB1, b"\1\1"), "WSPR": (0xDA, b"\1" + bytes(6)), "TUNE": (0xD7, b"\1"), "a CW text": (0x51, b"\1\1CQ"),
@@ -1364,6 +1370,16 @@ def page_taps(a):
         r.ok(r.radio.keyed, "while Dashboard's pings come, it goes on")
         c.ask(type="stop")
         soon(lambda: not r.radio.keyed)
+        # a run of the page's is over; then somebody takes the radio's own key
+        p.send(*TAPS["FT8"])
+        r.ok(soon(lambda: c.state().get("by") == "this screen"), "the page's run is by this screen")
+        p.send(0x96, bytes(7))
+        soon(lambda: not c.state()["sending"])
+        r.radio.going = None
+        r.radio.key(True)
+        r.ok(soon(lambda: c.state()["sending"]) and c.state().get("by") == "the radio itself", f"a hand on the radio's key after it is not: {c.state().get('by')}")
+        r.radio.key(False)
+        soon(lambda: not c.state()["sending"])
         # what somebody started at the radio isn't the page's
         r.radio.going = 0x96
         r.radio.key(True)
@@ -1466,13 +1482,42 @@ def page_held(a):
                 go["page"] = False
             off(r, *((0.4, 1.4) if "word" in how else (0, 0.4)), t0, how + ", whatever the page says")
             rest(go)
+        # the page stands still, its key-up ends, and one repeat of it comes 2 s late
+        for how in ("the finger still down", "the finger lifted", "another page of Dashboard's shown", "a key of the keyboard"):
+            go = hold(how != "a key of the keyboard")
+            go["page"] = go["screen"] = False
+            time.sleep(0.02)
+            t0 = time.monotonic()
+            if how == "the finger lifted":
+                p.down = False
+                c.say(type="page", press=n[0], down=False)
+            elif how == "another page of Dashboard's shown":
+                c.say(type="page", shown=False)
+            off(r, 0, 1.4, t0, how)
+            time.sleep(2)
+            t0 = time.monotonic()
+            p.send(R.PTT, b"\1")
+            r.ok(not soon(lambda: r.radio.keyed, 1), f"a repeat 2 s late doesn't key it again: {how}")
+            r.ok(any(k == R.PTT_STATE and b[:1] == b"\0" for _, k, _, b in p.frames(t0)), "and the page is told that it is off")
+            c.say(type="page", shown=True)
+            c.say(type="page", data={"key": True})
+            p.send(R.PTT, b"\1")
+            down = how == "the finger still down"
+            r.ok(soon(lambda: r.radio.keyed, 1) != down, "a new press of the keyboard " + ("doesn't, under that finger" if down else "does"))
+            p.down = False
+            p.send(R.PTT, b"\0")
+            r.ok(soon(lambda: not r.radio.keyed), "and ends")
+            time.sleep(0.2)
         # split: it sends where the radio sends
+        r.ok("sends_on" not in c.state(), "with no split no other frequency is named")
         r.radio.hz, r.radio.tx = 14_100_000, 14_200_000
         r.radio.state()
+        r.ok(soon(lambda: c.state().get("sends_on") == 14_200_000), "with split on the state says where a press goes out")
         go = hold(True)
         rest(go)
         r.ok(soon(lambda: not r.radio.keyed), "with split on it sends, and ends")
         r.ok(c.ask(type="send", press=99, on=True)["type"] == "done" and r.radio.keyed, "and so does Dashboard's Hold to talk")
+        r.ok(any(m["type"] == "note" and "14.200000" in m["text"] and "14.100000" in m["text"] for _, m in list(c.got)), "with a note that names both frequencies")
         p.send(R.PTT, b"\0")
         r.ok(soon(lambda: not r.radio.keyed) and soon(lambda: c.state().get("ended") == "stop"), "the page's red key ends that")
 
@@ -1662,10 +1707,11 @@ def firm_refused(a):
             ("one byte wrong on its way", "didn't get here whole", nothing, nothing, dict(image=bytes(bent), of=NEW)),
             ("its last piece missing", "didn't get here whole", nothing, nothing, dict(image=NEW, leave_out=True)),
             ("cut short, and said to be whole", "its size is wrong", nothing, nothing, dict(image=NEW[:32])),
+            ("past the last sector it may have", "That is no firmware for this radio", nothing, nothing, dict(image=firm(0x16_0020, "big", 6))),
             ("no start in it", "couldn't start it", nothing, nothing, dict(image=b"\0" * 4096)),
             ("said to be a stock release", "isn't a stock release", nothing, nothing, dict(image=NEW, stock=True)),
             ("no finger on the page", "finger on the page", lambda: time.sleep(1.2), nothing, dict(image=NEW, finger=False)),
-            ("the radio sends", "is sending", lambda: hand_on(1), lambda: hand_on(0), dict(image=NEW)),
+            ("the radio sends", "The radio is sending. Nothing was written", lambda: hand_on(1), lambda: hand_on(0), dict(image=NEW)),
             ("a beacon is on", "beacon", lambda: beacon(1), lambda: beacon(0), dict(image=NEW)),
             ("a full disk", "No space left", lambda: ((r.folder / "far/firmware").mkdir(exist_ok=True), (r.folder / "far/firmware/update.bin.new").symlink_to("/dev/full")), nothing, dict(image=NEW)),
             ("the radio's battery too low", "too low for an update", lambda: setattr(u.f, "mv", 10_000), lambda: setattr(u.f, "mv", 14_000), dict(image=NEW)),
