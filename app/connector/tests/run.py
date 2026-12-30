@@ -1283,6 +1283,10 @@ def page_whole(a):
         r.ok(got and got[0] == R.ERROR and got[1][0] == 7, "a second key-up, from the page, is refused")
         c.ask(type="send", press=1, on=False)
         r.ok(soon(lambda: not r.radio.keyed), "it ends at the lift")
+        p.down = True
+        p.send(R.PTT, b"\1")
+        r.ok(not soon(lambda: r.radio.keyed, 1), "and the touch that was refused keys nothing after it")
+        p.down = False
         at = time.monotonic()
         p.send(R.BYE)
         r.ok(p.open() and not any(k in (R.HELLO, R.BYE) for t, k, _ in r.radio.log if t > at), "the page leaves and comes back without ending the radio's session")
@@ -1550,6 +1554,18 @@ def page_held(a):
         p.send(R.PTT, b"\1")
         time.sleep(0.5)
         r.ok(not r.radio.keyed and not ons(mark), "and no repeat that comes just after keys it, under the same finger")
+        rest(go)
+        # the radio goes and comes back under the finger
+        go = hold()
+        t0 = time.monotonic()
+        r.radio.order("quiet 1")
+        r.ok(bool(c.radio(False, 15, t0)), "the radio stops answering")
+        soon(lambda: not r.radio.keyed)
+        mark, t0 = len(r.radio.log), time.monotonic()
+        r.radio.order("quiet 0")
+        r.ok(bool(c.radio(True, 15, t0)) and bool(p.open()), "and is back, and the page with it")
+        time.sleep(1)
+        r.ok(not r.radio.keyed and not ons(mark), "the same touch, still told by the page and by Dashboard, keys nothing there")
         rest(go)
         # the radio ends Dashboard's own Hold to talk: it wants a PTT off before the next PTT on
         press = 50
