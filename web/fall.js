@@ -102,13 +102,14 @@
       this.o = Object.assign({ speed: 24, dpr: 0, rate: 20, soft: 1, tint: true }, o);
       this.now = o.now || (() => (root.performance ? root.performance.now() : Date.now()));
       this.raf = o.raf || (f => (root.requestAnimationFrame ? root.requestAnimationFrame(f) : 0));
+      this.nap = o.nap || (o.raf || !root.requestAnimationFrame ? null : (f, ms) => setTimeout(f, ms)); this.asleep = null;
       this.still = o.still !== undefined ? o.still : !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
       this.clock = new Clock(1 / this.o.rate); this.level = new Level(o.level); this.high = new Level(o.level); this.hertz = 60; this.key = 1; this.gain = 0; this.most = 3; this.shaped = 0;
       this.rows = []; this.p = -1; this.w = 0; this.at = 0; this.to = null; this.span = this.wide = 0; this.pass = null; this.cost = 0; this.busy = false; this.f = null;
       this.look(o.look);
     }
     look(c) {
-      this.c = c; this.lut = ramp(c.ramp); this.fade = null;
+      this.shown = ''; this.c = c; this.lut = ramp(c.ramp); this.fade = null;
       if (this.ring) { for (let y = 0; y < this.H; y++) this.put(y); this.wake(); }
     }
     // --- what comes in
@@ -117,7 +118,7 @@
       let db = r.db; if (!db) { db = new Float32Array(n); for (let i = 0; i < n; i++) db[i] = r.floor + r.points[i] * r.step; }
       const now = this.now() / 1000;
       if (this.to === null) this.view(r.centre, this.o.span || r.span, true);
-      if (this.f && now - this.f.at < 0.4) { this.clock.stamp(now); this.match(r.centre, r.span, db); return this.wake(); }   // the fine lines are here
+      if (this.f && now - this.f.at < 0.4) { this.clock.stamp(now); this.match(r.centre, r.span, db); return this.rouse(); }   // the fine lines are here
       // more rows than lines: put them together by power, so noise gets smoother and nothing short is lost
       const many = Math.floor(1 / (this.v || this.o.speed) / this.clock.dt / 0.6), s = this.sum;
       if (s && (s.centre !== r.centre || s.n !== n || s.span !== r.span)) this.sum = null;
@@ -125,11 +126,11 @@
       if (many > 1) {
         const q = this.sum || (this.sum = { a: new Float32Array(n), n, k: 0, t: 0, centre: r.centre, span: r.span });
         for (let i = 0; i < n; i++) q.a[i] += Math.pow(10, db[i] / 10);
-        q.t += t; if (++q.k < many) return this.wake();
+        q.t += t; if (++q.k < many) return this.rouse();
         db = new Float32Array(n); for (let i = 0; i < n; i++) db[i] = 10 * Math.log10(q.a[i] / q.k);
         this.take({ t: q.t / q.k, centre: r.centre, span: r.span, db }, this.clock.dt * many); this.sum = null;
       } else this.take({ t, centre: r.centre, span: r.span, db: this.calm(db, r) }, this.clock.dt);
-      this.wake();
+      this.rouse();
     }
     // One look at noise jumps 6 dB from row to row and bin to bin: snow. A small change is taken slowly, a real one at once.
     calm(db, r) {
@@ -199,12 +200,13 @@
     view(centre, span, now) {
       if (this.to === null) now = true;
       if (span) this.wide = span;
+      const same = !now && centre === this.to && this.wide === this.span;
       const far = this.to !== null && Math.abs(centre - this.at) > 1.5 * Math.max(this.span, this.wide);
       this.to = centre;
       if (now || far || this.still) { if (far) this.clear(); this.at = centre; this.span = this.wide; }
-      this.wake();
+      if (same) this.rouse(); else this.wake();
     }
-    band(pass) { this.pass = pass; this.wake(); }   // { lo, hi, tune }, each in Hz from the middle: they stay put while the picture moves
+    band(pass) { this.pass = pass; this.rouse(); }   // { lo, hi, tune }, each in Hz from the middle: they stay put while the picture moves
     // Other canvases: a page that builds itself again goes on with the picture it had.
     on(falls, trace) { this.o.falls = falls; this.o.trace = trace || null; this.resize = true; this.fade = null; this.wake(); }
     other() { this.sum = this.mean = null; this.level.reset(); }   // the rows come from somewhere else now: another scale
@@ -215,7 +217,7 @@
 
     // --- the ring: line p of the picture is at row mod(-p, H), its column c (a frequency) at mod(c, W)
     fit(now) {
-      const cv = this.o.falls, d = Math.min(this.o.dpr || root.devicePixelRatio || 1, this.f ? this.most : Math.min(2, this.most)), w = Math.round(cv.clientWidth * d), h = Math.round(cv.clientHeight * d), pace = this.o.speed * d, v = this.hertz / Math.max(1, Math.round(this.hertz / pace));
+      const cv = box(this.o.falls), d = Math.min(this.o.dpr || root.devicePixelRatio || 1, this.f ? this.most : Math.min(2, this.most)), w = Math.round(cv.clientWidth * d), h = Math.round(cv.clientHeight * d), pace = this.o.speed * d, v = this.hertz / Math.max(1, Math.round(this.hertz / pace));
       if (w < 8 || h < 2 || !this.span) return false;
       const fine = !!(this.f || (this.o.fine && this.o.fine())), rate = fine ? v : pace, per = this.wide / w;
       if (w === this.w && h === this.h && d === this.d && rate === this.v && !this.resize) {
@@ -226,7 +228,7 @@
       this.shaped = now; const old = this.ring && { W: this.W, H: this.H, hz: this.per, v: this.v, p: this.p, lev: this.lev, from: this.from, till: this.till, cur: this.cur, top: this.top, range: this.range }, sized = w !== this.w || h !== this.h || d !== this.d;
       Object.assign(this, { w, h, d, W: 2 * w, H: h + 2, per, v: rate, resize: false, range: null, fade: null, key: this.key + 1, a: undefined });
       const { W, H } = this;
-      if (sized || cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } this.g = cv.getContext('2d', { alpha: false }) || cv.getContext('2d');
+      const c = this.o.falls; if (sized || c.width !== w || c.height !== h) { c.width = w; c.height = h; } this.g = c.getContext('2d', { alpha: false }) || c.getContext('2d');
       if (!this.ring) { this.ring = this.o.ring || page().createElement('canvas'); }
       this.ring.width = W; this.ring.height = H + 1; this.rg = this.ring.getContext('2d');
       if (!this.wd || sized || (old && old.v !== rate)) { this.wd = new Uint8Array(1024 * H); this.wm = new Float64Array(H); } this.lev = new Uint8Array(W * H); this.from = new Float64Array(H); this.till = new Float64Array(H);
@@ -296,38 +298,53 @@
     }
 
     // --- a frame
-    wake() { if (!this.busy) { this.busy = true; this.raf(() => this.tick()); } }
+    // Between two lines nothing on the picture changes, so it sleeps by a timer and draws when the next line is due.
+    // It doesn't ask for a frame then: headless Chromium 155 gave one up to a second late, while a drawing by timer shows at the next.
+    wake(ms) {
+      if (this.asleep !== null) { clearTimeout(this.asleep); this.asleep = null; this.busy = false; }
+      if (this.busy) return; this.busy = true;
+      const go = () => this.raf(() => this.tick());
+      if (ms > 0 && this.nap) this.asleep = this.nap(() => { this.asleep = null; if (root.document && root.document.hidden) go(); else this.tick(); }, ms); else go();
+    }
+    rouse() { if (!this.busy) this.wake(); }   // asleep, it wakes in time by itself
     tick() {
       this.busy = false;
       const t0 = this.now(), now = t0 / 1000, gone = this.was ? Math.min(0.25, now - this.was) : 1 / 60;
-      if (this.still && this.was && now - this.was < 0.24) { this.wake(); return; }   // asked for less motion: four steps a second
+      if (this.still && this.was && now - this.was < 0.24) { this.wake(1000 * (0.24 - now + this.was)); return; }   // asked for less motion: four steps a second
       if (this.f && now - this.f.at > 0.4) { this.f = null; this.level.reset(); this.fresh = null; this.clock = new Clock(1 / this.o.rate); this.clock.skip = now - this.T; }   // the radio sends, or the link is slow: its own rows again, from this line on
-      if (!this.o.falls.clientWidth || !this.fit(now)) { this.was = 0; return; }        // not on the screen: the next row asks again
-      this.pace(gone); this.was = now;
+      if (!box(this.o.falls).clientWidth || !this.fit(now)) { this.was = 0; return; }        // not on the screen: the next row asks again
+      if (this.slept) this.slept = false; else this.pace(gone); this.was = now;
       const move = this.to - this.at, grow = this.wide - this.span, near = Math.abs(move) < this.per * 0.6 && Math.abs(grow) < this.per * 2;   // both at one pace, so what the pointer is on stays under it
       if (move || grow) { const k = near ? 1 : 1 - Math.exp(-gone / 0.055); this.at = near ? this.to : this.at + move * k; this.span = near ? this.wide : this.span + grow * k; if (this.o.moved) this.o.moved(this); }
       const hub = this.o.fine && this.o.fine(); if (hub) hub.want(this, this.asks());
-      let run = true, frac = 1;
+      let run = true;
       if (this.f) this.glide(now, gone);
       else {
         const last = this.rows.length ? this.rows[this.rows.length - 1].t : 0, lag = 2 * Math.max(this.step || 0, 1 / this.v) * this.o.soft + Math.min(0.12, this.clock.dt);
-        const T = Math.max(this.T || 0, Math.min(now - this.clock.skip - lag, last)), pos = T * this.v, p = Math.floor(pos), fwd = T > (this.T || 0);
+        const T = Math.max(this.T || 0, Math.min(now - this.clock.skip - lag, last)), p = Math.floor(T * this.v), fwd = T > (this.T || 0);
         this.T = T;
         for (let q = Math.max(this.p + 1, p - this.H + 2); q <= p; q++) this.paint(q);
         this.p = Math.max(this.p, p);
-        run = fwd; frac = pos - p;
+        run = fwd;
       }
       const seen = this.span / this.per, one = Math.abs(seen - this.w) < 0.01, v0 = one ? Math.round(this.at / this.per - this.w / 2) : this.at / this.per - seen / 2;
-      for (let y = 0; y < this.H; y++) if (this.till[y] > this.from[y] && (v0 + seen > this.from[y] + this.W + 1 || v0 < this.till[y] - this.W - 1)) { this.lev.fill(0, y * this.W, (y + 1) * this.W); this.from[y] = this.till[y] = 0; this.put(y); }   // tuned so far that the ring would come round
-      this.copy(v0, this.still ? 1 : frac, seen, one);
-      const g = this.g; g.setTransform(this.d, 0, 0, this.d, 0, 0);
-      if (this.pass && this.o.tint) this.passband(g, this.h / this.d, 0.5);
-      if (this.o.marks) this.o.marks(g, this, 'falls');
-      g.setTransform(1, 0, 0, 1, 0, 0);
+      const a = this.o.tint && this.pass, shown = [this.p, v0, seen, this.key, a && [a.lo, a.hi, a.tune]].join();
+      const copy = shown !== this.shown; this.shown = shown;   // the waterfall is copied when a line has come or the picture moves
+      if (copy) for (let y = 0; y < this.H; y++) if (this.till[y] > this.from[y] && (v0 + seen > this.from[y] + this.W + 1 || v0 < this.till[y] - this.W - 1)) { this.lev.fill(0, y * this.W, (y + 1) * this.W); this.from[y] = this.till[y] = 0; this.put(y); }   // tuned so far that the ring would come round
+      if (copy) {
+        this.copy(v0, seen, one); const g = this.g; g.setTransform(this.d, 0, 0, this.d, 0, 0);
+        if (a) this.passband(g, this.h / this.d, 0.5);
+        if (this.o.marks) this.o.marks(g, this, 'falls');
+        g.setTransform(1, 0, 0, 1, 0, 0);
+      }
       const lively = this.o.trace ? this.trace(gone, v0, seen) : false;
       this.cost += (this.now() - t0 - this.cost) * 0.05;
       if (this.o.drawn) this.o.drawn(this);
-      if (run || move || grow || lively || now - this.clock.last < 0.5) this.wake();
+      if (run || move || grow || lively || now - this.clock.last < 0.5) {
+        if (this.f || move || grow) return this.wake();
+        const by = Math.max(1, Math.ceil(this.v / 30)), line = run ? (this.p + by) / this.v - this.T : 1 / 24;   // 24 pictures a second at 24, 48 or 72 lines
+        this.slept = !!this.nap; this.wake(1000 * (this.o.trace ? Math.min(line, 1 / 24) : line));
+      }
     }
     pace(gone) {   // the screen's own rate, for whole lines a frame; and one that can't keep up gets fewer pixels: 3 for each of its own, then 2, then 1
       this.gap = (this.gap || 1 / 60) * 0.985 + gone * 0.015; this.count = (this.count || 0) + 1;
@@ -336,13 +353,13 @@
       if (this.o.dpr || this.count <= 240 || this.gap <= 0.034 || this.most === 1 || (root.devicePixelRatio || 1) <= 1) return;
       this.most = Math.min(this.most, Math.ceil(root.devicePixelRatio), this.f ? 3 : 2) - 1; this.count = 0; this.resize = true;
     }
-    copy(v0, frac, seen, one) {
-      const { g, ring, w, h, W, H } = this, y0 = mod(-this.p, H), dy = frac - 1, top = H - y0, x0 = mod(v0, W), n = Math.min(seen, W - x0), k = w / seen;
-      g.imageSmoothingEnabled = !(one && frac === 1); if (!one) { g.fillStyle = this.c.ground; g.fillRect(0, 0, w, h); }
+    copy(v0, seen, one) {
+      const { g, ring, w, h, W, H } = this, y0 = mod(-this.p, H), top = H - y0, x0 = mod(v0, W), n = Math.min(seen, W - x0), k = w / seen;
+      g.imageSmoothingEnabled = !one; if (!one) { g.fillStyle = this.c.ground; g.fillRect(0, 0, w, h); }
       for (const [sx, dx, cw] of n < seen ? [[x0, 0, n], [0, n, seen - n]] : [[x0, 0, seen]]) {
         const dw = one ? cw : cw * k, at = one ? dx : dx * k;
-        if (top < h + 1) g.drawImage(ring, sx, 0, cw, h + 1 - top, at, dy + top, dw, h + 1 - top);
-        g.drawImage(ring, sx, y0, cw, Math.min(top + 1, h + 2), at, dy, dw, Math.min(top + 1, h + 2));
+        if (top < h + 1) g.drawImage(ring, sx, 0, cw, h + 1 - top, at, top, dw, h + 1 - top);
+        g.drawImage(ring, sx, y0, cw, Math.min(top + 1, h + 2), at, 0, dw, Math.min(top + 1, h + 2));
       }
     }
     passband(g, h, much) {
@@ -354,7 +371,7 @@
 
     // --- the trace: rises quickly to a signal, slowly in the noise, and falls gently; a thin line keeps the peaks
     trace(gone, v0, seen) {
-      const cv = this.o.trace, d = this.d, w = this.w, h = Math.round(cv.clientHeight * d), { W, cur, top, tgt, held, c } = this, level = this.f ? this.high : this.level, sc = w / seen;
+      const cv = this.o.trace, d = this.d, w = this.w, h = Math.round(box(cv).clientHeight * d), { W, cur, top, tgt, held, c } = this, level = this.f ? this.high : this.level, sc = w / seen;
       if (h < 8) return false;
       if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; this.fade = null; }
       const g = cv.getContext('2d'), r = this.fresh; let lively = false;
@@ -394,13 +411,21 @@
       g.beginPath(); line(cur); g.lineWidth = 1.5; g.strokeStyle = c.trace; g.stroke();
       g.lineTo(cw + 1, ch + 1); g.lineTo(-1, ch + 1); g.closePath(); g.fillStyle = this.fade; g.fill();
       if (said.length) {
-        g.font = '500 12px ' + (this.o.font || 'ui-monospace, monospace'); g.textBaseline = 'alphabetic';
+        const font = '500 12px ' + (this.o.font || 'ui-monospace, monospace'); if (cv.said !== font + w + h) { g.font = font; cv.said = font + w + h; }   // said again only on another size: it makes the browser work out the page's style
+        g.textBaseline = 'alphabetic';
         for (const [t, yy] of said) { g.fillStyle = alpha(c.ground, 0.85); g.fillRect(2, yy - 11, t.length * 7.3 + 6, 15); g.fillStyle = c.words; g.fillText(t, 5, yy); }
       }
       if (this.o.marks) this.o.marks(g, this, 'trace');
       return lively;
     }
   }
+  // A canvas's size without asking for a layout at each frame: read once, and again when the browser says that it changed
+  const boxes = new WeakMap(), box = cv => {
+    if (!root.ResizeObserver) return cv;
+    let b = boxes.get(cv); if (b) return b;
+    const read = () => { b.clientWidth = cv.clientWidth; b.clientHeight = cv.clientHeight; };
+    boxes.set(cv, b = {}); read(); new root.ResizeObserver(read).observe(cv); return b;
+  };
   const LIFT = 4;   // the picture starts this many dB under the noise, so the noise itself has some depth
 
   // --- the receive audio as rows: 12 kHz samples in (AUDIO format 2), a power spectrum from 0 to 3000 Hz out -----------
@@ -466,7 +491,7 @@
     }
     row(from, r) { if (from !== this.from) { this.from = from; if (from !== 'fine') this.fall.other(); } this.fall.push(r); }
     spectrum(f) {
-      const now = this.fall.now() / 1000, cv = this.fall.o.falls, there = !!(cv.clientWidth && cv.clientHeight);
+      const now = this.fall.now() / 1000, cv = box(this.fall.o.falls), there = !!(cv.clientWidth && cv.clientHeight);
       const st = (this.state && this.state()) || (this.s && this.s.state), mid = st && f.span_hz ? f.centre_hz - f.span_hz / 1024 - st.rx_hz : 0; if (Math.abs(mid) < 1500) { this.same = mid === this.maybe ? this.same + 1 : 0; this.maybe = mid; if (this.same > 4) this.past = Math.abs(mid) < 60 ? 0 : mid; }   // in CW the audio's 0 Hz is the dial plus the pitch: the points' middle says so
       if (this.fall.f) { this.quiet(); if (this.tuned()) this.recolour(now); if (there && f.points && f.points.length) this.row('fine', { centre: this.flip ? -f.centre_hz : f.centre_hz, span: f.span_hz, points: this.flip ? Uint8Array.from(f.points).reverse() : f.points, floor: f.floor_dbm_x10 / 10, step: f.step_x10 / 10 || 1 }); return; }
       if (!there) this.began = 0; else this.began = this.began || now;
@@ -477,7 +502,7 @@
     }
     recolour(now) { if (now - this.looked > 1) { this.looked = now; const was = this.colours, l = this.look(); if (was !== this.colours) this.fall.look(l); } }
     audio(f) {
-      const now = this.fall.now() / 1000, cv = this.fall.o.falls; share.came = now;
+      const now = this.fall.now() / 1000, cv = box(this.fall.o.falls); share.came = now;
       if (f.format !== 2 || !cv.clientWidth || this.fall.f || !this.tuned()) return;
       const b = f.samples, n = b.length >> 1, pcm = new Float32Array(n);
       for (let i = 0; i < n; i++) pcm[i] = ((b[2 * i] | b[2 * i + 1] << 8) << 16 >> 16) / 32768;
@@ -495,7 +520,7 @@
   }
   const audio = (id, o) => new AudioFall(id, o);
 
-  const api = { Fall, AudioFall, audio, Level, Clock, Ear, ramp, lab, unlab, alpha, LIFT };
+  const api = { Fall, AudioFall, audio, Level, Clock, Ear, ramp, lab, unlab, alpha, box, LIFT };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PmrFall = api;
 })(typeof window !== 'undefined' ? window : globalThis);

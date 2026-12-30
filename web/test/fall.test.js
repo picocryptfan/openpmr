@@ -13,8 +13,8 @@ function canvas(w, h) {
 }
 function rig(o) {
   const r = { t: 5000, asked: 0, falls: canvas(400, 100), trace: canvas(400, 60) };
-  r.fall = new Fall(Object.assign({ falls: r.falls, trace: r.trace, ring: canvas(1, 1), look: LOOKS.night.fall, dpr: 1, still: false, now: () => r.t, raf: f => { r.next = f; r.asked++; } }, o));
-  r.frame = () => { const f = r.next; r.next = null; r.t += 1000 / 60; if (f) f(); };
+  r.fall = new Fall(Object.assign({ falls: r.falls, trace: r.trace, ring: canvas(1, 1), look: LOOKS.night.fall, dpr: 1, still: false, now: () => r.t, raf: f => { r.next = f; r.asked++; }, nap: (f, ms) => { r.due = r.t + ms; r.alarm = f; return 0; } }, o));
+  r.frame = () => { const f = r.next; r.next = null; r.t += 1000 / 60; if (f) f(); if (r.alarm && r.t >= r.due - 1e-6) { const a = r.alarm; r.alarm = null; a(); } };
   r.push = (centre, tone, span = 48000, n = 512) => { const db = Float32Array.from({ length: n }, noise); if (tone !== undefined) { const i = Math.floor((tone - centre + span / 2) / span * n); db[i] = -70; } r.fall.push({ centre, span, db }); };
   r.run = (secs, centre, tone, each) => { let due = r.t, k = 0; const late = [0, 14, -12, 9, 18, -17, 3, -6], end = r.t + secs * 1000; while (r.t < end) { while (r.t >= due + late[k % 8]) { r.push(centre, tone); due += 50; k++; } r.frame(); if (each) each(); } };
   return r;
@@ -37,11 +37,19 @@ test('the floor follows the noise slowly, a burst does not pump it, another band
   assert.ok(Math.abs(l.floor - quiet - 20) < 3, 'noise 20 dB up is taken within 2 s: ' + (l.floor - quiet).toFixed(1));
 });
 
-test('the picture moves by the clock: the same part of a pixel each frame, however the rows come', () => {
-  const r = rig(); let at = []; r.run(4, 14e6, 14005000, () => at.push(r.fall.T * r.fall.v)); at = at.slice(120);
-  const steps = at.slice(1).map((v, i) => v - at[i]);
-  assert.ok(steps.every(s => Math.abs(s - 24 / 60) < 0.15), 'steps ' + Math.min(...steps).toFixed(3) + ' to ' + Math.max(...steps).toFixed(3) + ' pixels, 0.4 wanted');
-  const dy = r.falls.calls.filter(c => c[0] === 'drawImage').map(c => c[7]); assert.ok(dy.some(v => v % 1 !== 0), 'and lands between the pixels');
+test('the picture moves by the clock: a line at a time, evenly, however the rows come', () => {
+  const r = rig(); let at = []; r.run(4, 14e6, 14005000, () => { if (at.length && at[at.length - 1][1] === r.fall.p) return; at.push([r.t, r.fall.p]); }); at = at.slice(30);
+  assert.ok(at.length > 50 && at.slice(1).every((v, i) => v[1] === at[i][1] + 1), 'no line skipped');
+  const gaps = at.slice(1).map((v, i) => v[0] - at[i][0]); assert.ok(gaps.every(g => g > 24 && g < 60), 'gaps ' + Math.min(...gaps).toFixed(0) + ' to ' + Math.max(...gaps).toFixed(0) + ' ms, 42 wanted');
+  const dy = r.falls.calls.filter(c => c[0] === 'drawImage').map(c => c[7]); assert.ok(dy.length && dy.every(v => v % 1 === 0), 'and lands on whole pixels: sharp');
+});
+
+test('between two lines nothing is drawn: a copy of the waterfall a line, no frame asked for that stays empty', () => {
+  const r = rig(); r.run(3, 14e6, 14005000); let empty = 0; const tick = r.fall.tick; r.fall.tick = function () { const a = r.trace.calls.length; tick.call(this); if (r.trace.calls.length === a) empty++; }; const n = (c, k) => c.calls.filter(x => x[0] === k).length, p = r.fall.p, a = n(r.falls, 'drawImage'), t = n(r.trace, 'stroke'); let copies = 0, was = a;
+  r.run(2, 14e6, 14005000, () => { const now = n(r.falls, 'drawImage'); if (now > was) copies++; was = now; }); const lines = r.fall.p - p;
+  assert.ok(lines >= 45 && lines <= 51, lines + ' lines in 2 s'); assert.ok(copies <= lines, copies + ' copies for ' + lines + ' lines'); const drawn = (n(r.trace, 'stroke') - t) / 2; assert.ok(drawn > 40 && drawn <= 61, drawn + ' traces in 2 s'); assert.equal(empty, 0, 'a frame that drew nothing');
+  const before = n(r.falls, 'drawImage'); r.fall.look(LOOKS.trim.fall); r.frame(); assert.ok(n(r.falls, 'drawImage') > before, 'another look shows at once');
+  const moved = n(r.falls, 'drawImage'); r.fall.view(14001000); r.frame(); r.frame(); assert.ok(n(r.falls, 'drawImage') >= moved + 2, 'and a move at each frame');
 });
 
 test('a tone stands at its frequency; tuning moves the picture and keeps it', () => {
@@ -65,7 +73,7 @@ test('another size keeps the picture; another look colours it again', () => {
 
 test('nothing is drawn off the screen, and the loop ends when the rows do', () => {
   const r = rig(); r.falls.clientWidth = 0; r.push(14e6); r.frame(); assert.equal(r.next, null, 'hidden: no next frame'); assert.equal(r.falls.calls.length, 0);
-  r.falls.clientWidth = 400; r.run(2, 14e6); let n = 0; while (r.next && n < 1200) { r.frame(); n++; }
+  r.falls.clientWidth = 400; r.run(2, 14e6); let n = 0; while ((r.next || r.alarm) && n < 1200) { r.frame(); n++; }
   assert.ok(n < 1200, 'at rest ' + (n / 60).toFixed(1) + ' s after the last row');
   const s = rig({ still: true }); let drawn = 0, was = 0; s.run(1, 14e6, undefined, () => { const n = s.falls.calls.filter(c => c[0] === 'drawImage').length; if (n > was) drawn++; was = n; }); assert.ok(drawn >= 3 && drawn <= 5, 'less motion asked for: ' + drawn + ' pictures in a second');
 });
