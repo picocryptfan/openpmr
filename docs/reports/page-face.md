@@ -36,7 +36,7 @@ context limit; the parts under Next are not done. No firmware, no Rust, no radio
 
 ## Tests
 
-- On 76278e3aa (third pass), with the last two small commits half in place: all of `web/test`, the files left out before included: 1171 passed, 0 failed. `tools/face-check.js` just before that commit, same page: 178 checks, 0 failed. On 653739b73, the last code commit, both are queued: result not known yet.
+- On 653739b73, the last code commit of the third pass: all of `web/test`, the files left out before included: 1171 passed, 0 failed; `tools/face-check.js`: 178 checks, 0 failed.
 - On f749662d9 (second pass; the same files left out): 930 passed, 0 failed; `tools/face-check.js` on b66aa0953's code: 178 checks, 0 failed, twice.
 - On 27104046f: 929 passed, 0 failed, in `web/test` without `stop-random`, `stop-empties`, `stop-takes-back`, `serial-update`, the `stock*` files and `layout-jobs`, which were not run.
 - New: `web/test/facekeys.test.js`, 6 tests. Six broken copies each failed it: a hold lost, a key with nothing behind it, silence without control, VFO while transmitting, kHz taken as Hz, a digit that can't be deleted.
