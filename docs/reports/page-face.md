@@ -1,6 +1,6 @@
 # page-face: the Radio page's new layout
 
-Branch `page-face`, from `page-send` (fc833cd92). Three passes so far, each stopped at its
+Branch `page-face`, from `page-send` (fc833cd92). Four passes so far, each stopped at its
 context limit; the parts under Next are not done. No firmware, no Rust, no radio used.
 
 ## What is built (27104046f)
@@ -65,9 +65,22 @@ context limit; the parts under Next are not done. No firmware, no Rust, no radio
 - All nine pages at the five sizes, night and day, measured by a script for keys under 44 px, words cut and anything past the edge; looked at by eye: 1280x568, 820x1180 by day, 390x844. In that first set CW, Text, Channels and Log had wrong addresses and showed Radio; they were taken again at 1280x568 and 390x844 only.
 - Mended (76278e3aa): the phone's Keys key stood in the head of every page and pushed it onto two lines (a fault of the second pass); a phone's fields, tabs and small keys were 40 px high; the file fields had the browser's own key. Text's "My call" row touched the edge (653739b73, not looked at again).
 
+## Fourth pass: the old layout out (99c1b40d1, 2e89d7ac0)
+
+- `page-send` (5ad6648e1) merged in first, no conflict (ea36bbfee); the stop, hold and lock tests on that merge: 191 passed, 0 failed.
+- Gone: the menu and `menu.js`, the light-or-dark key in the bar (it is under This app), the strip's buttons, its sheets and its status lines, the second set of meters, the frequency box, the keys around the screen with the drawn knob, the list at the side, the bar on top. 157 lines of dead styles went by a script that drops a selector only when nothing makes its id or class.
+- The controls the sheets borrow stand in one hidden place, `#fk-store`. The frequency and the S-meter are the same two parts at every width, the phone too, and each reading is written once.
+- The keyboard's map is `keyAction` in `facekeys.js`: F1, F2, F3, F6, F9, F10, digits, [ and ], Escape. Digits and a tap on the frequency open the pad on every page now, not on Radio only. Enter no longer opens the menu; 1 to 9 no longer pick a tile.
+- One control key (`#dash-ctl`), in the bar; on a phone beside the transmit key with TX lock. Connect radio and Try the demo stand on every page while no radio is connected, then on Connection.
+- Faults this mended: in our own app, Settings, Front panel was empty off a phone (its keys went into the hidden old place); the bar's names were almost invisible in our own app by day; Close in Settings was 40 px high.
+- Not touched: `Sender`, `halt()`, `barred`, `ontalk`, the PTT handling. The transmit key is not moved. The panel is no longer drawn again when the window crosses the phone's width, so the test that a held PTT key is let go there became one that no such redraw exists.
+- Tests taken out with what they tested: `menu.test.js`, the drawn knob, the sheets' buttons, the status line, the line that said why the Mode list was shut (the key says it now). New: the keyboard's map; one frequency and one meter, no old copy.
+- Looked at by day: Radio, CW, Front panel and the settings list at 390, 1280 and 820 wide; the phone's bottom row and the bar without a radio again after their mends (2e89d7ac0).
+- On 2e89d7ac0, the last code commit: `tools/face-check.js` 178 checks, 0 failed; all of `web/test` 1153 passed, 1 failed: `serial-update.test.js` line 354 (a link timeout while other jobs ran), which this job did not touch; the file alone, run again: 58 passed, 0 failed. On f432ae24c all of `web/test`: 1154 passed, 0 failed.
+
 ## Next, in this order
 
-1. The rest of the look: CW, Text, Channels and Log at 1280x800, 1366x768 and 820x1180; every colour theme (only orange at night was opened); not connected; from away; the transmitting head. The script is `~/.cache/tmp/page-face/p3/looks.js OUT SIZES LOOKS MODE` (MODE cable, away, none or tx).
-2. The old layout out (item 6), not started: the menu (`#menu`, `menu.js`), `#face` and `face.js`, the number side, `.sheet-btns`, `.scr-status`, `strip-meters` and the `data-held` rules that only moved things. At 800x600 an old rule still hides the S-meter. `strip`, `menu`, `face`, `screen`, `ask`, `panel-keys` and `vfo.test.js` describe parts of it. The meter readings are still written into hidden parts of it.
-3. `tools/layout-check.js` and `tools/layout-door.js` to the new face. Not run in this pass either; it will fail in the merge check until it is changed. `tools/face-check.js` is in the merge check now, as "web keys"; the merge check itself was not run with it.
+1. Remove what is left of the old styles that the new ones override: the script finds only names nothing makes. The rules from "dash-frame" to "look-build-4" and those on `data-held` still hold some.
+2. `tools/layout-check.js` and `tools/layout-door.js` to the new face (they still click `dash-menu`, `sb-rx`, `sb-power` and read `m-sig`, `freq`), with the standing checks of the brief's item 3, and `.ch-wrap` at 800x600 over the cable. `tools/web-smoke.js` (lines 59 to 84) and `app/connector/tests/webview.py` (lines 652 to 654) use the same old names. None of these four were run; they will fail until changed.
+3. The rest of the look: CW, Text, Channels and Log at 1280x800, 1366x768 and 820x1180; every colour theme; not connected; from away; the transmitting head. The script is `~/.cache/tmp/page-face/p4/looks.js OUT SIZES LOOKS MODE` (MODE cable, away, none or tx).
 4. The manual's app chapter (08: the bar, the Radio dashboard, the front panel, Menu and pages), CHANGELOG, hidden settings if a control went; then the draft pull request to `page-send`.
