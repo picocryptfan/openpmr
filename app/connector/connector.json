@@ -2,7 +2,7 @@
   "name": "OpenPMR radio",
   "about": "A PMR-171 with OpenPMR's firmware, on this computer's cable or at home.",
   "speaks": [1],
-  "run": ["openpmr-connector"],
+  "run": ["./openpmr-connector"],
   "listen": ["--listen-only"],
   "page": {"name": "OpenPMR", "file": "page/index.html"},
   "settings": [
