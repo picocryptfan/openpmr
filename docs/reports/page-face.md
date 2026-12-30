@@ -36,6 +36,7 @@ context limit; the parts under Next are not done. No firmware, no Rust, no radio
 
 ## Tests
 
+- On f749662d9 (second pass; the same files left out): 930 passed, 0 failed; `tools/face-check.js` on b66aa0953's code: 178 checks, 0 failed, twice.
 - On 27104046f: 929 passed, 0 failed, in `web/test` without `stop-random`, `stop-empties`, `stop-takes-back`, `serial-update`, the `stock*` files and `layout-jobs`, which were not run.
 - New: `web/test/facekeys.test.js`, 6 tests. Six broken copies each failed it: a hold lost, a key with nothing behind it, silence without control, VFO while transmitting, kHz taken as Hz, a digit that can't be deleted.
 - Changed: `dash-held.test.js` expects Log in the bar from away, because the bar has it now.
