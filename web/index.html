@@ -838,6 +838,10 @@ main#app .view table, main#app output, .scale { font-variant-numeric: tabular-nu
   #app #dash { display: contents; } .dash-name small { display: none; }
   #app #strip .sheet { top: 100%; bottom: auto; border-width: 0 0 1px; border-radius: 0; box-shadow: 0 6px 12px rgb(0 0 0 / 0.25); }
   #app #strip #freq { color: var(--ink); font-family: var(--tall); font-size: min(2.25rem, 9vw); min-width: 0; }
+  /* inside another program: no band on top, and the TX lock's key beside the transmit key, on every page */
+  :root[data-held] main#app.shell, :root[data-held] body[data-view] main#app.shell { grid-template-rows: 0 auto auto auto minmax(0, 1fr) auto; }
+  :root[data-held] #app #dash .ptt-row, :root[data-held] #app .ptt-row { gap: 8px; } :root[data-held] #app .ptt-row #ptt { flex: 1 1 0; min-width: 0; }
+  :root[data-held] #app .ptt-row #ptt-why { flex: 0 0 4.75rem; } :root[data-held] #app .ptt-row #tx-lock { flex: 0 0 5.25rem; min-height: 52px; padding: 0 2px; border-width: 1px; }
 }
 /* look-build-3: the mode pages as drawn. FT8 and JS8: one list with its keys under it and the waterfall's strip at the
    foot, the contact or the traffic beside it with what is sent. Nothing over the page's own room: the lists give way. */

@@ -408,7 +408,13 @@
   function openNote(on) { document.body.classList.toggle('ctl-open', on); $('dash-ctl').setAttribute('aria-expanded', String(on)); }
   $('dash-ctl').onclick = () => openNote(!document.body.classList.contains('ctl-open'));
   // Inside another program there is no strip on top: the key that opens the note is in the bar below
-  if (window.PmrLook && window.PmrLook.page) window.PmrLook.page.told(() => { const foot = document.querySelector('.dash-foot'), k = $('dash-ctl'); if (window.PmrLook.page.held() && foot && k.parentNode !== foot) foot.append(k, $('tx-lock')); });
+  if (window.PmrLook && window.PmrLook.page) window.PmrLook.page.told(() => { const foot = document.querySelector('.dash-foot'), k = $('dash-ctl');
+    if (!window.PmrLook.page.held() || !foot || k.parentNode === foot) return;
+    foot.append(k);
+    // on a phone's width there is no bar like that: the lock stands beside the transmit key, which is on every page
+    const phone = window.matchMedia('(max-width: 40rem)'), put = () => (phone.matches ? document.querySelector('.ptt-row') : foot).append($('tx-lock'));
+    put(); phone.addEventListener('change', put);
+  });
   // The radio's own TX lock, on every page: what it says, and a key that turns it. Shown where this page may transmit.
   // Off asks for a second tap within 3 s, as Settings asks before a TX row.
   let locked = null, sure = 0, sureAt = 0;
