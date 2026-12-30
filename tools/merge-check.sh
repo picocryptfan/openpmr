@@ -87,6 +87,7 @@ lane_host() {
   tools/capped.sh timeout 300 node --test web/test/ >build/mc-web-tests.log 2>&1; r=$?; echo "web tests rc=$r"; failing $r build/mc-web-tests.log; tm "web tests"
   out=$(tools/capped.sh timeout 120 node tools/page-load.js 2>&1); r=$?; echo "web page load rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web page load"
   out=$(tools/capped.sh timeout 480 node tools/layout-check.js --jobs 2 2>&1); r=$?; echo "web layout rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web layout"
+  out=$(FACE_MAX=300000 tools/capped.sh timeout 320 node tools/face-check.js 2>&1); r=$?; echo "web keys rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web keys"
   tools/capped.sh timeout 200 node tools/mockup-shot.js build/mockup-shot >/dev/null 2>&1; echo "mockup render rc=$? (every scene drawn, no script error)"; tm "mockup render"
 }
 lane_cargo() { (cd app && ../tools/capped.sh 8G timeout 2400 cargo test -q >/dev/null 2>&1); echo "app cargo tests rc=$?"; tm "app cargo tests"; }
@@ -110,11 +111,11 @@ echo "uhsdr dirty after $(gcount --short -- uhsdr) (want 0)"
 echo "head moved rc=$([ "$(git rev-parse HEAD)" = "$c0" ] && echo 0 || echo 1) (want 0)"
 echo "tracked files changed at end $(gcount --porcelain --untracked-files=no) (want 0)"
 # every result line is in build/merge-check.txt itself (only the verdict line starts with "result": the queue runner greps it), starts a line and has an rc=: a lane that stopped part-way, or
-# a line lost in the writing (a full disk), fails the check, naming what's missing (the 27 phases, then the rest)
+# a line lost in the writing (a full disk), fails the check, naming what's missing (the 28 phases, then the rest)
 want="build both ;build firmware-pmr171 ;build firmware-pmr171-boot ;build firmware-pmr171-negtest ;build firmware-pmr171-rx ;\
 pin check on build/;pin check on fw-i40h7-pmr171-rx.elf ;pin check on fw-i40h7.elf ;flash free ;app sizes ;txtick check ;\
 tools/panelsim/check.py ;tools/rfswitch/check.py ;tools/boardio/check.py ;tools/boardchips/check.py ;tools/pinmap/check.py ;\
-swd tests ;hw-dump tests ;txtick tests ;tool script tests ;firmware check test ;firmware hamlib ;pmr171 tests ;web tests ;web page load ;web layout ;\
+swd tests ;hw-dump tests ;txtick tests ;tool script tests ;firmware check test ;firmware hamlib ;pmr171 tests ;web tests ;web page load ;web layout ;web keys ;\
 app cargo tests ;mockup render ;files changed or untracked at start ;submodules ;lanes rc=;lanes joined ;\
 fx_tx symbols in the rx image ;uhsdr dirty after ;head moved ;tracked files changed at end "
 miss=$(awk -v want="$want" 'BEGIN { n = split(want, w, ";") }
