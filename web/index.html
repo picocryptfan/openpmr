@@ -1116,10 +1116,14 @@ body[data-view="digital/ft8"] #app #strip #ft8-slot, body[data-view="digital/js8
   #fk-say:not([hidden]) { position: absolute; left: 12px; bottom: 76px; display: block; z-index: 9; margin: 0; padding: 8px 12px; max-width: 28rem; border-radius: 2px; background: var(--fill); color: var(--on-fill); font: 600 16px/1.3 var(--semi); }
 /* A phone: the same keys, sheet and pad. Band, Mode, Filter and Power stand under the frequency on every page, and on Radio
    a fifth, Keys, opens all of them; a sheet lies over the page down to Hold to transmit, which stays in reach. */
+/* The phone's key for all the others: elsewhere they stand on the page */
+:is(#app, #F#F#F) #fk-head #fk-all { display: none; } @media (max-width: 40rem) { body[data-view="operate/receive"] :is(#app, #F#F#F) #fk-head #fk-all { display: flex; } }
+input[type=file]::file-selector-button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 2px; min-height: 32px; padding: 0 var(--s2); margin-right: var(--s2); }   /* the file fields' own key, dressed as ours */
 @media (max-width: 40rem) {
   :is(#app, #F#F#F) #strip :is(.sheet-btns, .sheet) { display: none; }
   #fk-head { order: 4; flex: 1 1 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
-  :is(#app, #F#F#F) #fk-head button { padding: 0 4px 0 7px; } body:not([data-view="operate/receive"]) #fk-head #fk-all { display: none; }
+  :is(#app, #F#F#F) #fk-head button { padding: 0 4px 0 7px; }
+  :is(#app, #F#F#F) :is(button, select, input:not([type=checkbox], [type=radio], [type=range]), .subtabs a, .button-like):not(#wf-marks *) { min-height: 44px; }   /* a finger's size: under this width there is only a finger */
   #strip #freq { pointer-events: none; }   /* a tap opens the pad */
   :is(#app, #F#F#F) #strip .tune button { width: 44px; min-height: 44px; }
   #fk[data-lent] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 50px; gap: 6px; }
