@@ -202,12 +202,13 @@ class Row:
     """One case: a radio of its own, and what it needs around it."""
     good, bad = 0, []
 
-    def __init__(self, name, a, delay=0.12, home=True, bind="127.0.0.1"):
+    def __init__(self, name, a, delay=0.12, home=True, bind="127.0.0.1", caps2=0):
         self.name, self.a, self.talks, self.home, self.road = name, a, [], None, None
         self.folder = pathlib.Path(tempfile.mkdtemp(prefix="openpmr-run-"))
         (self.folder / "home").mkdir()
         (self.folder / "far").mkdir()
         self.radio = sim_radio.Radio()
+        self.radio.caps2 = caps2                # before the home end opens its session
         threading.Thread(target=self.radio.run, daemon=True).start()
         if home:
             self.home = Home(a.home, self.radio.port, str(self.folder / "home"), bind)
@@ -335,8 +336,7 @@ def fine_rows(a):
         t0 = time.monotonic()
         c.ask(type="want", list=[{"stream": "spectrum", "points": 1400, "per_second": 15, **part}])
         return c.wait(lambda m: m["type"] == "spectrum" and len(base64.b64decode(m["points"])) == n and abs(m["span"] - part.get("span", 48_000)) < 20, 8, t0)
-    with Row("fine rows", a) as r:
-        r.radio.caps2 = 1 << 9
+    with Row("fine rows", a, caps2=1 << 9) as r:
         c = r.paired(tune=False)
         c.radio()
         for part in ({}, {"hz": 7_100_000, "span": 6000}):
