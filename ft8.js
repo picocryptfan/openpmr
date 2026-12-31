@@ -25,17 +25,32 @@
 
   // Sending (cap bit 14). Each call is one operator's tap: nothing here sends on its own.
   const HZ_MIN = 200, HZ_MAX = 2900;
-  // a callsign the radio can send: 3-11 of A-Z, 0-9 and /, with a digit; a grid: 4 characters, as FN74
+  // a callsign the radio can send: 3-11 of A-Z, 0-9 and /, with a digit; a grid in a message: 4 characters, as FN74
   function checkCall(c) { return /^[A-Z0-9/]{3,11}$/.test(c) && /[0-9]/.test(c); }
   function checkGrid(g) { return /^[A-R]{2}[0-9]{2}$/.test(g); }
+  // The radio's own station (station-grid): 4, 6 or 8 characters, the messages using the first 4; '' for anything else, else FN44aa
+  function ownGrid(g) {
+    const m = /^([A-R]{2}[0-9]{2})(?:([A-X]{2})([0-9]{2})?)?$/.exec((g || '').trim().toUpperCase());
+    return m ? m[1] + (m[2] || '').toLowerCase() + (m[3] || '') : '';
+  }
   // FT8_STATION's text as { call, grid }
   function parseStation(t) { const [call, grid] = (t || '').trim().split(/\s+/); return { call: call || '', grid: grid || '' }; }
-  // FT8_STATION: the radio stores the station and answers with it as stored; '' and '' clear it
+  // FT8_STATION: the radio stores the station and answers with it, 4 characters of the grid; '' and '' clear it. A longer grid
+  // goes to the Station row as its text, which a radio from before it refuses
   async function setStation(s, call, grid) {
     call = (call || '').trim().toUpperCase(); grid = (grid || '').trim().toUpperCase();
     if (call || grid) {
       if (!checkCall(call)) throw new Error('A callsign is 3 to 11 letters, digits or /, with a digit.');
-      if (!checkGrid(grid)) throw new Error('A grid is 2 letters and 2 digits, as FN74.');
+      if (!ownGrid(grid)) throw new Error('A grid is 2 letters and 2 digits, as FN44, or 6 characters, as FN44aa.');
+    }
+    if (grid.length > 4) {
+      const item = s.has(O.Cap.SETTINGS) ? await O.rowItem(s, 'ft8_station') : null;
+      const r = item == null ? null : await s.request(T.SET_TEXT, { item, text: call + ' ' + ownGrid(grid) }, [T.SETTING])
+        .catch(e => { if (e && e.code === O.Err.BAD_VALUE) return null; throw e; });
+      const got = r && stationFromSetting(r, item);
+      if (!got) throw new Error('This radio takes a grid of 4 characters. A newer firmware takes 6.');
+      s.stationRead = null;
+      return got;
     }
     const got = await s.request(T.FT8_STATION, { station: call ? call + ' ' + grid : '' }, [T.FT8_STATION]);
     return parseStation(got.station);
@@ -93,7 +108,7 @@
     clear() { this.slots = []; }
   }
 
-  // The station the radio stores (ids 525-532), read as its settings row FT8 station (oproto.js ROWS).
+  // The station the radio stores (ids 525-532), read as its settings row Station (oproto.js ROWS).
   // { call, grid }; NONE reads as empty; null when the reply isn't that item or its text isn't a station, so a page
   // keeps its own field.
   function stationFromSetting(s, item) {
@@ -101,7 +116,7 @@
     const t = (s.text || '').trim().toUpperCase();
     if (!t || t === 'NONE') return { call: '', grid: '' };
     const st = parseStation(t);
-    return checkCall(st.call) && (!st.grid || checkGrid(st.grid)) ? st : null;
+    return checkCall(st.call) && (!st.grid || ownGrid(st.grid)) ? { call: st.call, grid: ownGrid(st.grid) } : null;
   }
   // Read once a session, after HELLO; null when the radio has no settings cap, no such item, or a read fails.
   function readStation(s) {
@@ -127,7 +142,7 @@
     ['20 m', 14074, 14080], ['17 m', 18100, 18104], ['15 m', 21074, 21140], ['12 m', 24915, 24919], ['10 m', 28074, 28180],
     ['6 m', 50313, 50318], ['2 m', 144174, 144170]];
   const api = { MODE_NAMES, modeName, DIALS, stationFromSetting, readStation, setMode, setClock, dayMs, slotTime, timeOfDay, cells, Decodes, SLOT_MS,
-    HZ_MIN, HZ_MAX, checkCall, checkGrid, parseStation, setStation, send, stop, txLine, caller };
+    HZ_MIN, HZ_MAX, checkCall, checkGrid, ownGrid, parseStation, setStation, send, stop, txLine, caller };
   root.OprotoFt8 = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

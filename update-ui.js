@@ -6,6 +6,7 @@
   const $ = id => document.getElementById(id);
   const li = (t, bad) => { const e = document.createElement('li'); e.textContent = (bad ? 'Refused: ' : '') + t; return e; };
   const when = t => new Date(t).toLocaleString();
+  let reading = false;   // a picked file is being read and checked: no step starts on the image before it
   let store = null, session = null, builtIn = null, fw = null, fwWhy = '', builtInWhy = '', keptPlan = null;
 
   // ask.js's question; a yes counts only while what about() lists (the file, the radio, the choices) is as when it was asked
@@ -29,6 +30,7 @@
   const oldMark = () => !!(upd && upd.mark && upd.mark.path !== 'serial');
   // why "Update the radio" is shut; '' when it is open
   function startWhy() {
+    if (reading) return 'Reading the file...';
     if (serialReady()) return '';
     if (!upd) return 'Opening this browser\'s storage, where the backup is kept...';
     if (serialOpen() && session.t && session.t.label === 'demo radio') return 'This is the demo radio, so there is nothing to update. ' +
@@ -107,7 +109,7 @@
     $('upd-say').textContent = UPD_WORDS[updStep];
     $('upd-store').textContent = S.storeWords(session);
     const w = $('upd-write'), c = $('upd-continue');
-    const why = !serialOpen() ? 'Connect the radio first (Connect, at the top of the page).' :
+    const why = reading ? 'Reading the file...' : !serialOpen() ? 'Connect the radio first (Connect, at the top of the page).' :
       !linked() ? 'The page needs control of the radio first: take control at the top of the page.' :
       !(fw && fw.ok) ? (fwWhy || 'No firmware to write: use another file.') : stuck ? (upd.refusedFile(fw.img) ? 'The radio refused this firmware: choose another one under "Firmware to write".' : '') :
       !upd.backupId && !upd.noBackup ? 'Back up the radio first.' : '';
@@ -238,9 +240,12 @@
     ev.target.value = '';   // clear first, so picking the same file again later still fires a change
     if (!f) return;
     if (updBusy) return;   // the image is fixed once a step runs, as pmrFirmware.use guards
-    const bytes = new Uint8Array(await f.arrayBuffer());
-    const c = window.PmrImage.checkFile(bytes);
-    const stock = c.ok && window.PmrStock ? await window.PmrStock.match(c.padded) : null;   // only through the stock path
+    let c, stock;
+    reading = true; startDraw(); updDraw();   // "Update the radio" pressed before the check was done kept the image before it, or none
+    try {
+      c = window.PmrImage.checkFile(new Uint8Array(await f.arrayBuffer()));
+      stock = c.ok && window.PmrStock ? await window.PmrStock.match(c.padded) : null;   // only through the stock path
+    } finally { reading = false; startDraw(); updDraw(); }
     if (updBusy) return;   // a step may have started during the awaits above: the page and the image stay its own
     const list = [li(f.name + ': ' + c.info.size + ' bytes' + (c.ok ? ', sectors 1 to ' + c.info.lastSector : ''))];
     if (c.ok && c.info.size === I.APP_END - I.APP_BASE) list.push(li('A backup of sectors 1-9: it goes back with the same ' +

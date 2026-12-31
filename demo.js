@@ -344,6 +344,12 @@
           const m = this.menu.find(x => x.item === f.item);
           if (!m || m.kind !== 6 || f.text.length > m.max) return this.error(Err.BAD_VALUE, type, seq);
           if ((m.flags & 2) && (this.keyed || this.cwSending())) return this.error(Err.BUSY, type, seq);
+          if (m.item === 0x4000 + 525) {   // Station: the call and a grid of 4, 6 or 8
+            const [call, grid] = f.text.trim().split(/\s+/), g = /^([A-R]{2}[0-9]{2})(?:([A-X]{2})([0-9]{2})?)?$/i.exec(grid || '');
+            if (f.text && (!/^(?=.*[0-9])[A-Z0-9/]{3,11}$/.test(call) || (grid && !g))) return this.error(Err.BAD_VALUE, type, seq);
+            this.station = { call: call || '', grid: g ? g[1].toUpperCase() : '' };
+            f.text = f.text && call + (g ? ' ' + g[1].toUpperCase() + (g[2] || '').toLowerCase() + (g[3] || '') : '');
+          }
           m.value = f.text;
           return this.reply(T.SETTING, seq, this.setting(m, 0));
         }
@@ -411,6 +417,8 @@
       const [call, grid] = (f.station || '').trim().split(/\s+/);
       if (f.station && !(/^[A-Z0-9/]{3,11}$/.test(call) && /[0-9]/.test(call) && /^[A-R]{2}[0-9]{2}$/.test(grid || ''))) return this.error(Err.BAD_VALUE, T.FT8_STATION, seq);
       this.station = f.station ? { call, grid } : { call: '', grid: '' };
+      const row = this.menu.find(x => x.item === 0x4000 + 525), text = f.station ? call + ' ' + grid : '';   // the same 4 sent back keep the rest
+      if (row && !(text && String(row.value || '').slice(0, text.length) === text)) row.value = text;
       return this.reply(T.FT8_STATION, seq, { station: f.station ? call + ' ' + grid : '' });
     }
     ft8Send(f, seq, now) {
@@ -494,7 +502,7 @@
       const W = globalThis.OprotoWspr || require('./wspr.js'), row = i => (this.menu.find(x => x.item === i) || {}).value;
       if (row(O.MODE_ROW) !== W.ROW) return 'Needs USB or LSB';
       if (!this.ft8.clock) return 'Clock not set: GPS or the app sets it';
-      if (!this.station.call) return 'No call sign or grid: see FT8 station';
+      if (!this.station.call) return 'No call sign or grid: see Station';
       if (!W.DIALS.some(d => Math.abs(this.state.tx_hz - d[1]) <= 200)) return 'Outside the WSPR windows';
       return row(0x4000 + 169) ? 'TX lock is on' : '';
     }

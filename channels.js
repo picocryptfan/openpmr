@@ -113,16 +113,28 @@
   }
   // The channels that differ between what the radio holds and the working copy.
   const changed = (stored, work) => work.filter((c, i) => key(c) !== key(stored[i]));
-  // Writes each changed channel; returns { stored, errors: [{ index, error }] }.
+  // Writes each changed channel; returns { stored, errors: [{ index, error }], lost }: lost, how many were not confirmed as the link went.
   async function writeChanged(session, stored, work, proto, info) {
-    const out = { stored: [], errors: [] };
-    for (const c of changed(stored, work)) {
+    const out = { stored: [], errors: [], lost: 0 }, list = changed(stored, work);
+    for (const c of list) {
       try { const b = await writeOne(session, c, proto, info); stored[c.index] = b; out.stored.push(b); }
-      catch (e) { out.errors.push({ index: c.index, error: M.refusal(e) }); }
+      catch (e) {
+        if (session.connected === false) { out.lost = list.length - out.stored.length - out.errors.length; break; }
+        out.errors.push({ index: c.index, error: M.refusal(e) });
+      }
     }
     return out;
   }
   const clone = c => Object.assign({}, c);
+  // A file's channel over the one the radio holds there: what the file has no word for stays, as CHAN_SET leaves it, so a
+  // file read back unchanged changes nothing. Of the power's three fields the file's own stands alone.
+  function overStored(c, old, info) {
+    if (!inUse(c) || !inUse(old)) return c;
+    const out = clone(c), power = ['power', 'power_step', 'watts_dw'], given = power.some(k => c[k] !== undefined);
+    for (const k of Object.keys(old)) if (out[k] === undefined && k !== 'offset_hz' && !(given && power.includes(k))) out[k] = old[k];
+    for (const k of FIELDS) if (info && info.fields !== undefined && !(info.fields & (1 << O.TAG_OF[k])) && old[k] === undefined) delete out[k];   // the radio keeps no such field: no change (notKept says so)
+    return out;
+  }
   function bulkSet(work, indexes, fields) {
     for (const i of indexes) if (inUse(work[i])) Object.assign(work[i], fields);
     return work;
@@ -421,7 +433,24 @@
     });
     return plan;
   }
-  const api = { readAll, readRange, writeOne, writeChanged, changed, bulkSet, move, insert, copy, clear, band, filter, sortBy, exportCsv,
+  // A choice in the table holds only its own value until it is pressed or reached with Tab: with 1000 rows of about 60
+  // choices each, drawing the table took seconds. options: [text, value]; make: a new option from them.
+  function lateOptions(el, options, value, make) {
+    const at = options.find(o => String(o[1]) === String(value));
+    let whole = false;
+    if (at) el.add(make(...at));
+    el.value = String(value);
+    const fill = () => {
+      if (whole) return;
+      whole = true;
+      const now = el.value;
+      el.replaceChildren(...options.map(o => make(...o)));
+      el.value = now;
+    };
+    for (const e of ['pointerdown', 'mousedown', 'focus']) el.addEventListener(e, fill);
+    return el;
+  }
+  const api = { readAll, readRange, writeOne, writeChanged, changed, overStored, lateOptions, bulkSet, move, insert, copy, clear, band, filter, sortBy, exportCsv,
     parseCsv, exportChirp, watts, powerValue, setPower, backup, restorePlan, changeText, notKept, crc32, inUse, COLUMNS, CHIRP_COLUMNS, dcs, dcsOf,
     steps, powerOptions, bulkPower, bulkPowerLabel, stepRange };
   root.OprotoChan = api;

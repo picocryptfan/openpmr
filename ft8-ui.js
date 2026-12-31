@@ -27,7 +27,7 @@
   const sayTx = t => { $('ft8-tx').textContent = t; };
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const up = id => ($(id).value || '').trim().toUpperCase();
-  const myCall = () => up('ft8-call'), myGrid = () => up('ft8-grid');
+  const myCall = () => up('ft8-call'), myGrid = () => up('ft8-grid').slice(0, 4);   // a message carries 4
   const txHz = () => +$('ft8-hz').value, parity = () => +$('ft8-parity').value;
   const words = t => (t || '').trim().split(/\s+/);
   const toMe = l => !!myCall() && words(l.text)[0] === myCall();

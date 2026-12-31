@@ -124,7 +124,8 @@
     return 'Set ' + r.done + (n ? '; left ' + n + (n === 1 ? ' TX setting as it was' : ' TX settings as they were') : '') +
       (r.crypt.length ? '; not ticked, so not changed: ' + r.crypt.join(', ') : '') +
       (r.held.length ? '; the radio holds another value: ' + r.held.map(x => x.label + ' ' + x.text).join(', ') : '') +
-      (r.errors.length ? '; refused: ' + r.errors.map(x => x.label + ' (' + x.error + ')').join(', ') : '') + '.';
+      (r.errors.length ? '; refused: ' + r.errors.map(x => x.label + ' (' + x.error + ')').join(', ') : '') + '.' +
+      (r.lost ? ' The link to the radio was lost, so ' + r.lost + ' more may not be set. Once the page is connected again, press Read settings and restore the same file: it sets only what is still missing.' : '');
   }
   // Crypt going off, or its key slot changing (by the radio's label): the next transmission would go out in clear, or
   // under another key. Crypt coming on is neither.
@@ -185,6 +186,9 @@
   // Channel levels, and the rows a channel's own levels stand in for while it is in use (pmr171_chanui_glue.c lv_get):
   // volume, handset volume, FM squelch, RF gain, preamp, AGC and its threshold, RX bass and treble, mic gain. The app can't
   // tell whether a channel is in use, so with the setting on a settings copy is taken and put back with it off for the while.
+  const CLOCK_ROWS = new Set([0x1000 + 27, 0x1000 + 28, 0x1000 + 29]);   // the clock's hour, minute and second: a restore never sets the clock back to the file's
+  // The page's line about a row changed on the radio itself. None for the clock: the radio pushes its second every second, and it wiped "Saved a backup" away
+  const pushedWords = (path, f) => (f.flags & O.SF.PUSHED && !CLOCK_ROWS.has(f.item) ? path + ' changed on the radio: ' + f.text + '.' : '');
   const CHAN_LEVELS = 0x4000 + 510;
   const LEVELS = new Set([0x1000 + 58, 0x4000 + 488, 0x4000 + 304, RF_GAIN, PREAMP, 0x4000 + 375, 0x4000 + 376, 0x4000 + 360, 0x4000 + 361, 0x4000 + 78]);
   // fix-344-4: what a row's live range follows on the radio (settings.c row_lo, row_hi): the mode (Tune power's lowest
@@ -451,6 +455,7 @@
       const out = [], missing = [], clamped = [], refused = [], moved = [], older = [], vox = this.voxIn(list), newer = list.some(s => s.item === POWER_WATTS);   // no version with it counts Tune power from 25
       for (const s0 of list) {
         const s = this.alias(s0), i = this.match(s);
+        if (i && CLOCK_ROWS.has(i.item)) continue;
         if (!i || !valued(i) || !i.value || texted(i) !== (s.kind === 6)) { missing.push(s); continue; }
         if (texted(i)) {
           const now = rowText(i), text = String(s.text || '');
@@ -505,21 +510,22 @@
       return r;
     }
     async put(session, changes, withTx, r) {
-      const stopped = () => (session ? session.stops : 0), stops = stopped();
+      const stopped = () => (session ? session.stops : 0), stops = stopped(), gone = () => !!session && session.connected === false;
       for (const c of changes) {
         if (c.tx && !(typeof withTx === 'function' ? withTx(c) : withTx)) { r.skipped++; if (c.crypt) r.crypt.push(String(c.label).split(' / ').pop()); continue; }
+        if (gone()) { r.lost = (r.lost || 0) + 1; continue; }   // the link went: nothing refused these
         if (stopped() !== stops && (c.auto || this.starts(c.item, c.value))) { r.errors.push({ label: c.label, error: 'Cancelled before it was sent.' }); continue; }
         try {
           let v = c.value;
           if (c.live) { const m = (await this.refresh(session, c.item)).value; v = Math.max(m.min, Math.min(m.max, v)); if (m.value === c.value) { r.done++; continue; } }
           const i = await (c.settext === undefined ? this.set(session, c.item, v) : this.setText(session, c.item, c.settext));
           if (c.settext === undefined && i && i.value && i.value.value !== c.value) r.held.push({ label: c.label, text: i.value.text }); else r.done++;
-        } catch (e) { r.errors.push({ label: c.label, error: errorText(e) }); }
+        } catch (e) { if (gone()) r.lost = (r.lost || 0) + 1; else r.errors.push({ label: c.label, error: errorText(e) }); }
       }
     }
   }
   // fix-66-4 (Q10): ERROR 3's detail on SET_VALUE and SET_STEP, the reason a power row was refused (protocol.md §5)
-  const SET_WHY = { 1: 'the power in watts is over the watt protection', 2: 'the watt protection is under the power in watts' };
+  const SET_WHY = { 1: 'the power in watts is over the watt protection', 2: 'the watt protection is under the power in watts', 3: 'it turns on only at the radio: Settings, Transmit' };
   // the rows that make the radio transmit by itself or on a program's word (settings-table.js), by the one stop's names:
   // CW beacon, APRS beacon, VOX, KISS TNC, PTT by USB RTS
   const STARTERS = new Map([[0x101F, 'beacon'], [0x4220, 'beacon'], [0x41FA, 'vox'], [0x4224, 'kiss'], [0x4199, 'rts']]);
@@ -723,7 +729,7 @@
     follow(session) { session.on('access', f => { if (f.access !== O.Access.CONTROL) this.letGoAll(); }); }
   }
 
-  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, VFO_KEYS, APP_KEYS, screenLine, storedOnly, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue, leftOut, restored };
+  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, VFO_KEYS, APP_KEYS, screenLine, storedOnly, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue, leftOut, restored, pushedWords };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

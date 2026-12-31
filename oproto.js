@@ -199,18 +199,19 @@
   TX_CHECKS_MORE[65] = 'tuner relay pins read back wrong';
   TX_CHECKS_MORE[72] = 'TX is off after a crash: turn the radio off and on';
   TX_CHECKS_MORE[66] = 'duty limit reached: let the PA cool';
-  TX_CHECKS_MORE[70] = 'this band keys in FM only for now'; // fix-333-2 (firmware/txrefuse)
+  TX_CHECKS_MORE[70] = 'this mode does not transmit on this band'; // fix-333-2, vu-17 (firmware/txrefuse)
   TX_CHECKS_MORE[71] = 'split on: turn it off for the SWR sweep'; // sweep-split (firmware/txrefuse)
   TX_CHECKS_MORE[69] = 'no CAT poll from the computer for 120 s'; // cat-tx-idle (firmware/txrefuse)
   TX_CHECKS_MORE[75] = 'FreeDV 700D is shut: turn off FT8 or the other digital mode that is on, or use 1600';
-  TX_CHECKS_MORE[76] = 'TX is off here because of stray signals: Settings, Transmit has a row for 10 m and 6 m, 2 m stays off for now'; // spur-guard (firmware/txrefuse)
+  TX_CHECKS_MORE[76] = 'TX is off here because of stray signals: Settings, Transmit has a row for 10 m and 6 m; on 2 m this mode does not transmit'; // spur-guard (firmware/txrefuse)
   TX_CHECKS_MORE[77] = 'the radio measured no power at its output while sending a carrier: a filter, a cable or its power meter may be faulty'; // tx-guards (firmware/txrefuse)
   TX_CHECKS_MORE[78] = 'the firmware in the radio is not complete: write it again'; // join-6 (firmware/txrefuse)
   TX_CHECKS_MORE[79] = 'the radio gives too little power on this frequency for a bad SWR to show, so it stopped'; // vu-join (firmware/txrefuse)
-  TX_CHECKS_MORE[80] = '70 cm sends the microphone\'s sound only: set the TX audio source to the microphone'; // vu-2m-numbers (firmware/txrefuse)
-  TX_CHECKS_MORE[81] = '70 cm keys in narrow FM only: turn the 5 kHz deviation off'; // vu-2m-numbers (firmware/txrefuse)
+  TX_CHECKS_MORE[80] = '2 m and 70 cm send the microphone\'s sound, and 1200 baud packets once V/UHF transmit is on, and no other sound: set the TX audio source to the microphone'; // vu-2m-numbers (firmware/txrefuse)
+  TX_CHECKS_MORE[81] = 'FM on 2 m and 70 cm goes out with the 2.5 kHz deviation only: turn the 5 kHz deviation off'; // vu-2m-numbers (firmware/txrefuse)
   TX_CHECKS_MORE[83] = 'the Watt protection limit is under the least power this band sends: raise the limit, or use another band'; // vu-watts-3 (firmware/txrefuse)
   TX_CHECKS_MORE[85] = 'the radio reads its power meter at rest first, about a second after a band change: wait, then press again. If it stays, another transmitter may be near, or the meter is faulty'; // vu-70fm-rest (firmware/txrefuse)
+  TX_CHECKS_MORE[87] = 'transmit on 2 m and 70 cm is off. It is an experiment, turned on at the radio itself: Settings, Transmit, V/UHF transmit'; // vu-try (firmware/txrefuse)
   TX_CHECKS_MORE[73] = 'the PTT command came too late: press again';
   // the text for a TX check code; a code with no text shows its number
   function txCheckText(code) { return TX_CHECKS[code] || TX_CHECKS_MORE[code] || 'check ' + code; }
@@ -1112,7 +1113,7 @@
     olivia_pair: [0x4000 + 667, 'Olivia pair'], olivia_centre: [0x4000 + 668, 'Olivia centre'], tx_timer: [0x4000 + 437, 'TX timer', 'TOT-TIMER'],
     tuner_on: [0x4000 + 566, 'Antenna tuner', 'TUNER'], tuner_accept: [0x4000 + 568, 'Tuner accepts SWR', 'VSWR-TUNER'],
     wefax_lpm: [0x4000 + 660, 'WeFax lines/min', 'WEFAX LPM'], wefax_ioc: [0x4000 + 661, 'WeFax IOC'],
-    ft8_station: [0x4000 + 525, 'FT8 station'], mode: [MODE_ROW, 'Mode'],
+    ft8_station: [0x4000 + 525, 'Station call, grid', 'FT8 station'], mode: [MODE_ROW, 'Mode'],
   };
   // UHSDR's menu entry DECODER, on a radio from before the Mode row picked the decoder; the table has no such row
   const OLD_DECODER = 'DECODER';

@@ -377,7 +377,7 @@
       buttons.letGoAll();   // before the old panel goes and the keys are drawn again: no timer or hold left behind
       session = s; settings = null; panel = new S.Panel(s); buttons.follow(s); $('set-tree').textContent = ''; drawPanel(s.radio);
       s.on('state', f => { if (settings) settings.rebound(s, f).then(redraw, () => {}); });   // fix-344-4
-      s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); if (f.flags & O.SF.PUSHED) say(settings.path(i) + ' changed on the radio: ' + f.text + '.'); } });
+      s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); const t = S.pushedWords(settings.path(i), f); if (t) say(t); } });
       enable();
     },
     closed() { buttons.letGoAll(); session = null; enable(); },   // every timer stopped, every held key let go

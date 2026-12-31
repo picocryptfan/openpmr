@@ -904,10 +904,9 @@
       ['tx_dcs', 5], ['rx_dcs', 5], ['power'], ['skip'], ['txoff']]) {
       let el;
       if (k === 'mode' || k === 'power') {
-        el = document.createElement('select');
-        if (k === 'mode') O.CHAN_MODES.forEach((m, n) => el.add(new Option(m, n)));
-        else C.powerOptions(chInfo, O.stepTop(state, c.mode === 5 || c.mode === 8)).forEach(([t, n]) => el.add(new Option(t, n))); // chan-steps: steps, or the model's watts
-        el.value = k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : C.powerValue(c, chInfo);
+        el = document.createElement('select');   // chan-steps: the power in steps, or the model's watts
+        C.lateOptions(el, k === 'mode' ? O.CHAN_MODES.map((m, n) => [m, n]) : C.powerOptions(chInfo, O.stepTop(state, c.mode === 5 || c.mode === 8)),
+          k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : C.powerValue(c, chInfo), (t, n) => new Option(t, n));
       } else if (k === 'skip' || k === 'txoff') {
         el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!((c.flags || 0) & (k === 'skip' ? O.CF_SKIP : O.CF_TX_OFF));
       } else {
@@ -944,6 +943,8 @@
     chRadio = { model: ack.model, variant: ack.variant };
     const chans = session.has(O.Cap.CHANNELS), mems = session.has(O.Cap.MEMORIES);
     ch.read.disabled = !chans && !mems;
+    const left = chans ? C.changed(chStored, chWork).length : 0;
+    if (left) { chSay('Connected again. ' + left + (left === 1 ? ' change' : ' changes') + ' in the table ' + (left === 1 ? 'is' : 'are') + ' not written yet: press Write changes, or Read channels to drop ' + (left === 1 ? 'it' : 'them') + '.'); return; }
     chSay(chans ? 'Read the channels to see and edit them here. Writing to the radio needs control.'
       : mems ? 'This radio’s firmware has no channel messages (protocol 1.1, capability bit 9): you can read its memories and export them as CSV, nothing more.'
         : 'This radio’s firmware has neither channel nor memory messages, so there is nothing to read.');
@@ -1057,6 +1058,11 @@
     for (const b of out.stored) chWork[b.index] = clone(b);
     chErrors(out.errors.map(x => 'Channel ' + x.index + ': ' + x.error));
     chShow();
+    if (out.lost) {
+      chSay('The link to the radio was lost. Wrote ' + out.stored.length + ' of ' + (out.stored.length + out.errors.length + out.lost) + ' channels; the other ' + out.lost
+        + ' may not be on the radio. They stay in the table: once the page is connected again, press Write changes.');
+      return;
+    }
     chSay('Wrote ' + out.stored.length + ' channel' + (out.stored.length === 1 ? '' : 's')
       + (out.errors.length ? '; the radio refused ' + out.errors.length + ', listed below with the reason.' : '.'));
   }
@@ -1095,7 +1101,7 @@
     ch.import.value = '';
     if (!file) return;
     const rows = C.parseCsv(await file.text(), chInfo, state), good = rows.filter(r => r.chan), bad = rows.filter(r => r.error);
-    for (const r of good) chWork[r.chan.index] = r.chan;
+    for (const r of good) chWork[r.chan.index] = C.overStored(r.chan, chStored[r.chan.index], chInfo);
     chErrors(bad.map(r => 'Line ' + r.line + ': ' + r.error));
     chShow();
     chSay('Put ' + good.length + ' of ' + rows.length + ' rows in the table' + (bad.length ? '; the rows that failed are listed with the reason' : '')

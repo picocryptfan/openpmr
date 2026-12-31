@@ -21,11 +21,12 @@
     ['Needs USB or LSB', 'The radio is not in WSPR mode. Pick a band above.'],
     ['Outside the WSPR windows', 'The dial is not on a WSPR frequency. Pick a band above.'],
     ['Clock not set: GPS or the app sets it', 'The radio’s clock is not set. Press Set clock, or turn on GPS.'],
-    ['No call sign or grid: see FT8 station', 'The radio has no call sign and grid. Save them below first.'],
+    ['No call sign or grid: see Station', 'The radio has no call sign and grid. Save them below first.'],
     ['TX lock is on', 'TX lock is on, so the radio sends nothing. Turn it off in Radio settings to use the beacon.']]);
 
   // The words of test.15 and before, which also needed the setting.
-  const OLD_REASONS = new Map([['Needs USB or LSB with DIG audio', 'The radio is not in WSPR mode, or its "TX audio from" is not on USB audio, which this older version needs. Pick a band above, or change it in Radio settings.']]);
+  const OLD_REASONS = new Map([['No call sign or grid: see FT8 station', 'The radio has no call sign and grid. Save them below first.'],
+    ['Needs USB or LSB with DIG audio', 'The radio is not in WSPR mode, or its "TX audio from" is not on USB audio, which this older version needs. Pick a band above, or change it in Radio settings.']]);
 
   const watts = dw => dw / 10 + ' W';
   const mhz = hz => (hz / 1e6).toFixed(4) + ' MHz';

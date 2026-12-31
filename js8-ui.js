@@ -355,7 +355,7 @@
   };
   $('js8-ask').onclick = ask;
   $('js8-clear').onclick = () => { frames.clear(); msgs.clear(); heard = {}; drawTraffic(); drawHeard(); };
-  function station(st) { if (st) { myCall = (st.call || '').toUpperCase(); myGrid = isGrid((st.grid || '').toUpperCase()) ? st.grid.toUpperCase() : ''; drawTraffic(); drawHeard(); } }
+  function station(st) { if (st) { myCall = (st.call || '').toUpperCase(); const g = (st.grid || '').slice(0, 4).toUpperCase(); myGrid = isGrid(g) ? g : ''; drawTraffic(); drawHeard(); } }
   if (window.setInterval) window.setInterval(tick, 250);
 
   const views = window.pmrViews || {};
