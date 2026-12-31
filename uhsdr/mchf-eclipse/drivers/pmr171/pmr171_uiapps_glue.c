@@ -714,7 +714,11 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         refused = PMR171_KBD_NO_TX;
         return 1;
     }
-    if (row == ST_R_VU_TRY && v > row_get(NULL, row) && v != vt_yes)
+    if (row == ST_R_VU_TRY && v > row_get(NULL, row) && v != vt_yes
+#ifdef PMR171_DEV_PEEK
+        && v != 1   /* vu-sweep-dev, a branch that is never merged: a development image lets the link turn it on, never to full power */
+#endif
+       )
     {   /* vu-try: a link, a backup, a file or a program never turns it on, or up to full power (vu-full) */
         refused = ua_vt_here;
         return 1;
