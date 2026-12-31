@@ -62,7 +62,7 @@
     [16874,53251,1,3,"TX range",0,2,1,1,"","",["filters","regional","wide open"],"",0],
     [16817,53251,1,3,"Region",0,5,1,1,"","",["not set","IARU region 1","IARU region 2","IARU region 3","Canada","United States"],"1 Europe, Africa, Mideast, Russia, Mongolia; 2 Americas, Greenland, Hawaii; 3 Asia, Iran, Pacific",0],
     [16810,53251,2,3,"SWR trip",2,10,1,1,":1","",null,"Transmit stops when the SWR goes above this. 2 is the lowest: it is never off.",0],
-    [17057,53251,2,3,"Watt protection",1,50,1,1," W","",null,"Always on: over this, TX stops. It acts at the shown watts or sooner. VHF/UHF: 6 W at most.",0],
+    [17057,53251,2,3,"Watt protection",1,50,1,1," W","",null,"Always on: over this, TX stops. It acts at the shown watts or sooner. SSB and CW on 2 m: 6 W at most.",0],
     [17262,53251,2,3,"PA temp limit",40,70,1,1," C","",null,"At this PA heat transmit stops, until the PA is 6 C cooler. PA throttle from cuts power before.",0],
     [17021,53251,1,3,"PA throttle from",40,66,1,1,"","",["40 C","41 C","42 C","43 C","44 C","45 C","46 C","47 C","48 C","49 C","50 C","51 C","52 C","53 C","54 C","55 C","56 C","57 C","58 C","59 C","60 C","61 C","62 C","63 C","64 C","65 C","off"],"From here power is held to step 20, then 15, 10 and 1 by the limit. Off: only the limit acts.",0],
     [17022,53251,1,3,"V/UHF transmit",0,2,1,1,"","",["off","experimental","full power"],"Experimental: FM, SSB, CW on 2 m, FM on 70 cm, APRS. Full power: FM. On only at the radio.",0],
