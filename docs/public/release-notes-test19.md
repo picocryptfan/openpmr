@@ -6,7 +6,7 @@ Open firmware for the Guohetec PMR-171, with a companion app (Linux, and Windows
 
 - **You pick the power on 2 m and 70 cm, in steps.** They go from next to nothing to all the radio can send: fifteen in SSB and CW, four in FM. A step is always the same setting of the transmitter, whatever watts the radio reads. "V/UHF transmit" is now just off or on, and "full power" is the top step. Turning it on starts both bands at step 1, except a memory channel in use, which keeps its own power. <!-- TX -->
 - **SSB and CW on 70 cm,** from the microphone and the key, and more power for them on 2 m. Test.18 held 2 m SSB and CW to about 2 W. <!-- TX -->
-- **A watt limit for each band,** 25 W on 2 m and 14 W on 70 cm unless you set it lower. In FM the power now comes down a step when it goes over, and the radio keeps sending. SSB and CW still stop. <!-- TX -->
+- **A watt limit for each band,** 25 W on 2 m and 14 W on 70 cm unless you set it lower. In FM the power now comes down a step when it goes over, and the radio keeps sending. SSB and CW still stop. In CW dots a limit acts only at about twice its watts, by our sums: hold the key down once first and look at the watts. <!-- TX -->
 - **A meter scale for each band,** to make the radio's watts agree with your wattmeter. <!-- TX -->
 - **The APRS beacon is set from the APRS page.** Press 2 there. The page shows the frequency the beacon goes out on, and says so when it isn't the APRS frequency of your region. If your call sign or grid isn't right, it says what is wrong with it. APRS has its own group in Settings. <!-- TX -->
 - **GPS fills in your grid,** and it stays when the fix is lost.
