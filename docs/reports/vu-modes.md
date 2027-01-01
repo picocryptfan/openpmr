@@ -65,4 +65,4 @@ Trip at 3, 146.520 MHz, 20 words a minute. The time is from key-down to the end.
 ## Next
 1. A test of the glue's own CW lines in `test_meters_glue`: `cw_gap` is there already; its `CwSignal` and `CwYoung` stand-ins need a value each.
 2. Join with `vu-try`, then panelsim, the build queue (`fw`) and a transmit review.
-3. On the radio, before anyone relies on it: dots into a dummy load with the raw counts, which settles section 3's "not known".
+3. Done on a bench, 1 Jan 2027 ([the readings](vu-rows-1jan.md)). Left: a new word after a pause, and whether the reflected reading dips in dots too.

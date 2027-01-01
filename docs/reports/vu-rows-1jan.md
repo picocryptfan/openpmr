@@ -35,8 +35,10 @@ Step 2 also at 144.100 (3.41 W) and 147.900 (3.51 W); step 1 at 430.010 (5.39 W)
 
 - The forward reading is high only at the start of a key-up: 9.02 and 8.82 W for 4.9 W in two of six (144.300, step 9, key held). The analyzer saw the true power within 4 % from the start, so it is the meter.
 - Later dots read low: 0.71 to 0.75 of a held key's for "HHHHHH" at 20 and 30 words a minute, 0.90 for "OOO" at 20, on both bands. Part of it is that readings from the gaps are taken in.
-- Our firmware takes the most it reads high, 1.5 times, off every dot. So in later dots the 25 W stop acts at very roughly 50 W and the 14 W one at 30 W, and a limit the user sets at about twice its watts. Worked out from these shares, not read at that power. At 12 V the radio sends 11 W at most on 2 m and 7 W on 70 cm.
-- To mend: take the 1.5 off only at the start of a key-up, and leave the gaps' readings out.
+- Our firmware takes 1.5 off every dot. (That isn't the most it reads high: 9.02 W for 4.9 W is 1.84 times.) So in later dots the 25 W stop acts at very roughly 50 W and the 14 W one at 30 W, and a limit the user sets at about twice its watts. Worked out from these shares, not read at that power. At 12 V the radio sends 11 W at most on 2 m and 7 W on 70 cm.
+- With the key down 1.2 to 1.8 s after the PTT, none of three runs started high (forward counts at the start and after: 340 and 343, 342 and 345 on 146.520, 166 and 184 on 446.000). Three runs don't prove it: with PTT and key together only some start high either. A new word after a pause hasn't been read.
+- The reflected reading stayed at its rest level in every key-up into the 50 ohm load, so these don't show whether it reads low in dots too.
+- To mend: take the allowance off only at the start of a key-up, once it's settled what counts as a start (the PTT, or a carrier that comes later), and leave the gaps' readings out.
 
 ## Still to read
 
