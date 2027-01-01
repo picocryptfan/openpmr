@@ -34,6 +34,22 @@ extern uint8_t pmr171_pa_throttle;
 extern volatile uint32_t pmr171_txpr_trip_count;
 extern volatile uint8_t  pmr171_txpr_trip_last;
 
+/* issue #153 item 4: a per-reason count of TX-protection trips and the last trip's context, kept in
+ * RAM and read over SWD by tools/swd/run.py (diag).  No oproto message and no persistence: SWD is
+ * the only consumer, and pmr171_txpr_trip_count/_last plus the fault record already cover the app.
+ * count is indexed by txpr_reason_t (index == reason), so every reason that can trip is covered and
+ * the block needs no change as reasons are added; refusal reasons never reach the trip branch and so
+ * stay zero.  Cleared at boot. */
+typedef struct {
+    uint32_t magic;                      /* PMR171_TRP1_MAGIC ('TRP1') */
+    uint16_t count[TXPR_REASON_COUNT];   /* saturating count of trips per reason; index == txpr_reason_t */
+    uint32_t last_tick;                  /* HAL_GetTick() (ms) at the last trip */
+    uint32_t last_hz;                    /* TX dial frequency (Hz) at the last trip */
+    uint32_t last_keyup;                 /* key-up number (Pmr171Meters_Keyups) at the last trip */
+    uint8_t  last_reason;                /* txpr_reason_t of the last trip */
+} pmr171_trp1diag_t;
+extern volatile pmr171_trp1diag_t pmr171_trp1diag;
+
 /* 0: a key-up is allowed; else the refusal's reason (txpr_reason_t), its text shown
  * once by the next tick.  While keyed only a trip refuses. */
 int         Pmr171TxProtect_KeyUp(void);

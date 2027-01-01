@@ -27,6 +27,9 @@ volatile uint32_t pmr171_txpr_trip_count;
 volatile uint8_t  pmr171_txpr_trip_last;
 static unsigned last_trips;
 static void Pmr171Meters_TxLastTrip(uint8_t reason, int watt, int swr, int heat) { (void)reason; (void)watt; (void)swr; (void)heat; last_trips++; }
+/* issue #153 item 4: the trip branch records the trip for the SWD diag. The real one is static in the
+ * protection glue, which this harness doesn't compile, so stub it; the test only checks the refusal push. */
+static void Pmr171TxProtect_Trp1Record(txpr_reason_t r, uint32_t hz, uint32_t ms) { (void)r; (void)hz; (void)ms; }
 
 /* the protection glue's tick after txpr_tick gave out.tripped */
 static void trip_branch(txpr_reason_t tripped)
@@ -36,6 +39,7 @@ static void trip_branch(txpr_reason_t tripped)
     out.tripped = tripped;
     txpr_reason_t pending = TXPR_OK;
     _Bool shown = 1;
+    const uint32_t freq = 0, ms = 0;   /* locals of Pmr171TxProtect_Tick in the firmware; the Trp1Record stub ignores them */
 #include TRIP_FRAG
     (void)pending; (void)shown;
 }

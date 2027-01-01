@@ -443,6 +443,11 @@ void Pmr171Meters_TxLastTrip(uint8_t reason, int watt, int swr, int heat)
     meters_txlast_trip(&pmr171_txlast, reason, watt != 0, swr != 0, heat != 0);
 }
 
+uint32_t Pmr171Meters_Keyups(void)   /* issue #153 item 4: for the TRP1 trip diag */
+{
+    return pmr171_txlast.keyups;
+}
+
 int Pmr171Meters_PaTempC(int16_t *deg_c)
 {
     return meters_pa_temp_c(Pmr171Meters_State(), deg_c);

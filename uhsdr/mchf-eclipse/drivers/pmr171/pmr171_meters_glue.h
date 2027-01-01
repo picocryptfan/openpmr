@@ -56,6 +56,9 @@ void Pmr171Meters_TxLastKey(int keyed, uint32_t ms, uint32_t hz, int temp_known,
 struct ua_vul;   /* uiapps.h */
 const struct ua_vul *Pmr171Meters_VuLast(void);   /* vu-try: the last key-up on 2 m or 70 cm since the start, NULL none */
 void Pmr171Meters_TxLastTrip(uint8_t reason, int watt, int swr, int heat);
+/* issue #153 item 4: key-ups seen since start (pmr171_txlast.keyups), so the TRP1 trip diag can
+ * record which key-up the last trip fell on */
+uint32_t Pmr171Meters_Keyups(void);
 /* The PA temperature in degC; false: unknown (no reading yet, or out of range).
  * The fan rule takes this. */
 int Pmr171Meters_PaTempC(int16_t *deg_c);

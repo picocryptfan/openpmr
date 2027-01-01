@@ -1868,7 +1868,7 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + scope_lines(w2, nw) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + js8_lines(reads, ctx) + txlast_lines(reads, ctx) + cpu_lines(reads, ctx)   # an older image: no panel DMA line
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + js8_lines(reads, ctx) + txlast_lines(reads, ctx) + trp1_lines(reads, ctx) + cpu_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -2107,6 +2107,43 @@ def txl_supply(w):
 def txl_temp(v):
     """One int16 of pmr171_txlast's temperature words, in degC; 0x8000 is not known."""
     return "not known" if v == 0x8000 else "%d degC" % (v - 0x10000 if v & 0x8000 else v)
+
+
+# issue #153 item 4: TX-protection trips counted per reason (pmr171_trp1diag, pmr171_txprotect_glue.h)
+TRP1_SYM, TRP1_WORDS, TRP1_MAGIC = "pmr171_trp1diag", 15, 0x31505254   # 'TRP1'; 15 words = a 19-reason block
+TRP1_SLOTS = 19   # TXPR_REASON_COUNT at this commit (firmware/txprotect/txprotect.h)
+# index == txpr_reason_t; only the reasons that can trip while keyed are named, the rest stay at 0
+TRP1_REASONS = {1: "SWR high", 2: "TX timer", 3: "PA too hot", 8: "PA temp unknown",
+                11: "audio clock stopped", 12: "no SWR result", 15: "over watt limit",
+                17: "no forward power", 18: "V/UHF no drive"}
+
+
+def trp1_reason(i):
+    return TRP1_REASONS.get(i, "reason %d" % i)
+
+
+def trp1_lines(reads, ctx):
+    """issue #153 item 4: the TX-protection trips counted per reason, and the last trip's context."""
+    if ctx.get("trp1") is None:
+        return []
+    n = ctx.get("trp1_n") or TRP1_WORDS
+    w = words_at(reads, ctx["trp1"], n, 0)
+    if w is None:
+        return ["trips: the read of %s missing" % TRP1_SYM]
+    if w[0] != TRP1_MAGIC:
+        return ["trips: %s magic 0x%08x, not 0x%08x: main has not run this image, or the ELF is not it"
+                % (TRP1_SYM, w[0], TRP1_MAGIC)]
+    raw = struct.pack("<%dI" % len(w), *w)
+    counts = struct.unpack_from("<%dH" % TRP1_SLOTS, raw, 4)   # after the magic word
+    last_tick, last_hz, last_keyup = struct.unpack_from("<3I", raw, 44)   # past count[19] + its 2 pad bytes
+    last_reason = raw[56]
+    total = sum(counts)
+    if total == 0:
+        return ["trips: none since start"]
+    by = ", ".join("%s %d" % (trp1_reason(i), c) for i, c in enumerate(counts) if c)
+    return ["trips: %d since start by reason: %s" % (total, by),
+            "trips last: %s (%d) at %d Hz, %d ms, key-up %d"
+            % (trp1_reason(last_reason), last_reason, last_hz, last_tick, last_keyup)]
 
 
 def mpu_lines(reads, ctx):
@@ -2766,10 +2803,12 @@ def prepare(args, tmp, dry_run):
             except Refused as ex:
                 if " bytes in " not in str(ex) or n == CPU_WORDS:
                     raise
+        ctx["trp1"] = diag_symbol(args.elf, TRP1_SYM, TRP1_WORDS, need=False)   # issue #153 item 4; None before it
+        ctx["trp1_n"] = TRP1_WORDS
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
                                                       (ctx["mpu"], MPU_WORDS), (ctx["lkd"], ctx["lkd_n"]),
                                                       (ctx["knob"], KNOB_WORDS), (ctx["js8d"], ctx["js8d_n"]), (ctx["txl"], ctx["txl_n"]),
-                                                      (ctx["cpu"], ctx["cpu_n"]))
+                                                      (ctx["cpu"], ctx["cpu_n"]), (ctx["trp1"], ctx["trp1_n"]))
                 if x is not None]
         log += ["mdw 0x%08x %d" % (HB_ADDR, HB_WORDS), "mdw 0x%08x 3" % DTCM_REC]   # issue #153
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx

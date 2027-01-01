@@ -51,6 +51,22 @@ uint8_t pmr171_pa_temp_limit = TXPR_TEMP_DEFAULT;   /* pa-temp-limit: setting 87
 uint8_t pmr171_pa_throttle = TXPR_THROTTLE_DEFAULT;   /* full-power: setting 637 */
 volatile uint32_t pmr171_txpr_trip_count;
 volatile uint8_t  pmr171_txpr_trip_last;
+
+/* issue #153 item 4: the TRP1 trip diagnostics block (pmr171_txprotect_glue.h), read over SWD by
+ * run.py diag.  'used' keeps it when nothing in the firmware reads it. */
+#define PMR171_TRP1_MAGIC 0x31505254u   /* 'T','R','P','1' little-endian */
+volatile pmr171_trp1diag_t pmr171_trp1diag __attribute__((used)) = { .magic = PMR171_TRP1_MAGIC };
+
+static void Pmr171TxProtect_Trp1Record(txpr_reason_t r, uint32_t hz, uint32_t ms)
+{
+    if ((unsigned)r < (unsigned)TXPR_REASON_COUNT && pmr171_trp1diag.count[r] != 0xffffu)
+        pmr171_trp1diag.count[r]++;             /* saturating: a stuck trip can't wrap the count */
+    pmr171_trp1diag.last_tick   = ms;
+    pmr171_trp1diag.last_hz     = hz;
+    pmr171_trp1diag.last_keyup  = Pmr171Meters_Keyups();
+    pmr171_trp1diag.last_reason = (uint8_t)r;
+}
+
 static float  fwd_last;                /* the last result's forward power, W */
 static float  shown_last;              /* fix-133-6: its shown forward power (the tuner's), W: the tune floor's */
 static float  fwd_x1_last;             /* and in the stock's own watts, for the SWR time's floor */
@@ -430,6 +446,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         shown = 0;
         pmr171_txpr_trip_last = (uint8_t)out.tripped;
         pmr171_txpr_trip_count++;             // acall-trip: A-CALL's run ends on every trip, not only the watt one
+        Pmr171TxProtect_Trp1Record(out.tripped, freq, ms);   // issue #153 item 4: the SWD trip diag
         Pmr171TxRefuse_Trip((uint8_t)out.tripped);   // trip-push: the links get PTT_STATE off, reason 1, 32 + the trip's reason
     }
     if (!in.keyed && !in.key_req && pending == TXPR_OK)
