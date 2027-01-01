@@ -40,7 +40,7 @@
   // The settings table as the radio lists it (settings-link): every group and row of firmware/settings/settings.c,
   // from web/settings-table.js (made by tools/settings-table.js, app-settings-rows), with the demo's own values below.
   // Nothing else: no row here has words of its own (app-noise). A test of an older radio brings UHSDR's tree (opts.tree), under "UHSDR menu".
-  const U = 0xD00E, R = k => 0x4000 + k;
+  const U = 0xD00F, R = k => 0x4000 + k;
   const TABLE = root.OprotoSettingsTable || require('./settings-table.js');
   // The demo's values for some table rows; any other row starts at 0 inside its range, a text row empty.
   const DEMO_VALUES = new Map([[R(497), 5], [R(309), 5], [R(426), 3], [O.MODE_ROW, 7], [R(4), 3], [R(525), 'X1DEMO FN00'],

@@ -23,6 +23,7 @@
     if (f.power_step !== undefined) a.power_step = f.power_step;
     if (f.power_step && f.power_dw) a.power_dw = f.power_dw; // watts-app: the watts a radio in steps is set to
     if (f.drive_dw) a.drive_dw = f.drive_dw;
+    if (f.step_top) a.step_top = f.step_top; // vu-steps: 2 m and 70 cm have fewer, and a percent is a share of them
     return a;
   }
 
